@@ -44,7 +44,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 25
     env:
-      PDS_IMAGE_TAG: smoke
+      PDS_IMAGE_TAG: 0.0.0-smoke
 
     steps:
       - uses: actions/checkout@v4
@@ -104,6 +104,17 @@ jobs:
       - name: compose config
         working-directory: deploy/compose
         run: docker compose --env-file version.env --profile local-db config >/dev/null
+
+      # pds.env is never rewritten by a deploy, so a value left there would
+      # pin new managed environments to an old chart. The stale one written
+      # here has to lose to the release being deployed.
+      - name: new managed environments get the deployed release's chart
+        working-directory: deploy/compose
+        run: |
+          set -euo pipefail
+          echo "HUB_MANAGED_CHART_VERSION=0.0.1-stale" >> pds.env
+          got="$(docker compose --env-file version.env config --format json | jq -r '.services["pds-adapter"].environment.HUB_MANAGED_CHART_VERSION')"
+          [ "${got}" = "${PDS_IMAGE_TAG}" ] || { echo "HUB_MANAGED_CHART_VERSION is ${got}, want ${PDS_IMAGE_TAG}" >&2; exit 1; }
 
       - name: up
         working-directory: deploy/compose
@@ -236,7 +247,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 15
     env:
-      PDS_IMAGE_TAG: smoke
+      PDS_IMAGE_TAG: 0.0.0-smoke
 
     steps:
       - uses: actions/checkout@v4

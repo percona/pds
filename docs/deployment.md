@@ -529,7 +529,9 @@ Kubernetes API from addresses it declares and knows which chart to install. The
 chart sets the first three from `adapter.hub.managedOutgoingCIDRs` (a list),
 `adapter.hub.managedChartVersion` and `adapter.hub.managedChartURL`, and the other
 three take `adapter.extraEnv`.
-The Compose stack reads all of them from `pds.env`:
+The Compose stack reads them from `pds.env`, except `HUB_MANAGED_CHART_VERSION`:
+`compose.yaml` sets it to `PDS_IMAGE_TAG`, because a release publishes its chart
+under the same version as its images, and it overrides a value in `pds.env`.
 
 | Variable | Default | Value |
 |----------|---------|-------|
