@@ -101,7 +101,7 @@ export function TicketDetail({ ticketNumber }: { ticketNumber: string }) {
 
       {data.description ? (
         <Card className="space-y-3 px-5 py-5">
-          <h3 className="text-base font-semibold">What was reported</h3>
+          <h2 className="text-base font-semibold">What was reported</h2>
           <pre
             data-testid="ticket-description"
             className="overflow-x-auto font-mono text-xs whitespace-pre-wrap text-muted-foreground"
@@ -126,7 +126,7 @@ function ReplyComposer({ ticketNumber }: { ticketNumber: string }) {
   return (
     <Card className="space-y-3 px-5 py-5">
       <div className="space-y-1">
-        <h3 className="text-base font-semibold">Reply</h3>
+        <h2 className="text-base font-semibold">Reply</h2>
         <p className="text-sm text-muted-foreground">
           Connection strings, passwords, and tokens are removed before the reply is sent.
         </p>
@@ -195,7 +195,7 @@ function Comments({ ticket }: { ticket: SupportTicket }) {
 
   return (
     <Card className="overflow-hidden">
-      <h3 className="px-5 pt-5 pb-4 text-base font-semibold">Comments</h3>
+      <h2 className="px-5 pt-5 pb-4 text-base font-semibold">Comments</h2>
       <ul className="divide-y divide-border border-t border-border" data-testid="ticket-comments">
         {comments.map((comment, index) => (
           <Comment key={`${comment.at ?? index}-${comment.author ?? ""}`} comment={comment} />

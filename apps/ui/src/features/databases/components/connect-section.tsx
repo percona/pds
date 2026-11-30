@@ -1,9 +1,9 @@
-import { Clock, Copy, Globe, Lock, Network, TriangleAlert } from "lucide-react";
-import { useState } from "react";
+import { Clock, Copy, Info, KeyRound, Terminal, TriangleAlert } from "lucide-react";
+import { useId, useState, type ReactNode } from "react";
 import { Link } from "react-router";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
-import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
+import { Card } from "@/components/ui/card";
 import { useFeature } from "@/features/flags";
 import { cn } from "@/lib/utils";
 import { allowsAnyAddress, copiesHere, reachabilityOf, visibilityOf } from "../access";
@@ -14,12 +14,12 @@ import {
   forwardedCliCommand,
   maskedConnectionUri,
   passwordFromUri,
-  passwordMask,
   portForwardCommand,
   readSecretCommand,
   useContextCommand,
 } from "../connect";
 import type { Database } from "../types";
+import { AccessSummary } from "./access-summary";
 
 type ConnectFrom = "laptop" | "app" | "agent";
 
@@ -39,49 +39,59 @@ const origins: readonly { id: ConnectFrom; label: string }[] = [
  */
 export function ConnectSection({ database }: { database: Database }) {
   const [from, setFrom] = useState<ConnectFrom>("laptop");
+  const titleId = useId();
   // An agent connects through the MCP server, so with that surface off the
   // way in it would describe is not there.
   const agentsOn = useFeature("mcp");
 
   return (
-    <Card>
-      <CardHeader>
-        <CardTitle>Connect</CardTitle>
-      </CardHeader>
-      <CardContent className="space-y-4 pt-0">
-        <Reachability database={database} />
-
+    <Card role="region" aria-labelledby={titleId}>
+      <div className="flex flex-wrap items-center justify-between gap-2 border-b border-border px-5 py-3">
+        <h2 id={titleId} className="text-base font-semibold">
+          Connect
+        </h2>
+        <AccessSummary database={database} className="text-xs text-muted-foreground" />
+      </div>
+      <div className="space-y-4 px-5 py-4">
         {database.connection ? (
           <>
             {/* A toggle rather than tabs: this sits inside the page's own tab
                 panel, and a tab strip inside a tab strip reads as two levels
                 of the same thing. */}
-            <div role="group" aria-label="Connect from" className="flex flex-wrap gap-1">
+            <div
+              role="group"
+              aria-label="Connect from"
+              className="inline-flex flex-wrap gap-1 rounded-md border border-input bg-muted p-0.5"
+            >
               {origins
                 .filter((origin) => origin.id !== "agent" || agentsOn)
                 .map((origin) => (
-                  <Button
+                  <button
                     key={origin.id}
-                    variant="outline"
-                    size="sm"
+                    type="button"
                     aria-pressed={from === origin.id}
-                    className={cn(from === origin.id && "bg-accent")}
                     onClick={() => setFrom(origin.id)}
+                    className={cn(
+                      "rounded-md px-3 py-1.5 text-sm font-medium text-muted-foreground transition-colors",
+                      "focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary",
+                      from === origin.id && "bg-background text-foreground shadow-sm",
+                    )}
                   >
                     {origin.label}
-                  </Button>
+                  </button>
                 ))}
             </div>
-            <div className="space-y-4">
-              {from === "laptop" ? <FromLaptop database={database} /> : null}
-              {from === "app" ? <FromApp database={database} /> : null}
-              {from === "agent" && agentsOn ? <FromAgent database={database} /> : null}
-            </div>
+            {from === "laptop" ? <FromLaptop database={database} /> : null}
+            {from === "app" ? <FromApp database={database} /> : null}
+            {from === "agent" && agentsOn ? <FromAgent database={database} /> : null}
           </>
         ) : (
-          <p className="text-sm text-muted-foreground">{connectBlockedReason(database)}</p>
+          <>
+            <Pending database={database} />
+            <p className="text-sm text-muted-foreground">{connectBlockedReason(database)}</p>
+          </>
         )}
-      </CardContent>
+      </div>
     </Card>
   );
 }
@@ -121,6 +131,25 @@ async function copyToClipboard(
 }
 
 function FromLaptop({ database }: { database: Database }) {
+  if (copiesHere(database)) {
+    return <PublicLaptop database={database} />;
+  }
+
+  return (
+    <>
+      <Pending database={database} />
+      <KubectlSteps database={database} />
+    </>
+  );
+}
+
+/**
+ * A public database's password is held by the control plane, so its string
+ * can be copied here. The mask is what shows; the copy fetches the real one.
+ */
+function PublicLaptop({ database }: { database: Database }) {
+  const ranges = database.access?.sourceRanges ?? [];
+  const client = database.engine === "postgresql" ? "psql" : "mysql";
   const copyCredential = (take: (uri: string) => string, done: string, empty: string) =>
     copyToClipboard(
       async () => take(await fetchDatabaseCredential(database.id)),
@@ -131,54 +160,100 @@ function FromLaptop({ database }: { database: Database }) {
 
   return (
     <>
-      <p className="text-sm text-muted-foreground">{connectSummary(database)}</p>
-      {copiesHere(database) ? (
-        <>
-          <Block
-            label="Connection string"
-            value={maskedConnectionUri(database)}
-            empty="The connection string cannot be shown here. Copy it to get the real one."
-            copyWhenEmpty
-            note="The password is hidden. Copy the string to get the real one."
-            copyLabel="Copy connection string"
-            onCopy={() =>
-              copyCredential(
-                (uri) => uri,
-                "Connection string copied",
-                "The connection string is not available yet. Try again in a moment.",
-              )
-            }
+      {ranges.length === 0 || allowsAnyAddress(ranges) ? (
+        <div className="flex items-start gap-3 rounded-lg border border-border bg-card px-4 py-3">
+          <TriangleAlert
+            className="mt-0.5 size-4 shrink-0 text-warning"
+            strokeWidth={1.5}
+            aria-hidden="true"
           />
-          <Block
-            label="Password"
-            value={passwordMask}
-            empty="The password is not available yet. Try again in a moment."
-            note="These are the characters to type. The connection string keeps them encoded."
-            copyLabel="Copy password"
-            onCopy={() =>
-              copyCredential(
-                passwordFromUri,
-                "Password copied",
-                "The password is not available yet. Try again in a moment.",
-              )
-            }
-          />
-        </>
+          <div className="space-y-0.5">
+            <p className="text-sm font-medium">Open to any address on the internet</p>
+            <p className="text-sm text-muted-foreground">
+              Anyone who learns the password can connect.
+            </p>
+          </div>
+        </div>
       ) : null}
-      <KubectlSteps database={database} />
+      <Block
+        label="Connection string"
+        value={maskedConnectionUri(database)}
+        empty="The connection string cannot be shown here. Copy it to get the real one."
+        copyWhenEmpty
+        note="The password is hidden. Copy the string to get the real one."
+        copyLabel="Copy connection string"
+        onCopy={() =>
+          copyCredential(
+            (uri) => uri,
+            "Connection string copied",
+            "The connection string is not available yet. Try again in a moment.",
+          )
+        }
+      />
+      <div className="flex flex-wrap gap-2">
+        <CopyButton
+          variant="outline"
+          icon={<KeyRound strokeWidth={1.5} aria-hidden="true" />}
+          label="Copy password"
+          onCopy={() =>
+            copyCredential(
+              passwordFromUri,
+              "Password copied",
+              "The password is not available yet. Try again in a moment.",
+            )
+          }
+        />
+        <CopyButton
+          variant="ghost"
+          icon={<Terminal strokeWidth={1.5} aria-hidden="true" />}
+          label={`Copy ${client} command`}
+          onCopy={() =>
+            copyToClipboard(
+              async () => cliCommand(database, ""),
+              "Command copied",
+              "The command could not be copied.",
+              "The command could not be copied.",
+            )
+          }
+        />
+      </div>
+      {ranges.length > 0 ? (
+        <p className="text-xs text-muted-foreground">
+          Accepts connections from{" "}
+          <span className="break-all font-mono text-foreground">{ranges.join(", ")}</span>.
+        </p>
+      ) : null}
     </>
   );
 }
 
-/** What the laptop view says before the commands. The count matches the steps below. */
-function connectSummary(database: Database): string {
-  const count = reachabilityOf(database) === "external" ? "three" : "four";
-  const ending = `They run against that Kubernetes cluster and end at a prompt you can type in.`;
-  if (copiesHere(database)) {
-    return `This database runs on ${database.environment}. The password stays off this page. Copy it, or use these ${count} commands. ${ending}`;
-  }
+function CopyButton({
+  variant,
+  icon,
+  label,
+  onCopy,
+}: {
+  variant: "outline" | "ghost";
+  icon: ReactNode;
+  label: string;
+  onCopy: () => Promise<void>;
+}) {
+  const [copying, setCopying] = useState(false);
 
-  return `This database runs on ${database.environment}. No password is held here. These ${count} commands are the way in. ${ending}`;
+  return (
+    <Button
+      variant={variant}
+      size="sm"
+      loading={copying}
+      onClick={() => {
+        setCopying(true);
+        void onCopy().finally(() => setCopying(false));
+      }}
+    >
+      {copying ? null : icon}
+      {label}
+    </Button>
+  );
 }
 
 /**
@@ -186,64 +261,71 @@ function connectSummary(database: Database): string {
  * the environment, print the password, forward the port when the database is
  * inside the cluster, then connect.
  *
- * A private database keeps its password on the environment, so these commands are
- * the way in. A public one can also be copied from this page.
+ * A private database keeps its password on the environment, so these commands
+ * are the way in. One behind a private load balancer is reached at its address
+ * from the VPC, and has no Service to forward.
  */
 function KubectlSteps({ database }: { database: Database }) {
   const environment = database.environment;
-  // A database behind a load balancer is reached at its address, which has
-  // no Service to forward; only one inside the cluster needs the tunnel.
   const direct = reachabilityOf(database) === "external";
-  const forward = direct ? "" : portForwardCommand(database);
-  const client = direct ? cliCommand(database, "") : forwardedCliCommand(database);
-  const drafted = [
+  const steps = [
+    { title: "Point kubectl at the Kubernetes cluster", value: useContextCommand(environment) },
+    { title: "Read the password", value: readSecretCommand(database) },
     {
-      title: "Point kubectl at the Kubernetes cluster",
-      value: useContextCommand(environment),
-      note: `Your kubeconfig may call this context something other than ${environment}. Use the name it has there.`,
+      title: "Forward the port, in its own shell",
+      value: direct ? "" : portForwardCommand(database),
     },
-    { title: "Read the password", value: readSecretCommand(database), note: "" },
-    { title: "Forward the port", value: forward, note: "Leave this running in its own shell." },
-    {
-      title: "Connect",
-      value: client,
-      note:
-        direct && visibilityOf(database) === "private"
-          ? "Run this from your VPC or a network connected to it. It asks for the password from step 2."
-          : "This asks for the password from step 2.",
-    },
+    direct
+      ? { title: "Connect from your VPC", value: cliCommand(database, "") }
+      : { title: "Connect", value: forwardedCliCommand(database) },
   ].filter((step) => step.value !== "");
-  const connectAt = drafted.length;
-  const steps = drafted.map((step, index) => ({
-    label: `${index + 1}. ${step.title}`,
-    value: step.value,
-    note:
-      step.title === "Read the password"
-        ? `This prints the password on its own, ready to paste at the prompt in step ${connectAt}. The instance names the Secret, so nothing is guessed.`
-        : step.note,
-  }));
 
   return (
-    <div className="space-y-4">
-      {steps.map((step) => (
-        <Block
-          key={step.label}
-          label={step.label}
-          value={step.value}
-          empty=""
-          note={step.note}
-          copyLabel={`Copy step ${step.label.slice(0, 1)}`}
-          onCopy={() =>
-            copyToClipboard(
-              async () => step.value,
-              "Command copied",
-              "The command could not be copied.",
-              "The command could not be copied.",
-            )
-          }
-        />
-      ))}
-    </div>
+    <>
+      <p className="text-sm">
+        {direct
+          ? "Run these from your VPC, or a network connected to it."
+          : "Run these in a terminal where kubectl reaches the Kubernetes cluster."}{" "}
+        The password stays on the Kubernetes cluster: step 2 reads it there.
+      </p>
+      <ol className="space-y-4">
+        {steps.map((step, index) => (
+          <li key={step.title}>
+            <Block
+              label={`${index + 1}. ${step.title}`}
+              value={step.value}
+              empty=""
+              copyLabel={`Copy step ${index + 1}`}
+              onCopy={() =>
+                copyToClipboard(
+                  async () => step.value,
+                  "Command copied",
+                  "The command could not be copied.",
+                  "The command could not be copied.",
+                )
+              }
+            />
+          </li>
+        ))}
+      </ol>
+      <p className="text-xs text-muted-foreground">
+        Step {steps.length} asks for the password from step 2. Your kubeconfig may call the context
+        something other than <span className="font-mono">{environment}</span>.
+      </p>
+      {visibilityOf(database) === "cluster" ? (
+        <div className="flex items-start gap-3 rounded-lg border border-border bg-card px-4 py-3">
+          <Info
+            className="mt-0.5 size-4 shrink-0 text-muted-foreground"
+            strokeWidth={1.5}
+            aria-hidden="true"
+          />
+          <p className="text-sm text-muted-foreground">
+            For a connection string you can paste, choose public access with an allow list when you
+            create a database. Access is set at creation.
+          </p>
+        </div>
+      ) : null}
+    </>
   );
 }
 
@@ -259,18 +341,11 @@ function FromApp({ database }: { database: Database }) {
   if (!connection) {
     return null;
   }
-  // The string waits for the address like the host does. A hub has no masked
-  // string of its own for a database inside the cluster, so none is shown.
-  const shown =
-    reachability === "pending"
-      ? ""
-      : reachability === "external"
-        ? maskedConnectionUri(database)
-        : (connection.maskedUri ?? "");
 
   return (
     <>
-      <dl className="grid gap-3 sm:grid-cols-2 lg:grid-cols-[2fr_1fr_1fr]">
+      <p className="text-sm">{appReach(database)}</p>
+      <dl className="grid grid-cols-[auto_minmax(0,1fr)] gap-x-6 gap-y-2 text-sm">
         {/* A pending external database publishes its in-cluster host, which a
             client outside the cluster cannot use. */}
         {reachability === "pending" ? (
@@ -280,29 +355,24 @@ function FromApp({ database }: { database: Database }) {
         )}
         <Detail label="Port" value={String(connection.port)} />
         <Detail label="User" value={connection.username} />
+        <dt className="text-muted-foreground">Password</dt>
+        <dd>
+          {connection.secretName ? (
+            <>
+              Secret <span className="font-mono">{connection.secretName}</span>, namespace{" "}
+              <span className="font-mono">{database.namespace}</span>
+            </>
+          ) : (
+            <>
+              A Secret in namespace <span className="font-mono">{database.namespace}</span>. Step 2
+              under From your laptop names it and reads it.
+            </>
+          )}
+        </dd>
       </dl>
-      {shown ? (
-        <div className="space-y-1.5">
-          <p className="text-sm text-muted-foreground">Connection string</p>
-          <p className="break-all rounded-md bg-muted px-3 py-2 font-mono text-xs">{shown}</p>
-        </div>
-      ) : null}
-      <p className="text-sm">{appReach(database)}</p>
-      <p className="text-sm text-muted-foreground">
-        {connection.secretName ? (
-          <>
-            The password is in the Secret{" "}
-            <span className="font-mono text-foreground">{connection.secretName}</span> in namespace{" "}
-            <span className="font-mono text-foreground">{database.namespace}</span>. Read it from
-            there rather than putting it in your code.
-          </>
-        ) : (
-          <>
-            The password is in a Secret in namespace{" "}
-            <span className="font-mono text-foreground">{database.namespace}</span>. Step 2 under
-            From your laptop names it and reads it.
-          </>
-        )}
+      <p className="text-xs text-muted-foreground">
+        A Secret is read only in its own namespace. For an app in another namespace, copy the Secret
+        there or use your secret manager.
       </p>
     </>
   );
@@ -311,16 +381,16 @@ function FromApp({ database }: { database: Database }) {
 function appReach(database: Database): string {
   const reachability = reachabilityOf(database);
   if (reachability === "internal") {
-    return `An app on ${database.environment} connects at this address inside the Kubernetes cluster.`;
+    return "An app running on the same Kubernetes cluster connects to the in-cluster address and reads the password from the Secret, so nothing secret goes into your code or your image.";
   }
   if (reachability === "pending") {
     return `The host appears once the load balancer has an address. Until then, only an app on ${database.environment} can connect.`;
   }
   if (visibilityOf(database) === "private") {
-    return "An app in your VPC, or a network connected to it, connects at this address.";
+    return "An app in your VPC, or a network connected to it, connects at this address and reads the password from the Secret, so nothing secret goes into your code or your image.";
   }
 
-  return "An app connects at this address from any network the allow list accepts.";
+  return "An app connects at this address from any network the allow list accepts, and reads the password from the Secret, so nothing secret goes into your code or your image.";
 }
 
 /**
@@ -343,15 +413,16 @@ function FromAgent({ database }: { database: Database }) {
     <>
       <div className="space-y-1.5">
         <p className="text-sm">With the pds plugin in Claude Code or Cursor, ask:</p>
-        <p className="rounded-md bg-muted px-3 py-2 font-mono text-xs">
-          Connect to {database.name} on {database.environment}.
+        <p className="rounded-md bg-muted px-3 py-2 font-mono text-xs whitespace-pre-wrap">
+          Connect to {database.name} on {database.environment} and show the ten slowest queries from
+          the last hour.
         </p>
       </div>
       <p className="text-sm text-muted-foreground">
-        The plugin fetches the password, keeps it in your computer&apos;s credential store and runs
-        queries from your computer. It signs in as you.
+        The plugin&apos;s local data server opens the connection on your computer and runs read only
+        queries unless you allow more.
       </p>
-      <Button variant="outline" asChild>
+      <Button variant="outline" size="sm" asChild>
         <Link to="/agents">Set up an agent</Link>
       </Button>
     </>
@@ -426,118 +497,39 @@ type DetailProps = {
 
 function Detail({ label, value, pending }: DetailProps) {
   return (
-    <div className="space-y-0.5">
-      <dt className="text-xs text-muted-foreground">{label}</dt>
-      <dd className={pending ? "text-sm text-muted-foreground" : "break-all font-mono text-sm"}>
-        {value}
-      </dd>
-    </div>
+    <>
+      <dt className="text-muted-foreground">{label}</dt>
+      <dd className={pending ? "text-muted-foreground" : "break-all font-mono"}>{value}</dd>
+    </>
   );
 }
 
 /**
- * Where the database can be reached from, as icon and text. It renders before
- * the connection exists too, because whether a database is private or public
- * is decided at create and is worth knowing while it comes up. The allow list
- * belongs to a public database only.
+ * A database behind a load balancer that has no address yet. The address is
+ * what a client outside the Kubernetes cluster needs, so until it exists the
+ * way in is from inside.
  */
-function Reachability({ database }: { database: Database }) {
-  const reachability = reachabilityOf(database);
-  const visibility = visibilityOf(database);
-  const ranges = database.access?.sourceRanges ?? [];
-  const allowList = visibility === "public" ? <AllowedFrom ranges={ranges} /> : null;
-
-  if (reachability === "internal") {
-    return (
-      <p className="flex items-center gap-2 text-sm">
-        <Lock
-          className="size-4 shrink-0 text-muted-foreground"
-          strokeWidth={1.5}
-          aria-hidden="true"
-          data-testid="reachability-icon-internal"
-        />
-        Reachable inside the Kubernetes cluster only
-      </p>
-    );
-  }
-
-  if (reachability === "pending") {
-    return (
-      <div className="space-y-1">
-        <p className="flex items-center gap-2 text-sm">
-          <Clock
-            className="size-4 shrink-0 text-muted-foreground"
-            strokeWidth={1.5}
-            aria-hidden="true"
-            data-testid="reachability-icon-pending"
-          />
-          {visibility === "private" ? "Private address pending" : "Public address pending"}
-        </p>
-        <p className="text-sm text-muted-foreground">
-          The host appears here once the load balancer has an address. Until then, connect from
-          inside the Kubernetes cluster.
-        </p>
-        {allowList}
-      </div>
-    );
-  }
-
-  if (visibility === "private") {
-    return (
-      <p className="flex items-center gap-2 text-sm">
-        <Network
-          className="size-4 shrink-0 text-success"
-          strokeWidth={1.5}
-          aria-hidden="true"
-          data-testid="reachability-icon-private"
-        />
-        Private, reachable from your VPC
-      </p>
-    );
+function Pending({ database }: { database: Database }) {
+  if (reachabilityOf(database) !== "pending") {
+    return null;
   }
 
   return (
     <div className="space-y-1">
       <p className="flex items-center gap-2 text-sm">
-        <Globe
-          className="size-4 shrink-0 text-success"
+        <Clock
+          className="size-4 shrink-0 text-muted-foreground"
           strokeWidth={1.5}
           aria-hidden="true"
-          data-testid="reachability-icon-public"
         />
-        Public, reachable from the internet
+        {visibilityOf(database) === "private"
+          ? "Private address pending"
+          : "Public address pending"}
       </p>
-      {allowList}
-    </div>
-  );
-}
-
-function AllowedFrom({ ranges }: { ranges: string[] }) {
-  // No list at all is what an adapter older than allow lists sends, and the
-  // load balancer it made then took any address.
-  const anyAddress = ranges.length === 0 || allowsAnyAddress(ranges);
-  const warning = anyAddress ? (
-    <p className="flex items-center gap-2 text-sm text-muted-foreground">
-      <TriangleAlert
-        className="size-4 shrink-0 text-warning"
-        strokeWidth={1.5}
-        aria-hidden="true"
-      />
-      Any address on the internet can connect.
-    </p>
-  ) : null;
-
-  if (ranges.length === 0) {
-    return warning;
-  }
-
-  return (
-    <>
       <p className="text-sm text-muted-foreground">
-        Allowed from{" "}
-        <span className="break-all font-mono text-foreground">{ranges.join(", ")}</span>
+        The host appears here once the load balancer has an address. Until then, connect from inside
+        the Kubernetes cluster.
       </p>
-      {warning}
-    </>
+    </div>
   );
 }

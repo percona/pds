@@ -61,8 +61,8 @@ export function TeamNameDialog({ open, onOpenChange, team, onSaved }: TeamNameDi
           <DialogTitle>{title}</DialogTitle>
           <DialogDescription>
             {creating
-              ? "A team holds users and the environments they connect."
-              : "Users and environments stay in the team."}
+              ? "A Team holds users and the environments they connect."
+              : "Users and environments stay in the Team."}
           </DialogDescription>
         </DialogHeader>
 

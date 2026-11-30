@@ -93,7 +93,9 @@ describe("ConnectEnvironmentPage", () => {
     renderWithProviders(<AppRoutes />, { route: "/environments/new?mode=command&name=test" });
 
     expect(await screen.findByLabelText("Environment name")).toHaveValue("test");
-    expect(await screen.findByText(/test is already connected/)).toBeInTheDocument();
+    expect(await screen.findByText(/is already connected/)).toHaveTextContent(
+      "test is already connected",
+    );
     expect(screen.getByRole("link", { name: "update it in place" })).toHaveAttribute(
       "href",
       "/environments/test/update",
@@ -300,7 +302,13 @@ describe("ConnectEnvironmentPage", () => {
       "href",
       "/environments/eks-testing",
     );
-    expect(screen.getByText("eks-testing is connected.")).toBeInTheDocument();
+    expect(screen.getByText(/is connected\./).parentElement).toHaveTextContent(
+      "eks-testing is connected.",
+    );
+    expect(screen.getByRole("link", { name: "Create database" })).toHaveAttribute(
+      "href",
+      "/environments/eks-testing/new",
+    );
   });
 
   it("says an environment cannot join when there is no public address", async () => {

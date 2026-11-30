@@ -192,7 +192,7 @@ export function ActivityFeed({
           detail={
             databaseId
               ? "Scaling, backing up, or restoring this database will show up here."
-              : "Creating a database, backing one up, or changing a connection will show up here."
+              : "Creating a database, backing one up, or inviting someone will show up here."
           }
           icon={<ScrollText className="size-5 text-muted-foreground" strokeWidth={1.5} />}
         />

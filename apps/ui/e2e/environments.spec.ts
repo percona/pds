@@ -174,7 +174,7 @@ for (const theme of ["light", "dark"] as const) {
     });
 
     await page.goto("environments/spoke-quiet");
-    await expect(page.getByText("This environment is unreachable")).toBeVisible();
+    await expect(page.getByText("spoke-quiet is not reporting")).toBeVisible();
     await page.screenshot({
       path: `test-results/environment-unreachable-${theme}.png`,
       fullPage: true,

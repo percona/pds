@@ -53,8 +53,8 @@ export function HomePage() {
     return (
       <div className="space-y-6">
         <PageHeader
-          title="Home"
-          description="Two steps take a new organization to a database your team can use."
+          title="Get started"
+          description="Three steps take a new organization to a database your team can use."
         />
         <SetupChecklist
           organization={organization}

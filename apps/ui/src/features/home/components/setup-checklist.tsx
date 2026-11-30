@@ -5,7 +5,7 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import { useAgentSessions } from "@/features/agent-sessions";
-import { accountName, connectAccountPath, type AwsAccount } from "@/features/aws-accounts";
+import { accountName, type AwsAccount } from "@/features/aws-accounts";
 import { engineChoicePhrase } from "@/features/databases";
 import type { Environment } from "@/features/environments";
 import { useFeature } from "@/features/flags";
@@ -70,24 +70,13 @@ export function SetupChecklist({ organization, environments, accounts }: SetupCh
                   connected. PDS builds an EKS cluster in it and connects it here.
                 </>
               ) : (
-                "Connect an AWS account, and PDS builds an EKS cluster in it and connects it here."
+                "Connect an AWS account, and PDS builds an EKS cluster in it and connects it here. You can run a command yourself instead."
               )
             }
             action={
-              account ? (
-                <Button asChild size="sm">
-                  <Link to="/environments/new">Create an environment</Link>
-                </Button>
-              ) : (
-                <>
-                  <Button asChild size="sm">
-                    <Link to={connectAccountPath}>Connect an AWS account</Link>
-                  </Button>
-                  <Button asChild size="sm" variant="outline">
-                    <Link to="/environments/new">Create an environment</Link>
-                  </Button>
-                </>
-              )
+              <Button asChild size="sm">
+                <Link to="/environments/new">Create an environment</Link>
+              </Button>
             }
           />
           <Step
@@ -97,12 +86,13 @@ export function SetupChecklist({ organization, environments, accounts }: SetupCh
             body={
               target ? (
                 <>
-                  {engineChoicePhrase} on <span className="font-mono">{target.name}</span>.
+                  {engineChoicePhrase} on <span className="font-mono">{target.name}</span>, with
+                  backups and monitoring from the start.
                 </>
               ) : hasEnvironment ? (
-                "Available once your environment is connected and reporting."
+                `${engineChoicePhrase}, with backups and monitoring from the start. Available once your environment is connected and reporting.`
               ) : (
-                `${engineChoicePhrase}. Needs an environment first.`
+                `${engineChoicePhrase}, with backups and monitoring from the start. Needs an environment first.`
               )
             }
             action={
@@ -128,7 +118,8 @@ export function SetupChecklist({ organization, environments, accounts }: SetupCh
               <h2 className="text-base font-semibold">Connectors</h2>
             </div>
             <p className="text-sm text-muted-foreground">
-              Chat needs an Anthropic or Cursor key. An admin adds it once for the organization.
+              Chat needs an Anthropic or Cursor key. An admin adds it once for{" "}
+              {organization ?? "the organization"}.
             </p>
             <Button asChild size="sm" variant="outline">
               <Link to="/connectors">Open Connectors</Link>
@@ -197,7 +188,7 @@ function Step({
     <li className="grid grid-cols-[auto_minmax(0,1fr)] gap-x-3 gap-y-3 px-5 py-4 sm:grid-cols-[auto_minmax(0,1fr)_auto] sm:items-center">
       <span
         className={cn(
-          "flex size-6 items-center justify-center rounded-full border font-mono text-xs",
+          "flex size-7 items-center justify-center rounded-full border font-mono text-xs",
           done
             ? "border-transparent bg-success text-success-foreground"
             : "border-border text-muted-foreground",
@@ -207,7 +198,9 @@ function Step({
       </span>
       <div className="min-w-0 space-y-0.5">
         <p className="flex flex-wrap items-center gap-2 text-sm font-medium">
-          {title}
+          <span className={cn(done && "text-muted-foreground line-through decoration-border")}>
+            {title}
+          </span>
           {optional ? <Badge variant="outline">Optional</Badge> : null}
         </p>
         <p className="text-sm text-muted-foreground">{body}</p>

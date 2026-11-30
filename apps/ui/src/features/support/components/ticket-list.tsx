@@ -52,7 +52,7 @@ export function TicketList() {
   if (data.tickets.length === 0) {
     return (
       <EmptyCard
-        title="No tickets on this account"
+        title="No cases on this account"
         detail="Open one with Contact support, or from a database that is misbehaving."
         icon={<LifeBuoy className="size-5 text-muted-foreground" strokeWidth={1.5} />}
       />

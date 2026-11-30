@@ -133,7 +133,14 @@ function OrganizationInviteCard({
             Checking how to sign in
           </p>
         ) : withProvider ? (
-          <ProviderLinks invite={token} />
+          <div className="space-y-3">
+            <ProviderLinks invite={token} />
+            <p className="text-xs text-muted-foreground">
+              {invite.anyEmail
+                ? "Any account works. The link is spent once someone joins."
+                : "Use the account this invite was sent to. The provider proves the address."}
+            </p>
+          </div>
         ) : (
           <ClaimForm withLogin submitting={submitting} error={error} onSubmit={onSubmit} />
         )}

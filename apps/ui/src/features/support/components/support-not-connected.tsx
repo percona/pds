@@ -2,6 +2,7 @@ import { ExternalLink, PlugZap } from "lucide-react";
 import { Link } from "react-router";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
+import { useSession } from "@/features/auth";
 import { publicSupportPortalUrl } from "../portal";
 
 /**
@@ -10,6 +11,8 @@ import { publicSupportPortalUrl } from "../portal";
  * it points, with the public portal as the route that works today.
  */
 export function SupportNotConnected() {
+  const organization = useSession().data?.organization ?? "your organization";
+
   return (
     <Card
       className="flex flex-col items-center gap-3 px-6 py-12 text-center"
@@ -19,8 +22,8 @@ export function SupportNotConnected() {
       <div className="space-y-1">
         <p className="text-sm font-medium">Support is not connected</p>
         <p className="max-w-md text-sm text-muted-foreground">
-          Percona support cases open in ServiceNow. An admin connects it once for your organization
-          in Connectors.
+          Percona support cases open in ServiceNow. An admin connects it once for {organization} in
+          Connectors.
         </p>
       </div>
       <div className="flex flex-wrap justify-center gap-2">

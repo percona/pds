@@ -3,7 +3,7 @@ import type { ListedOutcome } from "../components/issued-link";
 import type { InviteOutcome, IssuedInvitation } from "../types";
 
 /**
- * The invite outcomes a page shows until each is dismissed. A link cannot be
+ * The invite outcomes a page shows until they are dismissed. A link cannot be
  * read back from the control plane, so this page state is the only place it
  * lives. A resend replaces the link it made stale.
  */
@@ -29,9 +29,7 @@ export function useInviteOutcomes() {
     [add],
   );
 
-  const dismiss = useCallback((key: number) => {
-    setOutcomes((current) => current.filter((outcome) => outcome.key !== key));
-  }, []);
+  const dismiss = useCallback(() => setOutcomes([]), []);
 
   return { outcomes, add, addIssued, dismiss };
 }

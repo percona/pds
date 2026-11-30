@@ -146,13 +146,25 @@ function alertItems(alerts: Alert[], databases: Database[]): Item[] {
               </>
             ) : null}
             <span className="font-mono">{alert.environment}</span>
-            {since ? `, started ${inSentence(since)}` : ""}
+            {firingFor(since)}
           </>
         ),
         to: alert.databaseId ? databaseHref(alert.databaseId) : environmentPath(alert.environment),
         label: alert.databaseId ? "Open database" : "Open environment",
       };
     });
+}
+
+/** How long an alert has fired, from how long ago it started. */
+function firingFor(since: string | null): string {
+  if (!since) {
+    return "";
+  }
+  if (since === "Just now") {
+    return ", firing for under a minute";
+  }
+
+  return since.endsWith(" ago") ? `, firing for ${since.slice(0, -4)}` : `, firing since ${since}`;
 }
 
 function joinedItems(environment: Environment): Item[] {
@@ -181,7 +193,7 @@ function joinedItems(environment: Environment): Item[] {
         icon: LoaderCircle,
         tone: "muted",
         title: <Named name={environment.name} rest=" has not reported yet" />,
-        body: "The command that connects it may still be running.",
+        body: "The join command may still be running in your terminal.",
         to,
         label: "Open environment",
       },
@@ -202,9 +214,7 @@ function managedItems(environment: Environment, accounts: AwsAccount[]): Item[] 
         icon: CircleX,
         tone: "critical",
         title: <Named name={name} rest=" could not be created" />,
-        body:
-          environment.provisioning?.failure?.sentence ??
-          "A step stopped. Open the environment to see what AWS refused.",
+        body: "A step stopped. Read what AWS refused, fix it, then retry.",
         to,
         label: "Open environment",
       },
@@ -216,21 +226,50 @@ function managedItems(environment: Environment, accounts: AwsAccount[]): Item[] 
         key: `lost-${name}`,
         icon: CircleX,
         tone: "critical",
-        title: <Named name={name} rest=" is lost" />,
-        body:
-          environment.lifecycle?.lostReason ??
-          "PDS found no network or Kubernetes cluster for it in AWS. Its databases are not running.",
+        title: <Named name={name} rest=": infrastructure missing" />,
+        body: "Its network and Kubernetes cluster are gone from AWS. Rebuild it or remove it from PDS.",
         to,
         label: "Open environment",
       },
     ];
   }
-  if (environment.state === "creating" || environment.state === "deleting") {
-    return [];
+  const account = accounts.find((candidate) => candidate.id === environment.connectionId);
+  if (environment.state === "creating") {
+    return [
+      {
+        key: `creating-${name}`,
+        icon: LoaderCircle,
+        tone: "muted",
+        title: <Named name={name} rest=" is being created" />,
+        body: (
+          <>
+            PDS is building it in AWS account{" "}
+            <span className="font-mono">
+              {account ? accountName(account) : environment.connectionId}
+            </span>
+            .
+          </>
+        ),
+        to,
+        label: "View progress",
+      },
+    ];
+  }
+  if (environment.state === "deleting") {
+    return [
+      {
+        key: `deleting-${name}`,
+        icon: LoaderCircle,
+        tone: "muted",
+        title: <Named name={name} rest=" is being deleted" />,
+        body: "PDS is removing what it built in AWS.",
+        to,
+        label: "View progress",
+      },
+    ];
   }
 
   const items: Item[] = [];
-  const account = accounts.find((candidate) => candidate.id === environment.connectionId);
   if (account?.state === "unreachable") {
     items.push({
       key: `account-${name}`,
@@ -241,14 +280,14 @@ function managedItems(environment: Environment, accounts: AwsAccount[]): Item[] 
           PDS cannot reach AWS account <span className="font-mono">{accountName(account)}</span>
         </>
       ),
-      body: account.reason ?? (
+      body: (
         <>
           It runs <span className="font-mono">{name}</span>. Run the connect command again to repair
           it.
         </>
       ),
       to: `/environments?fix=${encodeURIComponent(account.id)}#aws-accounts`,
-      label: "Fix the AWS account",
+      label: "Open AWS accounts",
     });
   }
   for (const note of lifecycleNotes(environment.lifecycle)) {

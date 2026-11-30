@@ -1,7 +1,7 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useState, type ReactNode } from "react";
 import { Link, useSearchParams } from "react-router";
-import { CircleDollarSign } from "lucide-react";
+import { ChevronRight, CircleCheck, CircleDollarSign } from "lucide-react";
 import { PageHeader } from "@/components/layout/page-header";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
@@ -95,7 +95,8 @@ export function ConnectEnvironmentPage() {
         <Step n={2} title="Run this command">
           {existing ? (
             <p className="text-sm text-muted-foreground">
-              {existing.name} is already connected. Run the command again to repair its connection
+              <span className="font-mono">{existing.name}</span> is already connected. Run the
+              command again to repair its connection
               {existing.lastSeen ? (
                 <>
                   , or{" "}
@@ -159,10 +160,20 @@ export function ConnectEnvironmentPage() {
         <Step n={3} title="Wait for it to appear">
           {connected ? (
             <div className="space-y-3">
-              <p className="text-sm font-medium">{name} is connected.</p>
-              <Button asChild>
-                <Link to={`/environments/${encodeURIComponent(name)}`}>Open environment</Link>
-              </Button>
+              <p className="flex items-center gap-2 text-sm font-medium">
+                <CircleCheck className="size-4 text-success" strokeWidth={1.5} aria-hidden="true" />
+                <span>
+                  <span className="font-mono">{name}</span> is connected.
+                </span>
+              </p>
+              <div className="flex flex-wrap gap-2">
+                <Button asChild>
+                  <Link to={`/environments/${encodeURIComponent(name)}`}>Open environment</Link>
+                </Button>
+                <Button asChild variant="outline">
+                  <Link to={`/environments/${encodeURIComponent(name)}/new`}>Create database</Link>
+                </Button>
+              </div>
             </div>
           ) : (
             <div className="space-y-3">
@@ -197,7 +208,7 @@ function Prerequisites({ region }: { region?: string }) {
         Run this on a machine with aws, eksctl, kubectl, helm, and python3. It asks which AWS region
         to use, with <span className="font-mono">{region ?? "us-west-2"}</span> when you have none
         set, then creates an EKS cluster there with four t3.2xlarge nodes and an S3 bucket, installs
-        Percona Database Service and connects it here.
+        PDS and connects it here.
       </p>
       <CostNotice>
         Everything is created in your AWS account, and AWS bills you for it. Disconnecting an
@@ -207,10 +218,27 @@ function Prerequisites({ region }: { region?: string }) {
   );
 }
 
+/** More detail behind one line, closed until the person opens it. */
+export function Disclosure({ summary, children }: { summary: string; children: ReactNode }) {
+  return (
+    <details className="group rounded-lg border border-border">
+      <summary className="flex cursor-pointer list-none items-center gap-1.5 rounded-lg px-4 py-3 text-sm font-medium focus-visible:outline-2 focus-visible:outline-primary [&::-webkit-details-marker]:hidden">
+        <ChevronRight
+          className="size-4 shrink-0 group-open:rotate-90"
+          strokeWidth={1.5}
+          aria-hidden="true"
+        />
+        {summary}
+      </summary>
+      <div className="space-y-2 px-4 pb-4 text-sm text-muted-foreground">{children}</div>
+    </details>
+  );
+}
+
 /** The warning that what PDS or the command builds is billed by AWS. */
 export function CostNotice({ children }: { children: ReactNode }) {
   return (
-    <div className="flex items-start gap-2 rounded-lg border border-border px-4 py-3 text-sm">
+    <div className="flex items-start gap-2 rounded-lg border border-warning/40 bg-warning/10 px-4 py-3 text-sm">
       <CircleDollarSign
         className="mt-0.5 size-4 shrink-0 text-warning"
         strokeWidth={1.5}

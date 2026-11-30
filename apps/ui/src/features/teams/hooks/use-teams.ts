@@ -1,9 +1,11 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import type { ApiError } from "@/lib/api";
+import type { Database } from "@/features/databases";
 import type { Environment } from "@/features/environments";
 import {
   createTeam,
   deleteTeam,
+  fetchDatabasesOfEveryTeam,
   fetchEnvironmentsOfEveryTeam,
   fetchTeams,
   renameTeam,
@@ -22,6 +24,14 @@ export function useTeamEnvironments() {
   return useQuery<Environment[], ApiError>({
     queryKey: [...teamsKey, "environments"],
     queryFn: fetchEnvironmentsOfEveryTeam,
+  });
+}
+
+/** Every Team's databases, so a Team's page can count them on each of its environments. */
+export function useTeamDatabases() {
+  return useQuery<Database[], ApiError>({
+    queryKey: [...teamsKey, "databases"],
+    queryFn: fetchDatabasesOfEveryTeam,
   });
 }
 

@@ -1,10 +1,12 @@
 import { useQueryClient } from "@tanstack/react-query";
 import {
   AlertCircle,
+  ArrowUp,
   Crosshair,
   Database,
   Globe,
   History,
+  KeyRound,
   Loader2,
   MessageSquare,
   Minimize2,
@@ -19,7 +21,7 @@ import {
   type KeyboardEvent as ReactKeyboardEvent,
   type RefObject,
 } from "react";
-import { useMatch, useNavigate } from "react-router";
+import { Link, useMatch, useNavigate } from "react-router";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { Combobox } from "@/components/ui/combobox";
@@ -31,8 +33,9 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select";
+import { useSession } from "@/features/auth";
 import { useChatUi } from "@/features/chat/chat-ui";
-import { ModelKeyCards, useConnections } from "@/features/connections";
+import { useConnections } from "@/features/connections";
 import { databaseHref, databaseKey, fetchDatabase } from "@/features/databases";
 import {
   ContactSupportDialog,
@@ -126,6 +129,7 @@ function ChatContext({
 }) {
   const databaseId = thread ? thread.databaseId : startsOn;
   const Icon = !databaseId ? Globe : thread ? Database : Crosshair;
+  const environment = databaseId?.split("/")[0];
 
   return (
     <p className="flex min-w-0 items-center gap-1.5 border-b border-border px-4 py-2 text-xs text-muted-foreground">
@@ -135,6 +139,12 @@ function ChatContext({
           <>
             {thread ? "About" : "Starts from"}{" "}
             <span className="font-mono">{databaseNameFromId(databaseId)}</span>
+            {thread ? null : (
+              <>
+                {" "}
+                on <span className="font-mono">{environment}</span>
+              </>
+            )}
           </>
         ) : (
           "Across everything you can see"
@@ -150,6 +160,7 @@ export function ChatWidget() {
   const pageDatabaseId = usePageDatabaseId();
   const navigate = useNavigate();
   const connections = useConnections();
+  const organization = useSession().data?.organization;
   const support = useSupportAvailability();
   const send = useSendChat();
   const decide = useDecideApproval();
@@ -473,12 +484,13 @@ export function ChatWidget() {
             className={cn(
               "flex max-w-[calc(100vw-2rem)] flex-col overflow-hidden rounded-lg border border-border bg-card shadow-lg",
               showHistory
-                ? "h-[42rem] max-h-[calc(100dvh-2rem)] w-[61rem]"
-                : "h-[32rem] max-h-[calc(100dvh-5rem)] w-[24rem]",
+                ? "h-[42rem] max-h-[calc(100dvh-6rem)] w-[61rem]"
+                : "h-[35rem] max-h-[calc(100dvh-6rem)] w-[25rem]",
             )}
           >
             <header className="flex items-center gap-1 border-b border-border py-2 pr-2 pl-4">
-              <h2 className="mr-1 text-base font-semibold">Ask PDS</h2>
+              <MessageSquare className="size-4 text-primary" strokeWidth={1.5} aria-hidden="true" />
+              <h2 className="mr-1 ml-1 text-sm font-semibold">Ask PDS</h2>
               {keyed ? (
                 <Button
                   type="button"
@@ -494,7 +506,7 @@ export function ChatWidget() {
                   ) : (
                     <History strokeWidth={1.5} aria-hidden="true" />
                   )}
-                  Chat history
+                  {showHistory ? "Hide chat history" : "Expand to see chat history"}
                 </Button>
               ) : null}
               <span className="flex-1" />
@@ -516,7 +528,7 @@ export function ChatWidget() {
                 variant="ghost"
                 size="icon"
                 className="size-8"
-                aria-label="Hide chat"
+                aria-label="Close chat"
                 onClick={() => setOpen(false)}
               >
                 <X strokeWidth={1.5} aria-hidden="true" />
@@ -557,17 +569,12 @@ export function ChatWidget() {
                 </aside>
               ) : null}
               <div className="flex min-h-0 min-w-0 flex-1 flex-col">
-                {keyed ? <ChatContext thread={thread} startsOn={newChatDatabaseId} /> : null}
+                <ChatContext thread={thread} startsOn={newChatDatabaseId} />
                 <div className="flex min-h-0 flex-1 flex-col gap-4 overflow-hidden p-4">
                   {connections.isPending ? (
                     <div className="h-24 animate-pulse rounded-lg bg-accent" />
                   ) : !keyed ? (
-                    <div className="min-h-0 flex-1 space-y-3 overflow-y-auto">
-                      <p className="text-sm text-muted-foreground">
-                        Paste a Claude or Cursor key to start chatting.
-                      </p>
-                      {connections.data ? <ModelKeyCards data={connections.data} /> : null}
-                    </div>
+                    <NeedsKey organization={organization} />
                   ) : (
                     <ChatComposer
                       configuredProviders={configuredProviders}
@@ -597,26 +604,26 @@ export function ChatWidget() {
               </div>
             </div>
           </section>
-        ) : (
-          <Button
-            type="button"
-            aria-expanded={false}
-            aria-controls="environment-chat"
-            onClick={() => setOpen(true)}
-          >
-            {send.isPending ? (
-              <>
-                <Loader2 className="animate-spin" strokeWidth={1.5} aria-hidden="true" />
-                {waitingForApproval ? "Waiting for your approval" : "Working on a reply"}
-              </>
-            ) : (
-              <>
-                <MessageSquare strokeWidth={1.5} aria-hidden="true" />
-                Ask PDS
-              </>
-            )}
-          </Button>
-        )}
+        ) : null}
+        <Button
+          type="button"
+          className="h-11 rounded-full px-4 shadow-lg"
+          aria-expanded={open}
+          aria-controls="environment-chat"
+          onClick={() => setOpen(!open)}
+        >
+          {send.isPending ? (
+            <>
+              <Loader2 className="animate-spin" strokeWidth={1.5} aria-hidden="true" />
+              {waitingForApproval ? "Waiting for your approval" : "Working on a reply"}
+            </>
+          ) : (
+            <>
+              <MessageSquare strokeWidth={1.5} aria-hidden="true" />
+              Ask PDS
+            </>
+          )}
+        </Button>
       </div>
 
       <ContactSupportDialog
@@ -863,10 +870,11 @@ function ChatComposer({
           </div>
         ))}
         {messages.length === 0 && pendingFirst === null && !threadLoading ? (
-          <div className="flex flex-1 flex-col items-center justify-center gap-2 py-16 text-center">
-            <p className="text-sm font-medium">Start a chat</p>
+          <div className="flex flex-1 flex-col items-center justify-center gap-3 px-2 py-8 text-center">
+            <MessageSquare className="size-5 text-primary" strokeWidth={1.5} aria-hidden="true" />
             <p className="max-w-sm text-sm text-muted-foreground">
-              Ask about a database, a backup, or what to do next.
+              Ask about your databases, alerts and environments. Chat asks before it changes
+              anything.
             </p>
           </div>
         ) : null}
@@ -975,14 +983,21 @@ function ChatComposer({
             id="chat-message"
             rows={2}
             value={draft}
-            placeholder="Ask a question"
+            placeholder="Ask about your databases"
             onChange={(event) => onDraftChange(event.target.value)}
             onKeyDown={onMessageKeyDown}
             disabled={sendPending}
             className="max-h-32 min-h-10 flex-1 resize-none bg-transparent px-2 py-2 text-sm text-foreground placeholder:text-muted-foreground focus-visible:outline-none"
           />
-          <Button type="button" loading={sendPending} disabled={!canSend} onClick={onSend}>
-            {sendPending ? "Sending..." : "Send"}
+          <Button
+            type="button"
+            size="icon"
+            aria-label={sendPending ? "Sending..." : "Send"}
+            loading={sendPending}
+            disabled={!canSend}
+            onClick={onSend}
+          >
+            {sendPending ? null : <ArrowUp strokeWidth={1.5} aria-hidden="true" />}
           </Button>
         </div>
         {sent.length > 0 ? (
@@ -994,6 +1009,54 @@ function ChatComposer({
         {sendPending ? (
           <p className="text-xs text-muted-foreground">This can take a minute.</p>
         ) : null}
+      </div>
+    </>
+  );
+}
+
+/**
+ * Chat runs on the organization's model key. Without one the window says who
+ * adds it and where, and the box stays visible but cannot send.
+ */
+function NeedsKey({ organization }: { organization: string | undefined }) {
+  return (
+    <>
+      <div className="min-h-0 flex-1 overflow-y-auto">
+        <div
+          role="status"
+          className="flex flex-wrap items-start gap-3 rounded-lg border border-border bg-card px-4 py-3"
+        >
+          <KeyRound
+            className="mt-0.5 size-4 shrink-0 text-warning"
+            strokeWidth={1.5}
+            aria-hidden="true"
+          />
+          <div className="min-w-0 flex-1 space-y-0.5">
+            <p className="text-sm font-medium">Chat needs a model key</p>
+            <p className="text-sm text-muted-foreground">
+              An admin adds an Anthropic or Cursor key for {organization ?? "your organization"} in
+              Connectors.
+            </p>
+          </div>
+          <Button variant="outline" size="sm" asChild>
+            <Link to="/connectors">Open Connectors</Link>
+          </Button>
+        </div>
+      </div>
+      <div className="flex items-end gap-2 rounded-lg border border-input bg-background p-2">
+        <Label htmlFor="chat-message" className="sr-only">
+          Message
+        </Label>
+        <textarea
+          id="chat-message"
+          rows={1}
+          disabled
+          placeholder="Ask about your databases"
+          className="min-h-10 flex-1 resize-none bg-transparent px-2 py-2 text-sm placeholder:text-muted-foreground"
+        />
+        <Button type="button" size="icon" aria-label="Send" disabled>
+          <ArrowUp strokeWidth={1.5} aria-hidden="true" />
+        </Button>
       </div>
     </>
   );

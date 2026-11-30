@@ -143,12 +143,14 @@ test("the detail page states a private database's address", async ({ page }) => 
 
   await page.goto("databases/spoke-a/pds.orders-dev");
 
-  await expect(page.getByText("Private, reachable from your VPC")).toBeVisible();
+  await expect(
+    page.getByTestId("database-header").getByText("Your VPC, through a private load balancer"),
+  ).toBeVisible();
   await page.getByRole("button", { name: "From your app" }).click();
   await expect(
     page.getByText("internal-a1b2c3.elb.us-east-1.amazonaws.com", { exact: true }).first(),
   ).toBeVisible();
-  await expect(page.getByText(/Allowed from/)).toHaveCount(0);
+  await expect(page.getByText(/Accepts connections from/)).toHaveCount(0);
 });
 
 test("the detail page states a public database's address", async ({ page }) => {
@@ -156,12 +158,14 @@ test("the detail page states a public database's address", async ({ page }) => {
 
   await page.goto("databases/spoke-a/pds.orders-dev");
 
-  await expect(page.getByText("Public, reachable from the internet")).toBeVisible();
+  await expect(
+    page.getByTestId("database-header").getByText("Public, from 2 address ranges"),
+  ).toBeVisible();
+  await expect(page.getByText("203.0.113.7/32, 10.0.0.0/8")).toBeVisible();
   await page.getByRole("button", { name: "From your app" }).click();
   await expect(
     page.getByText("a1b2c3.elb.us-east-1.amazonaws.com", { exact: true }).first(),
   ).toBeVisible();
-  await expect(page.getByText("203.0.113.7/32, 10.0.0.0/8")).toBeVisible();
 });
 
 for (const theme of ["light", "dark"] as const) {
@@ -193,7 +197,9 @@ for (const theme of ["light", "dark"] as const) {
 
     await stubDetail(page, reachable);
     await page.reload();
-    await expect(page.getByText("Public, reachable from the internet")).toBeVisible();
+    await expect(
+      page.getByTestId("database-header").getByText("Public, from 2 address ranges"),
+    ).toBeVisible();
     await page.screenshot({
       path: `test-results/external-access-reachable-${theme}.png`,
       fullPage: true,
@@ -201,7 +207,9 @@ for (const theme of ["light", "dark"] as const) {
 
     await stubDetail(page, privateReachable);
     await page.reload();
-    await expect(page.getByText("Private, reachable from your VPC")).toBeVisible();
+    await expect(
+      page.getByTestId("database-header").getByText("Your VPC, through a private load balancer"),
+    ).toBeVisible();
     await page.screenshot({
       path: `test-results/external-access-private-${theme}.png`,
       fullPage: true,

@@ -17,6 +17,7 @@ import { Field } from "@/components/ui/field";
 import { Input } from "@/components/ui/input";
 import { Skeleton } from "@/components/ui/skeleton";
 import { isNameConfirmed, StatusPill, type StatusKind } from "@/features/databases";
+import { formatRelativeTime, formatTimestamp } from "@/lib/format";
 import { removeAwsAccount } from "../api";
 import { awsAccountsKey, useAwsAccounts } from "../hooks";
 import type { AwsAccount, AwsAccountState } from "../types";
@@ -36,6 +37,13 @@ const pills: Record<AwsAccountState, { kind: StatusKind; label: string }> = {
   unreachable: { kind: "degraded", label: "Unreachable" },
   out_of_date: { kind: "degraded", label: "Out of date" },
 };
+
+/** How far PDS can use an account, as an icon and words. */
+export function AccountStatePill({ state }: { state: AwsAccountState }) {
+  const pill = pills[state];
+
+  return <StatusPill kind={pill.kind} label={pill.label} />;
+}
 
 /**
  * The AWS accounts the Team connected, with Fix for one that stopped working,
@@ -101,7 +109,6 @@ type Panel = "fix" | "details" | null;
 function AccountRow({ account, fixOpen }: { account: AwsAccount; fixOpen: boolean }) {
   const [panel, setPanel] = useState<Panel>(fixOpen ? "fix" : null);
   const [removing, setRemoving] = useState(false);
-  const pill = pills[account.state];
   const broken = account.state === "unreachable" || account.state === "out_of_date";
 
   useEffect(() => {
@@ -122,8 +129,11 @@ function AccountRow({ account, fixOpen }: { account: AwsAccount; fixOpen: boolea
           {account.alias ? (
             <p className="font-mono text-xs text-muted-foreground">{account.accountId}</p>
           ) : null}
+          {broken && panel !== "fix" && account.reason ? (
+            <p className="max-w-[60ch] text-xs text-muted-foreground">{account.reason}</p>
+          ) : null}
         </div>
-        <StatusPill kind={pill.kind} label={pill.label} />
+        <AccountStatePill state={account.state} />
         <div className="flex items-center gap-1">
           {broken ? (
             <Button
@@ -152,16 +162,15 @@ function AccountRow({ account, fixOpen }: { account: AwsAccount; fixOpen: boolea
       </div>
       {panel === "fix" ? (
         <div className="space-y-4 border-t border-border px-5 py-5">
-          <p className="text-sm">
-            {account.reason ??
-              (account.state === "out_of_date"
-                ? "The roles in this account use an older template."
-                : "PDS cannot use this AWS account.")}
-          </p>
-          <p className="text-sm text-muted-foreground">
-            Run the command again to repair it. The roles come back as they were, so environments in
-            this account need nothing else.
-          </p>
+          {broken ? (
+            <>
+              <p className="text-sm">{account.reason ?? "PDS cannot use this AWS account."}</p>
+              <p className="text-sm text-muted-foreground">
+                Run the command again to repair it. The roles come back as they were, so
+                environments in this account need nothing else.
+              </p>
+            </>
+          ) : null}
           <ConnectAccountPanel />
         </div>
       ) : null}
@@ -185,9 +194,18 @@ function AccountDetails({ account }: { account: AwsAccount }) {
           : account.environments.map((name, index) => (
               <span key={name}>
                 {index > 0 ? ", " : ""}
-                <span className="font-mono">{name}</span>
+                <Link
+                  to={`/environments/${encodeURIComponent(name)}`}
+                  className="rounded-md font-mono text-primary hover:underline focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
+                >
+                  {name}
+                </Link>
               </span>
             ))}
+      </dd>
+      <dt className="text-muted-foreground">Last checked</dt>
+      <dd title={formatTimestamp(account.checkedAt) ?? undefined}>
+        {formatRelativeTime(account.checkedAt) ?? "Not yet"}
       </dd>
     </dl>
   );

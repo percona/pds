@@ -9,8 +9,10 @@ export type BackLinkSurface = Extract<
 
 export type ParentPage = {
   to: string;
-  /** What the link says it goes back to, lower case: "Back to <label>". */
+  /** The parent's own name, the way its page or the sidebar shows it. */
   label: string;
+  /** The label is a name someone typed, such as an environment's, so it is mono. */
+  mono?: boolean;
   /**
    * The surface the parent is gated by. A link to a turned off one is a not
    * found page. Absent for a parent no surface turns off, such as Teams.
@@ -45,14 +47,19 @@ type Rule = {
 
 const environmentsList: ParentPage = {
   to: "/environments",
-  label: "environments",
+  label: "Environments",
   surface: "clusters",
 };
 
 // The name is the segment as it sits in the address bar, still encoded, so it
 // goes back into a path unchanged.
 function environmentDatabases(name = ""): ParentPage {
-  return { to: `/environments/${name}`, label: "databases", surface: "databases" };
+  return {
+    to: `/environments/${name}`,
+    label: decodeURIComponent(name),
+    mono: true,
+    surface: "databases",
+  };
 }
 
 const rules: Rule[] = [
@@ -101,16 +108,16 @@ const rules: Rule[] = [
   {
     pattern: "/activity/:id",
     surface: "activity",
-    parent: () => ({ to: "/activity", label: "activity", surface: "activity" }),
+    parent: () => ({ to: "/activity", label: "Activity", surface: "activity" }),
   },
   {
     pattern: "/support/:number",
     surface: "support",
-    parent: () => ({ to: "/support", label: "support", surface: "support" }),
+    parent: () => ({ to: "/support", label: "Support", surface: "support" }),
   },
   {
     pattern: "/teams/:name",
-    parent: () => ({ to: "/teams", label: "teams" }),
+    parent: () => ({ to: "/teams", label: "Teams" }),
   },
 ];
 

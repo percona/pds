@@ -92,11 +92,9 @@ describe("Home setup checklist", slow, () => {
     expect(
       await screen.findByRole("progressbar", { name: "Setup progress" }, settle),
     ).toHaveAttribute("aria-valuenow", "0");
-    expect(screen.getByRole("heading", { level: 1, name: "Home" })).toBeInTheDocument();
-    expect(screen.getByRole("link", { name: "Connect an AWS account" })).toHaveAttribute(
-      "href",
-      "/environments/aws-accounts/new",
-    );
+    expect(screen.getByRole("heading", { level: 1, name: "Get started" })).toBeInTheDocument();
+    expect(screen.getByText(/You can run a command yourself instead/)).toBeInTheDocument();
+    expect(screen.queryByRole("link", { name: "Connect an AWS account" })).not.toBeInTheDocument();
     expect(screen.getByRole("link", { name: "Create an environment" })).toHaveAttribute(
       "href",
       "/environments/new",
@@ -302,6 +300,13 @@ describe("Home fleet", slow, () => {
     expect(databasesTile).toHaveTextContent("1 ready");
     expect(databasesTile).toHaveTextContent("1 in progress");
     expect(databasesTile).toHaveTextContent("1 failed");
+    // One database that is not ready opens itself.
+    expect(
+      within(databasesTile as HTMLElement).getByRole("link", { name: "1 failed" }),
+    ).toHaveAttribute("href", "/databases/spoke-a/pds.ledger");
+    expect(
+      within(databasesTile as HTMLElement).queryByRole("link", { name: "1 ready" }),
+    ).toBeNull();
 
     const alertsTile = within(main).getByText("Alerts firing").closest("a");
     expect(alertsTile).toHaveAttribute("href", "/alerts");
@@ -351,11 +356,19 @@ describe("Home fleet", slow, () => {
       .getByText(/could not be created/)
       .closest("li");
     expect(failed).toHaveTextContent("aws-broken could not be created");
-    expect(failed).toHaveTextContent("the account has reached its VPC limit");
+    expect(failed).toHaveTextContent("A step stopped. Read what AWS refused, fix it, then retry.");
 
-    expect(within(region).queryByText(/aws-new/)).not.toBeInTheDocument();
-    expect(within(region).getByText("5")).toBeInTheDocument();
-    expect(region).toHaveTextContent("5 items");
+    const creating = within(region)
+      .getByText(/is being created/)
+      .closest("li") as HTMLElement;
+    expect(creating).toHaveTextContent("aws-new is being created");
+    expect(creating).toHaveTextContent("PDS is building it in AWS account prod-aws.");
+    expect(within(creating).getByRole("link", { name: "View progress" })).toHaveAttribute(
+      "href",
+      "/environments/aws-new",
+    );
+    expect(within(region).getByText("6")).toBeInTheDocument();
+    expect(region).toHaveTextContent("6 items");
   });
 
   it("does not call a managed environment that is being created unreachable", async () => {
@@ -399,12 +412,13 @@ describe("Home fleet", slow, () => {
     renderHome();
 
     const region = await screen.findByRole("region", { name: "Recent activity" }, settle);
-    const create = await within(region).findByRole("link", { name: "Create database" });
+    const create = await within(region).findByRole("link", { name: "ada created" });
     expect(create).toHaveAttribute("href", "/activity/000002");
-    expect(create.closest("li")).toHaveTextContent("Create database orders on spoke-a");
-    expect(create.closest("li")).toHaveTextContent("ada");
-    const backup = within(region).getByRole("link", { name: "Back up" }).closest("li");
-    expect(backup).toHaveTextContent("Cursor for ada");
+    expect(create.closest("li")).toHaveTextContent("ada created orders on spoke-a");
+    const backup = within(region)
+      .getByRole("link", { name: "Cursor for ada backed up" })
+      .closest("li");
+    expect(backup).toHaveTextContent("Cursor for ada backed up ledger on spoke-a");
     expect(backup).toHaveTextContent("Failed");
     expect(within(region).getByRole("link", { name: "View all" })).toHaveAttribute(
       "href",

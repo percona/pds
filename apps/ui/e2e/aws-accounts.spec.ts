@@ -161,13 +161,15 @@ test("a managed environment's page shows its run and where it is built", async (
 
   await page.goto("environments/billing");
 
-  await expect(page.getByRole("heading", { level: 1, name: "billing" })).toBeVisible();
-  await expect(page.getByText(/Managed by PDS in AWS account/)).toBeVisible();
+  await expect(page.getByRole("heading", { level: 1 })).toHaveText("Could not create billing");
+  await expect(page.getByText("In AWS account payments, region eu-west-1")).toBeVisible();
   await expect(page.getByText(phases[0]).first()).toBeVisible();
   await expect(page.getByRole("alert")).toContainText("has no room for another VPC");
+  await expect(page.getByRole("alert")).toContainText("A quota was reached");
   await expect(page.getByRole("tab", { name: "Monitoring" })).toHaveCount(0);
 
   await page.goto("environments/sandbox");
+  await expect(page.getByText("Waiting for the AWS connection")).toBeVisible();
   await expect(page.getByText("Fix the AWS account")).toBeVisible();
 });
 
@@ -203,7 +205,7 @@ test("Delete asks for the environment name and sends it", async ({ page }) => {
 
   await page.goto("environments/reports");
   await page.getByRole("tab", { name: "Settings" }).click();
-  await page.getByRole("button", { name: "Delete" }).click();
+  await page.getByRole("button", { name: "Delete environment" }).click();
   const dialog = page.getByRole("dialog");
   await expect(dialog.getByRole("button", { name: "Delete" })).toBeDisabled();
   await dialog.getByLabel("Environment name").fill("reports");
@@ -231,11 +233,11 @@ for (const theme of ["light", "dark"] as const) {
     await stubManaged(page);
     await page.setViewportSize({ width: 1440, height: 900 });
 
-    await page.goto("environments/sandbox");
+    await page.goto("environments/reports");
     await page.getByRole("tab", { name: "Settings" }).click();
-    await page.getByRole("button", { name: "Delete" }).click();
+    await page.getByRole("button", { name: "Delete environment" }).click();
     await expect(page.getByRole("dialog")).toBeVisible();
-    await page.getByLabel("Environment name").fill("sandbox");
+    await page.getByLabel("Environment name").fill("reports");
 
     await shoot(page, "aws-delete-dialog", theme);
   });

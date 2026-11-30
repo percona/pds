@@ -152,7 +152,7 @@ test("connect shows the masked string and four commands that never print the pas
   await expect(page.getByText(uri)).toHaveCount(0);
 
   await page.getByRole("button", { name: "From your app" }).click();
-  await expect(page.getByText(maskedUri)).toBeVisible();
+  await expect(page.getByText("reports-dev-pgbouncer.pds.svc", { exact: true })).toBeVisible();
   await expect(page.getByText(uri)).toHaveCount(0);
 });
 

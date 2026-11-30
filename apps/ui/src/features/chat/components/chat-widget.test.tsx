@@ -213,11 +213,18 @@ describe("ChatWidget", () => {
 
     await renderOpenChat();
 
+    expect(await screen.findByText("Chat needs a model key")).toBeInTheDocument();
     expect(
-      await screen.findByText("Paste a Claude or Cursor key to start chatting."),
+      screen.getByText(
+        "An admin adds an Anthropic or Cursor key for your organization in Connectors.",
+      ),
     ).toBeInTheDocument();
-    expect(screen.getByTestId("connection-assistant")).toBeInTheDocument();
-    expect(screen.getByTestId("connection-cursor")).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: "Open Connectors" })).toHaveAttribute(
+      "href",
+      "/connectors",
+    );
+    expect(screen.getByLabelText("Message")).toBeDisabled();
+    expect(screen.getByRole("button", { name: "Send" })).toBeDisabled();
     expect(screen.queryByRole("link", { name: "Health page" })).not.toBeInTheDocument();
     expect(
       fetchMock.mock.calls.some(([url]) => String(url).includes("/api/assistant/models")),
@@ -580,7 +587,7 @@ describe("ChatWidget", () => {
 
     await userEvent.type(screen.getByLabelText("Message"), "Hello");
     await userEvent.click(screen.getByRole("button", { name: "Send" }));
-    await userEvent.click(screen.getByRole("button", { name: "Hide chat" }));
+    await userEvent.click(screen.getByRole("button", { name: "Close chat" }));
 
     expect(screen.queryByRole("region", { name: "Chat" })).not.toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Working on a reply" })).toBeInTheDocument();
@@ -952,7 +959,7 @@ describe("ChatWidget approvals", () => {
     turn.push('event: conversation\ndata: {"conversationId":"c1"}\n\n');
     turn.push(`event: approval\ndata: ${JSON.stringify(scaleApproval)}\n\n`);
     await screen.findByRole("button", { name: "Approve" });
-    await userEvent.click(screen.getByRole("button", { name: "Hide chat" }));
+    await userEvent.click(screen.getByRole("button", { name: "Close chat" }));
 
     const waiting = screen.getByRole("button", { name: "Waiting for your approval" });
     await userEvent.click(waiting);
@@ -1000,11 +1007,8 @@ describe("ChatWidget with keys stored for removed providers", () => {
 
     await renderOpenChat();
 
-    expect(
-      await screen.findByText("Paste a Claude or Cursor key to start chatting."),
-    ).toBeInTheDocument();
-    expect(screen.getByTestId("connection-assistant")).toBeInTheDocument();
-    expect(screen.queryByTestId("connection-openai")).not.toBeInTheDocument();
+    expect(await screen.findByText("Chat needs a model key")).toBeInTheDocument();
+    expect(screen.queryByLabelText("Provider")).not.toBeInTheDocument();
   });
 });
 
@@ -1057,7 +1061,9 @@ describe("ChatWidget saved conversations", () => {
     });
 
     await renderOpenChat();
-    await userEvent.click(await screen.findByRole("button", { name: "Chat history" }));
+    await userEvent.click(
+      await screen.findByRole("button", { name: "Expand to see chat history" }),
+    );
 
     const list = await screen.findByRole("list", { name: "Saved chats" });
     const titles = Array.from(list.querySelectorAll("li")).map(
@@ -1073,7 +1079,9 @@ describe("ChatWidget saved conversations", () => {
     });
 
     await renderOpenChat();
-    await userEvent.click(await screen.findByRole("button", { name: "Chat history" }));
+    await userEvent.click(
+      await screen.findByRole("button", { name: "Expand to see chat history" }),
+    );
     await userEvent.click(await screen.findByRole("button", { name: /^Why did the backup fail/ }));
 
     expect(await screen.findByText("The storage bucket refused the upload.")).toBeInTheDocument();
@@ -1096,7 +1104,9 @@ describe("ChatWidget saved conversations", () => {
     });
 
     await renderOpenChat();
-    await userEvent.click(await screen.findByRole("button", { name: "Chat history" }));
+    await userEvent.click(
+      await screen.findByRole("button", { name: "Expand to see chat history" }),
+    );
     await userEvent.click(await screen.findByRole("button", { name: /^Why did the backup fail/ }));
 
     expect(await screen.findByText("The storage bucket refused the upload.")).toBeInTheDocument();
@@ -1128,7 +1138,9 @@ describe("ChatWidget saved conversations", () => {
     });
 
     await renderOpenChat();
-    await userEvent.click(await screen.findByRole("button", { name: "Chat history" }));
+    await userEvent.click(
+      await screen.findByRole("button", { name: "Expand to see chat history" }),
+    );
     await userEvent.click(await screen.findByRole("button", { name: /^Why did the backup fail/ }));
     expect(await screen.findByText("The storage bucket refused the upload.")).toBeInTheDocument();
 
@@ -1172,7 +1184,9 @@ describe("ChatWidget saved conversations", () => {
     });
 
     await renderOpenChat();
-    await userEvent.click(await screen.findByRole("button", { name: "Chat history" }));
+    await userEvent.click(
+      await screen.findByRole("button", { name: "Expand to see chat history" }),
+    );
     await userEvent.click(
       await screen.findByRole("button", { name: "Delete chat Why did the backup fail?" }),
     );
@@ -1200,7 +1214,9 @@ describe("ChatWidget saved conversations", () => {
     });
 
     await renderOpenChat();
-    await userEvent.click(await screen.findByRole("button", { name: "Chat history" }));
+    await userEvent.click(
+      await screen.findByRole("button", { name: "Expand to see chat history" }),
+    );
     await userEvent.click(
       await screen.findByRole("button", { name: "Delete chat Why did the backup fail?" }),
     );
@@ -1221,7 +1237,7 @@ describe("ChatWidget saved conversations", () => {
 
     expect(chatBodies(fetchMock)[0]).toMatchObject({ databaseId: "spoke-a/pds.orders-dev" });
 
-    await userEvent.click(screen.getByRole("button", { name: "Chat history" }));
+    await userEvent.click(screen.getByRole("button", { name: "Expand to see chat history" }));
     const list = await screen.findByRole("list", { name: "Saved chats" });
     expect(list).toHaveTextContent("orders-dev");
   });
@@ -1236,7 +1252,9 @@ describe("ChatWidget saved conversations", () => {
     stubChatApi({ connections: anthropicOnly, conversations: [savedConversation({ messages })] });
 
     await renderOpenChat();
-    await userEvent.click(await screen.findByRole("button", { name: "Chat history" }));
+    await userEvent.click(
+      await screen.findByRole("button", { name: "Expand to see chat history" }),
+    );
     await userEvent.click(await screen.findByRole("button", { name: /^Why did the backup fail/ }));
 
     const note = await screen.findByRole("note");
@@ -1250,7 +1268,9 @@ describe("ChatWidget saved conversations", () => {
     stubChatApi({ connections: anthropicOnly, conversations: [savedConversation()] });
 
     await renderOpenChat();
-    await userEvent.click(await screen.findByRole("button", { name: "Chat history" }));
+    await userEvent.click(
+      await screen.findByRole("button", { name: "Expand to see chat history" }),
+    );
     await userEvent.click(await screen.findByRole("button", { name: /^Why did the backup fail/ }));
     await screen.findByText("The storage bucket refused the upload.");
 
@@ -1270,7 +1290,9 @@ describe("ChatWidget saved conversations", () => {
     });
 
     await renderOpenChat();
-    await userEvent.click(await screen.findByRole("button", { name: "Chat history" }));
+    await userEvent.click(
+      await screen.findByRole("button", { name: "Expand to see chat history" }),
+    );
 
     expect(
       await screen.findByText("Saved chats are not available yet. Try again in a moment."),
@@ -1331,7 +1353,7 @@ describe("ChatWidget saved conversations", () => {
     await userEvent.click(screen.getByRole("button", { name: "Send" }));
 
     expect(screen.getByRole("button", { name: "New chat" })).toBeDisabled();
-    await userEvent.click(screen.getByRole("button", { name: "Chat history" }));
+    await userEvent.click(screen.getByRole("button", { name: "Expand to see chat history" }));
     expect(await screen.findByRole("button", { name: /^Why did the backup fail/ })).toBeDisabled();
     expect(screen.getByRole("button", { name: "New chat" })).toBeDisabled();
   });
@@ -1350,7 +1372,9 @@ describe("ChatWidget saved conversations", () => {
     });
 
     await renderOpenChat();
-    await userEvent.click(await screen.findByRole("button", { name: "Chat history" }));
+    await userEvent.click(
+      await screen.findByRole("button", { name: "Expand to see chat history" }),
+    );
     await userEvent.click(await screen.findByRole("button", { name: /^Why did the backup fail/ }));
     await screen.findByText("The storage bucket refused the upload.");
     await waitForModel();
@@ -1444,7 +1468,9 @@ describe("ChatWidget saved conversations", () => {
     });
 
     await renderOpenChat();
-    await userEvent.click(await screen.findByRole("button", { name: "Chat history" }));
+    await userEvent.click(
+      await screen.findByRole("button", { name: "Expand to see chat history" }),
+    );
     await userEvent.click(await screen.findByRole("button", { name: /^Why did the backup fail/ }));
     await screen.findByText("The storage bucket refused the upload.");
 
@@ -1463,7 +1489,9 @@ describe("ChatWidget saved conversations", () => {
     });
 
     await renderOpenChat();
-    await userEvent.click(await screen.findByRole("button", { name: "Chat history" }));
+    await userEvent.click(
+      await screen.findByRole("button", { name: "Expand to see chat history" }),
+    );
     await userEvent.click(await screen.findByRole("button", { name: /^Why did the backup fail/ }));
     await screen.findByText("The storage bucket refused the upload.");
     await waitForModel();
@@ -1573,13 +1601,14 @@ describe("ChatWidget chat history", () => {
     stubChatApi({ connections: anthropicOnly, conversations: [savedConversation()] });
 
     await renderOpenChat();
-    const toggle = await screen.findByRole("button", { name: "Chat history" });
+    const toggle = await screen.findByRole("button", { name: "Expand to see chat history" });
     expect(toggle).toHaveAttribute("aria-expanded", "false");
     expect(screen.queryByRole("complementary", { name: "Chat history" })).not.toBeInTheDocument();
 
     await userEvent.click(toggle);
 
     expect(toggle).toHaveAttribute("aria-expanded", "true");
+    expect(toggle).toHaveAccessibleName("Hide chat history");
     const history = screen.getByRole("complementary", { name: "Chat history" });
     expect(history).toBeVisible();
     expect(screen.getByRole("region", { name: "Chat" })).toContainElement(history);
@@ -1597,9 +1626,9 @@ describe("ChatWidget chat history", () => {
     stubChatApi();
 
     await renderOpenChat();
-    await screen.findByText("Paste a Claude or Cursor key to start chatting.");
+    await screen.findByText("Chat needs a model key");
 
-    expect(screen.queryByRole("button", { name: "Chat history" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /chat history/ })).not.toBeInTheDocument();
   });
 
   it("closes on Escape", async () => {
@@ -1610,6 +1639,19 @@ describe("ChatWidget chat history", () => {
 
     expect(screen.queryByRole("region", { name: "Chat" })).not.toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Ask PDS" })).toBeInTheDocument();
+  });
+
+  it("keeps the Ask PDS button below the open window, and it closes the window too", async () => {
+    stubChatApi({ connections: anthropicOnly });
+
+    await renderOpenChat();
+    const button = screen.getByRole("button", { name: "Ask PDS" });
+    expect(button).toHaveAttribute("aria-expanded", "true");
+
+    await userEvent.click(button);
+
+    expect(screen.queryByRole("region", { name: "Chat" })).not.toBeInTheDocument();
+    expect(button).toHaveAttribute("aria-expanded", "false");
   });
 });
 
@@ -1627,7 +1669,9 @@ describe("ChatWidget context", () => {
 
     await renderOpenChat(undefined, "/databases/spoke-a/pds.orders-dev");
 
-    expect(await screen.findByText(/Starts from/)).toHaveTextContent("Starts from orders-dev");
+    expect(await screen.findByText(/Starts from/)).toHaveTextContent(
+      "Starts from orders-dev on spoke-a",
+    );
   });
 
   it("names the database a saved chat is about", async () => {
@@ -1637,7 +1681,9 @@ describe("ChatWidget context", () => {
     });
 
     await renderOpenChat();
-    await userEvent.click(await screen.findByRole("button", { name: "Chat history" }));
+    await userEvent.click(
+      await screen.findByRole("button", { name: "Expand to see chat history" }),
+    );
     await userEvent.click(await screen.findByRole("button", { name: /^Why did the backup fail/ }));
 
     expect(await screen.findByText(/^About/)).toHaveTextContent("About orders-dev");
@@ -1700,7 +1746,9 @@ describe("useChatUi().ask", () => {
     renderWithAsk({ question: "What changed?" });
 
     await userEvent.click(screen.getByRole("button", { name: "Ask PDS" }));
-    await userEvent.click(await screen.findByRole("button", { name: "Chat history" }));
+    await userEvent.click(
+      await screen.findByRole("button", { name: "Expand to see chat history" }),
+    );
     await userEvent.click(await screen.findByRole("button", { name: /^Why did the backup fail/ }));
     expect(await screen.findByText("The storage bucket refused the upload.")).toBeInTheDocument();
 

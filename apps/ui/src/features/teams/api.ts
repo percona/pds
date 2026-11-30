@@ -1,3 +1,4 @@
+import type { Database } from "@/features/databases";
 import type { Environment } from "@/features/environments";
 import { ALL_TEAMS } from "@/lib/acting-team";
 import { requestJson } from "@/lib/api";
@@ -32,6 +33,15 @@ export async function fetchEnvironmentsOfEveryTeam(): Promise<Environment[]> {
   });
 
   return Array.isArray(body?.environments) ? body.environments : [];
+}
+
+/** Reads the databases of every Team at once, for the counts a Team's page shows. */
+export async function fetchDatabasesOfEveryTeam(): Promise<Database[]> {
+  const body = await requestJson<{ databases?: Database[] }>("/api/databases", {
+    team: ALL_TEAMS,
+  });
+
+  return Array.isArray(body?.databases) ? body.databases : [];
 }
 
 export function createTeam(name: string): Promise<void> {

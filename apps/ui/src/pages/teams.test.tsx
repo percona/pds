@@ -95,7 +95,8 @@ describe("Teams screen", () => {
     const payments = (await screen.findByRole("link", { name: "payments" })).closest("tr");
     const row = within(payments as HTMLElement);
     expect(row.getByText("2")).toBeVisible();
-    expect(row.getByText("Grace, Linus")).toBeVisible();
+    expect(row.getByText("G")).toBeInTheDocument();
+    expect(row.getByText("L")).toBeInTheDocument();
     expect(await row.findByText("orders-prod")).toBeVisible();
     expect(row.getByText("orders-stage")).toBeVisible();
     expect(screen.getByRole("link", { name: "payments" })).toHaveAttribute(
@@ -105,8 +106,18 @@ describe("Teams screen", () => {
     const fallback = within(
       screen.getByRole("link", { name: "default" }).closest("tr") as HTMLElement,
     );
-    expect(fallback.getByText("Ada")).toBeVisible();
+    expect(fallback.getByText("A")).toBeInTheDocument();
     expect(fallback.getByText("None")).toBeVisible();
+  });
+
+  it("opens a team's page from anywhere on its row", async () => {
+    stubAdapter();
+    renderWithProviders(<AppRoutes />, { route: "/teams" });
+
+    const payments = (await screen.findByRole("link", { name: "payments" })).closest("tr");
+    await userEvent.click(within(payments as HTMLElement).getByText("2"));
+
+    expect(await screen.findByRole("heading", { level: 1, name: "payments" })).toBeVisible();
   });
 
   it("creates a team and opens its page", async () => {

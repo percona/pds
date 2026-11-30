@@ -18,7 +18,7 @@ export {
 } from "./environment-context";
 export { UnreachableBanner, UnreachableEmpty } from "./unreachable";
 export { CommandBlock } from "./command-block";
-export { ProvisioningPanel } from "./provisioning-panel";
+export { RunScreen, showsRunScreen } from "./run-screen";
 export { LifecyclePanel } from "./lifecycle-panel";
 export { LostPanel } from "./lost-panel";
 export { ManagedDeleteDialog } from "./managed-delete-dialog";

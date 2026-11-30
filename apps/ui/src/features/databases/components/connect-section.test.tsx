@@ -112,7 +112,7 @@ describe("ConnectSection", () => {
 
       expect(
         screen.getByText(
-          "This database runs on spoke-a. No password is held here. These four commands are the way in. They run against that Kubernetes cluster and end at a prompt you can type in.",
+          "Run these in a terminal where kubectl reaches the Kubernetes cluster. The password stays on the Kubernetes cluster: step 2 reads it there.",
         ),
       ).toBeInTheDocument();
       expect(screen.getByText("kubectl config use-context 'spoke-a'")).toBeInTheDocument();
@@ -120,8 +120,15 @@ describe("ConnectSection", () => {
       expect(
         screen.getByText("kubectl -n 'pds' port-forward 'svc/orders-dev-haproxy' '3306:3306'"),
       ).toBeInTheDocument();
+      expect(screen.getByText("3. Forward the port, in its own shell")).toBeInTheDocument();
       expect(screen.getByText("4. Connect")).toBeInTheDocument();
       expect(screen.getByText("mysql -h 127.0.0.1 -P '3306' -u 'app' -p")).toBeInTheDocument();
+      expect(screen.getByText(/Step 4 asks for the password from step 2/)).toBeInTheDocument();
+      expect(
+        screen.getByText(
+          "For a connection string you can paste, choose public access with an allow list when you create a database. Access is set at creation.",
+        ),
+      ).toBeInTheDocument();
     });
 
     it("still gives all four steps when no Secret or Service was reported", () => {
@@ -162,7 +169,8 @@ describe("ConnectSection", () => {
       const { container } = renderWithProviders(<ConnectSection database={publicDatabase} />);
 
       expect(screen.getByText("mysql://root:••••••••@198.51.100.20:3306")).toBeInTheDocument();
-      expect(screen.getByText("3. Connect")).toBeInTheDocument();
+      expect(screen.getByText("Open to any address on the internet")).toBeInTheDocument();
+      expect(container.textContent).not.toContain("kubectl");
       expect(container.textContent).not.toContain("s3cr3t");
 
       await userEvent.click(screen.getByRole("button", { name: "Copy connection string" }));
@@ -175,6 +183,31 @@ describe("ConnectSection", () => {
       await userEvent.click(screen.getByRole("button", { name: "Copy password" }));
       await waitFor(() => expect(writeText).toHaveBeenCalledWith("s3cr3t"));
       expect(container.textContent).not.toContain("s3cr3t");
+    });
+
+    it("copies the client command, which asks for the password", async () => {
+      const writeText = stubClipboard();
+      const fetchMock = stubCredential(null);
+
+      renderWithProviders(<ConnectSection database={publicDatabase} />);
+      await userEvent.click(screen.getByRole("button", { name: "Copy mysql command" }));
+
+      await waitFor(() =>
+        expect(writeText).toHaveBeenCalledWith("mysql -h '198.51.100.20' -P '3306' -u 'root' -p"),
+      );
+      expect(fetchMock).not.toHaveBeenCalled();
+    });
+
+    it("says which addresses a public database accepts", () => {
+      const listed = createMockDatabase({
+        ...publicDatabase,
+        access: { ...publicDatabase.access!, sourceRanges: ["10.0.0.0/8", "203.0.113.7/32"] },
+      });
+
+      renderWithProviders(<ConnectSection database={listed} />);
+
+      expect(screen.getByText("10.0.0.0/8, 203.0.113.7/32")).toHaveClass("font-mono");
+      expect(screen.queryByText("Open to any address on the internet")).not.toBeInTheDocument();
     });
 
     it("copies the decoded password", async () => {
@@ -219,9 +252,10 @@ describe("ConnectSection", () => {
       ).not.toBeInTheDocument();
       expect(screen.queryByRole("button", { name: "Copy password" })).not.toBeInTheDocument();
       expect(screen.getByText("mysql -h '10.0.4.12' -P '3306' -u 'root' -p")).toBeInTheDocument();
+      expect(screen.getByText("3. Connect from your VPC")).toBeInTheDocument();
       expect(
         screen.getByText(
-          "Run this from your VPC or a network connected to it. It asks for the password from step 2.",
+          "Run these from your VPC, or a network connected to it. The password stays on the Kubernetes cluster: step 2 reads it there.",
         ),
       ).toBeInTheDocument();
       expect(container.textContent).not.toContain("127.0.0.1");
@@ -255,7 +289,7 @@ describe("ConnectSection", () => {
       expect(screen.getByText("app")).toBeInTheDocument();
       expect(
         screen.getByText(
-          "An app on spoke-a connects at this address inside the Kubernetes cluster.",
+          "An app running on the same Kubernetes cluster connects to the in-cluster address and reads the password from the Secret, so nothing secret goes into your code or your image.",
         ),
       ).toBeInTheDocument();
       expect(screen.getByText("orders-dev-conn")).toHaveClass("font-mono");
@@ -294,7 +328,7 @@ describe("ConnectSection", () => {
 
       expect(
         screen.getByText(
-          "An app in your VPC, or a network connected to it, connects at this address.",
+          "An app in your VPC, or a network connected to it, connects at this address and reads the password from the Secret, so nothing secret goes into your code or your image.",
         ),
       ).toBeInTheDocument();
     });
@@ -305,7 +339,11 @@ describe("ConnectSection", () => {
       renderWithProviders(<ConnectSection database={publicDatabase} />);
       await userEvent.click(screen.getByRole("button", { name: "From an AI agent" }));
 
-      expect(screen.getByText("Connect to orders-dev on spoke-a.")).toBeInTheDocument();
+      expect(
+        screen.getByText(
+          "Connect to orders-dev on spoke-a and show the ten slowest queries from the last hour.",
+        ),
+      ).toBeInTheDocument();
       expect(screen.getByRole("link", { name: "Set up an agent" })).toHaveAttribute(
         "href",
         "/agents",
@@ -319,19 +357,20 @@ describe("ConnectSection", () => {
       expect(
         screen.getByText(/so connect with the steps under From your laptop/),
       ).toBeInTheDocument();
-      expect(screen.queryByText("Connect to orders-dev on spoke-a.")).not.toBeInTheDocument();
+      expect(screen.queryByText(/Connect to orders-dev on spoke-a/)).not.toBeInTheDocument();
     });
   });
 
-  describe("reachability", () => {
+  describe("access", () => {
     it("states an internal database is reachable inside the Kubernetes cluster only", () => {
       renderWithProviders(<ConnectSection database={internal} />);
 
-      expect(screen.getByText("Reachable inside the Kubernetes cluster only")).toBeInTheDocument();
-      expect(screen.getByTestId("reachability-icon-internal")).toBeInTheDocument();
+      expect(screen.getByTestId("access-summary")).toHaveTextContent(
+        "Inside the Kubernetes cluster only",
+      );
     });
 
-    it("shows a public database's allow list in mono", () => {
+    it("counts a public database's address ranges", () => {
       const listed = createMockDatabase({
         ...publicDatabase,
         access: { ...publicDatabase.access!, sourceRanges: ["10.0.0.0/8", "203.0.113.7/32"] },
@@ -339,14 +378,12 @@ describe("ConnectSection", () => {
 
       renderWithProviders(<ConnectSection database={listed} />);
 
-      expect(screen.getByText("Public, reachable from the internet")).toBeInTheDocument();
-      expect(screen.getByText("10.0.0.0/8, 203.0.113.7/32")).toHaveClass("font-mono");
-      expect(
-        screen.queryByText("Any address on the internet can connect."),
-      ).not.toBeInTheDocument();
+      expect(screen.getByTestId("access-summary")).toHaveTextContent(
+        "Public, from 2 address ranges",
+      );
     });
 
-    it("warns when a public database accepts any address", () => {
+    it("says a public database open to the internet takes any address", () => {
       const open = createMockDatabase({
         ...publicDatabase,
         access: { ...publicDatabase.access!, sourceRanges: ["0.0.0.0/0"] },
@@ -354,7 +391,7 @@ describe("ConnectSection", () => {
 
       renderWithProviders(<ConnectSection database={open} />);
 
-      expect(screen.getByText("Any address on the internet can connect.")).toBeInTheDocument();
+      expect(screen.getByTestId("access-summary")).toHaveTextContent("Public, from any address");
     });
 
     it("says the address is pending before any connection is published", () => {
@@ -368,14 +405,15 @@ describe("ConnectSection", () => {
       );
 
       expect(screen.getByText("Private address pending")).toBeInTheDocument();
-      expect(screen.getByTestId("reachability-icon-pending")).toBeInTheDocument();
     });
 
-    it("states a private database is reachable from the VPC, with no allow list", () => {
+    it("states a private database is reached through a private load balancer", () => {
       renderWithProviders(<ConnectSection database={privateDatabase} />);
 
-      expect(screen.getByText("Private, reachable from your VPC")).toBeInTheDocument();
-      expect(screen.queryByText(/Allowed from/)).not.toBeInTheDocument();
+      expect(screen.getByTestId("access-summary")).toHaveTextContent(
+        "Your VPC, through a private load balancer",
+      );
+      expect(screen.queryByText(/Accepts connections from/)).not.toBeInTheDocument();
     });
   });
 });

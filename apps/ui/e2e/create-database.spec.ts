@@ -87,7 +87,7 @@ test("create a database and land on connect", async ({ page }) => {
     { timeout: 15_000 },
   );
   await expect(page.getByRole("heading", { level: 1, name: "orders-dev" })).toBeVisible();
-  await expect(page.getByText(/This database runs on spoke-a/)).toBeVisible();
+  await expect(page.getByText(/Run these in a terminal where kubectl reaches/)).toBeVisible();
   await expect(page.getByText("1. Point kubectl at the Kubernetes cluster")).toBeVisible();
   await expect(page.getByText("mysql -h 127.0.0.1 -P '3306' -u 'app' -p")).toBeVisible();
   await expect(page.getByText(uri)).toHaveCount(0);

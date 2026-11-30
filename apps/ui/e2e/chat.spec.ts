@@ -197,8 +197,11 @@ test("anthropic configured sends one turn with assistant text and an action", as
 
   await openChat(page);
 
-  await expect(page.getByRole("button", { name: "Ask PDS" })).toHaveCount(0);
-  await expect(page.getByRole("button", { name: "Hide chat" })).toBeVisible();
+  await expect(page.getByRole("button", { name: "Ask PDS" })).toHaveAttribute(
+    "aria-expanded",
+    "true",
+  );
+  await expect(page.getByRole("button", { name: "Close chat" })).toBeVisible();
 
   await page.getByLabel("Message").fill("what databases exist?");
   await page.getByRole("button", { name: "Send" }).click();

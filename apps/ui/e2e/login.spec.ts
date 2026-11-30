@@ -94,7 +94,7 @@ test("signing in opens the product, and signing out closes it again", async ({ p
   await page.getByRole("button", { name: "Sign in" }).click();
 
   // Signing in settles the acting team, which opens Home.
-  await expect(page.getByRole("heading", { level: 1, name: "Home" })).toBeVisible();
+  await expect(page.getByRole("heading", { level: 1, name: "Get started" })).toBeVisible();
   await expect(page.getByText(e2eUsername)).toBeVisible();
 
   await page.getByRole("button", { name: "Sign out" }).click();

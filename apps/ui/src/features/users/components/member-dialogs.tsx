@@ -9,8 +9,8 @@ import {
   DialogHeader,
   DialogTitle,
 } from "@/components/ui/dialog";
-import { Field } from "@/components/ui/field";
 import { InlineError } from "@/components/ui/inline-error";
+import { Label } from "@/components/ui/label";
 import { NativeSelect } from "@/components/ui/native-select";
 import { useSession, type Role } from "@/features/auth";
 import { useTeams } from "@/features/teams";
@@ -49,13 +49,14 @@ function MemberDialog({
   open: boolean;
   onOpenChange: (open: boolean) => void;
   title: string;
-  description: ReactNode;
+  description?: ReactNode;
   write: Write;
   submit: { label: string; busy: string; disabled?: boolean };
   onSubmit: () => void;
   destructive?: boolean;
   children?: ReactNode;
 }) {
+  const descriptionId = useId();
   const reset = write.reset;
   useEffect(() => {
     if (open) {
@@ -66,15 +67,21 @@ function MemberDialog({
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent
+        aria-describedby={description === undefined ? undefined : descriptionId}
         // Esc is kept for the dialogs that only change something. Removing a
         // person is a decision, so Cancel is how it is left.
         onEscapeKeyDown={destructive ? (event) => event.preventDefault() : undefined}
       >
         <DialogHeader>
           <DialogTitle>{title}</DialogTitle>
-          <DialogDescription className={destructive ? "text-foreground" : undefined}>
-            {description}
-          </DialogDescription>
+          {description === undefined ? null : (
+            <DialogDescription
+              id={descriptionId}
+              className={destructive ? "text-foreground" : undefined}
+            >
+              {description}
+            </DialogDescription>
+          )}
         </DialogHeader>
 
         <form
@@ -129,8 +136,9 @@ export function MoveMemberDialog({ member, open, onOpenChange }: MemberDialogPro
       title={`Move ${member.name}`}
       description={
         <>
-          {member.name} is in {member.team}. After the move they work with the environments and
-          databases of the new team, from their next request.
+          {member.name} is in <strong className="font-medium text-foreground">{member.team}</strong>
+          . After the move they work with the environments and databases of the new Team, from their
+          next page load.
         </>
       }
       write={update}
@@ -149,34 +157,33 @@ export function MoveMemberDialog({ member, open, onOpenChange }: MemberDialogPro
     >
       {teams.isPending ? null : others.length === 0 ? (
         <p className="text-sm text-muted-foreground">
-          There is no other team to move them to. Create one on the Teams page first.
+          There is no other Team to move them to. Create one on the Teams page first.
         </p>
       ) : (
-        <Field id={`${fieldId}-team`} label="New team" help="Where they work from now on.">
-          {(props) => (
-            <NativeSelect
-              {...props}
-              className="w-full"
-              value={target}
-              disabled={update.isPending}
-              onChange={(event) => setChosen(event.target.value)}
-            >
-              {others.map((name) => (
-                <option key={name} value={name}>
-                  {name}
-                </option>
-              ))}
-            </NativeSelect>
-          )}
-        </Field>
+        <div className="space-y-1.5">
+          <Label htmlFor={`${fieldId}-team`}>New Team</Label>
+          <NativeSelect
+            id={`${fieldId}-team`}
+            className="w-full"
+            value={target}
+            disabled={update.isPending}
+            onChange={(event) => setChosen(event.target.value)}
+          >
+            {others.map((name) => (
+              <option key={name} value={name}>
+                {name}
+              </option>
+            ))}
+          </NativeSelect>
+        </div>
       )}
     </MemberDialog>
   );
 }
 
 const roleHelp: Record<Role, string> = {
-  user: "Works with the environments and databases of their team.",
-  admin: "Also manages the organization, its teams and its users.",
+  user: "Works with the databases and environments of their Team.",
+  admin: "Also manages the organization, its Teams and its users.",
 };
 
 /** Makes a User an admin, or an admin a User. */
@@ -196,7 +203,6 @@ export function ChangeRoleDialog({ member, open, onOpenChange }: MemberDialogPro
       open={open}
       onOpenChange={onOpenChange}
       title={`Change the role of ${member.name}`}
-      description={`${member.name} is ${member.role === "admin" ? "an admin" : "a user"} now.`}
       write={update}
       submit={{ label: "Save role", busy: "Saving...", disabled: role === member.role }}
       onSubmit={() =>
@@ -249,7 +255,7 @@ export function RemoveMemberDialog({ member, open, onOpenChange }: MemberDialogP
       open={open}
       onOpenChange={onOpenChange}
       title={`Remove ${member.name}`}
-      description={`${member.name} loses access to ${organization} on their next request. Their team keeps its environments and databases, and you can invite them again.`}
+      description={`${member.name} loses access to ${organization} on their next request. What they created stays, and you can invite them again.`}
       write={remove}
       submit={{ label: "Remove", busy: "Removing..." }}
       destructive

@@ -56,6 +56,22 @@ describe("ContactSupportDialog", () => {
     expect(descriptionField().value).toContain("Failed step: Starting database");
   });
 
+  it("says which database facts are attached, and only when there are some", async () => {
+    const { unmount } = renderDialog({ context: { database: "orders-dev", engine: "mysql" } });
+
+    expect(
+      await screen.findByText(
+        "Attached for you: database, engine and version, profile, namespace, members and status.",
+      ),
+    ).toBeVisible();
+    expect(screen.getByText("What is going wrong, and which database it is on.")).toBeVisible();
+    unmount();
+
+    renderDialog();
+    await screen.findByRole("dialog");
+    expect(screen.queryByText(/Attached for you/)).not.toBeInTheDocument();
+  });
+
   it("lets the developer edit the ticket before sending it", async () => {
     renderDialog();
 

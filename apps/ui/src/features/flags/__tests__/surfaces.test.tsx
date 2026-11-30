@@ -1,7 +1,6 @@
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { screen, waitFor, within } from "@testing-library/react";
-import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { AppShell } from "@/components/layout/app-shell";
 import { DatabaseTabs } from "@/features/databases";
@@ -163,8 +162,8 @@ describe("navigation", () => {
     expect(
       within(nav)
         .getAllByRole("link")
-        .map((link) => link.textContent?.trim()),
-    ).toEqual(["Environments", "Alerts", "AI agents", "Connectors", "Activity", "Support"]);
+        .map((link) => link.textContent?.replace(/New$/, "").trim()),
+    ).toEqual(["Home", "Environments", "Alerts", "AI agents", "Activity", "Connectors", "Support"]);
   });
 });
 
@@ -201,7 +200,6 @@ describe("hub overlay", () => {
 
     renderWithProviders(<AppRoutes />, { route: "/connectors", flags });
 
-    await userEvent.click(await screen.findByRole("button", { name: "Connections" }));
     expect(await screen.findByTestId("connection-assistant")).toBeInTheDocument();
     expect(screen.getByTestId("connection-cursor")).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Ask PDS" })).toBeInTheDocument();
@@ -223,8 +221,8 @@ describe("hub overlay", () => {
     expect(
       within(nav)
         .getAllByRole("link")
-        .map((link) => link.textContent?.trim()),
-    ).toEqual(["Environments", "Alerts", "AI agents", "Connectors", "Activity", "Support"]);
+        .map((link) => link.textContent?.replace(/New$/, "").trim()),
+    ).toEqual(["Home", "Environments", "Alerts", "AI agents", "Activity", "Connectors", "Support"]);
     expect(screen.queryByRole("link", { name: "Databases" })).not.toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Ask PDS" })).toBeInTheDocument();
   });
@@ -399,13 +397,14 @@ describe("database detail", () => {
     expect(onTabChange).not.toHaveBeenCalled();
   });
 
-  it("leaves the overview metrics out when metrics are off", async () => {
+  it("leaves the metric tiles out when metrics are off", async () => {
     renderDetail({ metrics: false });
 
-    const blocks = await screen.findByTestId("overview-blocks");
+    const health = await screen.findByRole("region", { name: "Health" });
 
-    expect(blocks.querySelector('[data-block="metrics"]')).toBeNull();
-    expect(blocks.querySelector('[data-block="details"]')).not.toBeNull();
+    expect(within(health).queryByText("Open connections")).not.toBeInTheDocument();
+    expect(within(health).queryByText("CPU, last hour")).not.toBeInTheDocument();
+    expect(within(health).getByText("Last backup")).toBeInTheDocument();
   });
 
   it("keeps backups and metrics on the hub overlay", async () => {
@@ -422,10 +421,12 @@ describe("database detail", () => {
     ]);
 
     const blocks = await screen.findByTestId("overview-blocks");
-    expect(blocks.querySelector('[data-block="metrics"]')).not.toBeNull();
-    expect(blocks.querySelector('[data-block="alerts"]')).toBeNull();
-    expect(blocks.querySelector('[data-block="recommendations"]')).toBeNull();
-    expect(blocks.querySelector('[data-block="details"]')).not.toBeNull();
+    expect(Array.from(blocks.children).map((block) => block.getAttribute("data-block"))).toEqual([
+      "connect",
+      "health",
+    ]);
+    expect(within(blocks).getByText("CPU, last hour")).toBeInTheDocument();
+    expect(within(blocks).getByText("Last backup")).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Back up now" })).toBeInTheDocument();
   });
 });

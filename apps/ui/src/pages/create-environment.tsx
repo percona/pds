@@ -10,6 +10,7 @@ import { Input } from "@/components/ui/input";
 import { NativeSelect } from "@/components/ui/native-select";
 import { Skeleton } from "@/components/ui/skeleton";
 import {
+  AccountStatePill,
   accountName,
   awsAccountsKey,
   ConnectAccountPanel,
@@ -17,7 +18,6 @@ import {
   useAwsAccounts,
   type AwsAccount,
 } from "@/features/aws-accounts";
-import { StatusPill } from "@/features/databases";
 import {
   createManagedEnvironment,
   environmentsKey,
@@ -27,7 +27,13 @@ import {
 } from "@/features/environments";
 import { useTeamToCreateIn } from "@/features/teams";
 import { cn } from "@/lib/utils";
-import { ConnectEnvironmentPage, CostNotice, ModeSwitch, Step } from "./connect-environment";
+import {
+  ConnectEnvironmentPage,
+  CostNotice,
+  Disclosure,
+  ModeSwitch,
+  Step,
+} from "./connect-environment";
 
 /**
  * Create an environment. PDS builds it in one of the Team's AWS accounts by
@@ -50,11 +56,16 @@ function ManagedCreate() {
   const inTeam = useTeamToCreateIn();
   const [name, setName] = useState(() => params.get("name") ?? "");
   const [touched, setTouched] = useState(false);
-  const [choice, setChoice] = useState<string | null>(params.get("account"));
+  const [picked, setChoice] = useState<string | null>(params.get("account"));
   const [region, setRegion] = useState<string | null>(null);
   const regionId = useId();
 
   const rows = accounts.data ?? [];
+  // Until the person picks, the first account PDS can use is chosen for them.
+  const choice =
+    picked !== null && (picked === newAccount || rows.some((row) => row.id === picked))
+      ? picked
+      : (rows.find((row) => row.state === "ready")?.id ?? null);
   const chosen = rows.find((row) => row.id === choice);
   const usable = chosen?.state === "ready" ? chosen : undefined;
   const regions = regionChoices(usable?.allowedRegions ?? []);
@@ -210,10 +221,10 @@ function ManagedCreate() {
 
 /** What a create builds, in the words of the template it runs. */
 const builtThings = [
-  "A dedicated network: a VPC with public and private subnets, an internet gateway and a NAT gateway.",
-  "An EKS cluster with a private endpoint, and a node group of worker nodes.",
+  "A dedicated network: a VPC with two public and two private subnets, an internet gateway, and one NAT gateway with an Elastic IP address.",
+  "An EKS cluster on Kubernetes 1.33 with a private endpoint, and a node group of three m6i.xlarge worker nodes.",
   "The EBS CSI driver for storage, CoreDNS, and the Pod Identity agent.",
-  "An S3 bucket for backups, and the IAM user the backups write as.",
+  "An S3 bucket for backups, and the IAM user the backups write as, limited to the backup buckets of this account.",
   "PDS on the Kubernetes cluster, which then reports here as an environment.",
 ];
 
@@ -224,7 +235,7 @@ function WhatPdsBuilds({ account, region }: { account: string; region: string })
         PDS will build this in AWS account <span className="font-mono">{account}</span>, region{" "}
         <span className="font-mono">{region}</span>:
       </p>
-      <ul aria-label="What PDS builds" className="space-y-1.5 text-sm">
+      <ul aria-label="What PDS builds" className="space-y-1.5 text-sm text-muted-foreground">
         {builtThings.map((thing) => (
           <li key={thing} className="flex items-start gap-2">
             <Check
@@ -240,6 +251,18 @@ function WhatPdsBuilds({ account, region }: { account: string; region: string })
         Everything is created in your AWS account, and AWS bills you for it until you delete the
         environment.
       </CostNotice>
+      <Disclosure summary="What PDS checks first, and how it reaches the Kubernetes cluster">
+        <p>
+          Before it builds anything, PDS checks that the region is enabled and that your quotas
+          allow one VPC, one internet gateway, one NAT gateway, one Elastic IP address and 12
+          On-Demand Standard vCPUs. It compares them with what one environment needs, not with what
+          the account already uses.
+        </p>
+        <p>
+          While a step needs the Kubernetes cluster&apos;s API, PDS opens it to its own addresses
+          only, and closes it again when the run ends.
+        </p>
+      </Disclosure>
     </div>
   );
 }
@@ -284,7 +307,14 @@ function AccountChoice({
     return <p className="text-sm text-destructive">{error}</p>;
   }
   if (accounts.length === 0) {
-    return <ConnectAccountPanel team={team} onConnected={onConnected} />;
+    return (
+      <div className="space-y-4">
+        <p className="text-sm text-muted-foreground">
+          No AWS account is connected for {team ?? "this Team"} yet. Run one command to connect one.
+        </p>
+        <ConnectAccountPanel team={team} onConnected={onConnected} />
+      </div>
+    );
   }
 
   const chosen = accounts.find((account) => account.id === choice);
@@ -321,7 +351,7 @@ function AccountChoice({
                 ) : null}
               </span>
             </span>
-            <AccountPill state={account.state} />
+            <AccountStatePill state={account.state} />
           </label>
         ))}
         <label
@@ -344,25 +374,12 @@ function AccountChoice({
       {choice === newAccount ? <ConnectAccountPanel team={team} onConnected={onConnected} /> : null}
       {chosen && chosen.state !== "ready" ? (
         <div className="space-y-4">
-          <p className="text-sm">
+          <p className="text-sm text-muted-foreground">
             {chosen.reason ?? "PDS cannot use this AWS account until you run the command again."}
           </p>
           <ConnectAccountPanel team={team} onConnected={onConnected} />
         </div>
       ) : null}
     </div>
-  );
-}
-
-function AccountPill({ state }: { state: AwsAccount["state"] }) {
-  if (state === "ready") {
-    return <StatusPill kind="ready" label="Connected" />;
-  }
-  if (state === "pending") {
-    return <StatusPill kind="creating" label="Connecting" />;
-  }
-
-  return (
-    <StatusPill kind="degraded" label={state === "out_of_date" ? "Out of date" : "Unreachable"} />
   );
 }

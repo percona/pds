@@ -89,7 +89,7 @@ test.describe("AI agents", () => {
     expect(await page.evaluate(() => navigator.clipboard.readText())).toBe(`${origin}/mcp`);
 
     await page.getByText("My client only runs a local command").click();
-    await page.getByRole("button", { name: /Read and change/ }).click();
+    await page.getByRole("radio", { name: /Read and change/ }).check();
     await expect(
       page.getByText(`PDS_URL=${origin} npx -y @gas-lab/pds-mcp@next login --access change`),
     ).toBeVisible();
@@ -111,21 +111,21 @@ for (const theme of ["light", "dark"] as const) {
   });
 }
 
-test.describe("Connected agents", () => {
-  test("revoking asks first and then removes the row", async ({ page }) => {
+test.describe("Signed in agents", () => {
+  test("signing an agent out removes its row", async ({ page }) => {
     await stubAgentSessions(page, connected);
     await page.goto("agents");
 
-    const table = page.getByRole("table");
-    await expect(table.getByRole("row")).toHaveCount(4);
+    const mine = page.getByRole("region", { name: "Signed in as you" });
+    await expect(mine.getByRole("listitem")).toHaveCount(2);
+    await expect(
+      page.getByRole("region", { name: "Signed in by others in your organization" }),
+    ).toContainText("Bob Ray");
 
-    await page.getByRole("button", { name: "Revoke Cursor" }).click();
-    const dialog = page.getByRole("dialog");
-    await expect(dialog.getByText(/Cursor stops working at once/)).toBeVisible();
-    await dialog.getByRole("button", { name: "Revoke" }).click();
+    await page.getByRole("button", { name: "Sign out Cursor", exact: true }).click();
 
-    await expect(table.getByRole("row")).toHaveCount(3);
-    await expect(page.getByRole("button", { name: "Revoke Cursor" })).toHaveCount(0);
+    await expect(mine.getByRole("listitem")).toHaveCount(1);
+    await expect(page.getByRole("button", { name: "Sign out Cursor", exact: true })).toHaveCount(0);
   });
 
   for (const theme of ["light", "dark"] as const) {
@@ -136,16 +136,11 @@ test.describe("Connected agents", () => {
       await stubAgentSessions(page, connected);
 
       await page.goto("agents");
-      await expect(page.getByRole("heading", { level: 2, name: "Connected agents" })).toBeVisible();
-      await expect(page.getByRole("table")).toBeVisible();
+      await expect(page.getByRole("heading", { level: 2, name: "Signed in as you" })).toBeVisible();
       await page
-        .getByRole("heading", { level: 2, name: "Connected agents" })
+        .getByRole("heading", { level: 2, name: "Signed in as you" })
         .scrollIntoViewIfNeeded();
       await page.screenshot({ path: `test-results/agents-connected-${theme}.png`, fullPage: true });
-
-      await page.getByRole("button", { name: "Revoke Cursor" }).click();
-      await expect(page.getByRole("dialog")).toBeVisible();
-      await page.screenshot({ path: `test-results/agents-revoke-${theme}.png` });
     });
 
     test(`the empty list renders in ${theme} mode`, async ({ page }) => {
@@ -154,7 +149,9 @@ test.describe("Connected agents", () => {
       await page.setViewportSize({ width: 1440, height: 900 });
 
       await page.goto("agents");
-      await expect(page.getByText("No agents connected")).toBeVisible();
+      await expect(
+        page.getByText("No agent is signed in as you yet. Install a plugin above to start."),
+      ).toBeVisible();
       await page.screenshot({ path: `test-results/agents-empty-${theme}.png`, fullPage: true });
     });
   }
@@ -169,7 +166,7 @@ for (const theme of ["light", "dark"] as const) {
     await page.goto("agents");
 
     await page.getByText("My client only runs a local command").click();
-    await expect(page.getByRole("button", { name: "Copy login command" })).toBeVisible();
+    await expect(page.getByRole("button", { name: "Copy sign in command" })).toBeVisible();
     await expect(page.locator("html")).toHaveClass(theme === "dark" ? /dark/ : /^(?!.*dark).*$/);
     await page.screenshot({ path: `test-results/agents-login-${theme}.png`, fullPage: true });
   });

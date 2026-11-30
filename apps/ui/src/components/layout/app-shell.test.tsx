@@ -135,20 +135,23 @@ describe("AppShell", () => {
     );
   });
 
-  it("orders navigation as environments, alerts, AI agents, activity, then support", async () => {
+  it("orders navigation as home, environments, alerts, AI agents, activity, connectors, then support", async () => {
     renderShell();
 
     const nav = await screen.findByRole("navigation", { name: "Main" });
     await within(nav).findByRole("link", { name: "Support" });
     const items = within(nav).getAllByRole("link");
-    expect(items.map((link) => link.textContent?.trim())).toEqual([
+    expect(items.map((link) => link.textContent?.replace(/New$/, "").trim())).toEqual([
+      "Home",
       "Environments",
       "Alerts",
       "AI agents",
-      "Connectors",
       "Activity",
+      "Connectors",
       "Support",
     ]);
+    // New pages carry a mark, outside their accessible names.
+    expect(within(nav).getByRole("link", { name: "Home" })).toHaveTextContent("New");
     expect(within(nav).queryAllByRole("button")).toEqual([]);
   });
 

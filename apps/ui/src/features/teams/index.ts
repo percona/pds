@@ -5,6 +5,6 @@ export { TeamSelector } from "./components/team-selector";
 export { TeamList } from "./components/team-list";
 export { TeamNameDialog } from "./components/team-name-dialog";
 export { DeleteTeamDialog } from "./components/delete-team-dialog";
-export { teamsKey, useTeamEnvironments, useTeams } from "./hooks/use-teams";
+export { teamsKey, useTeamDatabases, useTeamEnvironments, useTeams } from "./hooks/use-teams";
 export { teamPath } from "./team-path";
 export type { Team } from "./types";

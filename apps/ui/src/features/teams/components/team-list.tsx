@@ -1,6 +1,6 @@
 import { CircleAlert, Pencil, Trash2, Users } from "lucide-react";
 import { useState } from "react";
-import { Link } from "react-router";
+import { Link, useNavigate } from "react-router";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import { Notice } from "@/components/ui/notice";
@@ -13,6 +13,7 @@ import {
   TableHeader,
   TableRow,
 } from "@/components/ui/table";
+import { initials } from "@/features/users/initials";
 import { useTeamEnvironments, useTeams } from "../hooks/use-teams";
 import { teamPath } from "../team-path";
 import { DeleteTeamDialog } from "./delete-team-dialog";
@@ -27,6 +28,7 @@ export function TeamList() {
   const environments = useTeamEnvironments();
   const [renaming, setRenaming] = useState<string | null>(null);
   const [deleting, setDeleting] = useState<string | null>(null);
+  const navigate = useNavigate();
 
   if (isPending) {
     return <TeamListSkeleton />;
@@ -51,8 +53,8 @@ export function TeamList() {
     return (
       <Notice
         icon={<Users className="size-5 text-muted-foreground" strokeWidth={1.5} />}
-        title="No teams yet"
-        detail="Create a team to group users and the environments they connect."
+        title="No Teams yet"
+        detail="Create a Team to group users and the environments they connect."
       />
     );
   }
@@ -76,7 +78,16 @@ export function TeamList() {
               const owned = environments.data?.filter((item) => item.team === team.name) ?? [];
 
               return (
-                <TableRow key={team.name}>
+                <TableRow
+                  key={team.name}
+                  className="cursor-pointer"
+                  // The name is the link a keyboard reaches; the rest of the row is a larger target for a pointer.
+                  onClick={(event) => {
+                    if (!(event.target as HTMLElement).closest("a, button")) {
+                      void navigate(teamPath(team.name));
+                    }
+                  }}
+                >
                   <TableCell>
                     <Link
                       to={teamPath(team.name)}
@@ -86,14 +97,21 @@ export function TeamList() {
                     </Link>
                   </TableCell>
                   <TableCell>
-                    <div className="space-y-0.5">
-                      <p className="font-mono">{team.members.length}</p>
+                    <span className="inline-flex items-center gap-2">
                       {team.members.length > 0 ? (
-                        <p className="max-w-64 truncate text-xs text-muted-foreground">
-                          {team.members.join(", ")}
-                        </p>
+                        <span className="inline-flex items-center" aria-hidden="true">
+                          {team.members.slice(0, 3).map((member, index) => (
+                            <span
+                              key={`${member}-${index}`}
+                              className="-ml-1.5 grid size-5.5 place-items-center rounded-full bg-secondary text-[11px] font-semibold ring-2 ring-card first:ml-0"
+                            >
+                              {initials(member)}
+                            </span>
+                          ))}
+                        </span>
                       ) : null}
-                    </div>
+                      <span className="font-mono text-xs">{team.members.length}</span>
+                    </span>
                   </TableCell>
                   <TableCell>
                     {environments.isPending ? (

@@ -1,19 +1,16 @@
 import { useEffect, useState } from "react";
-import type { ReactNode } from "react";
-import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { ActivityFeed } from "@/features/activity";
 import { DatabaseAlertsTab } from "@/features/alerts";
 import { HistoryTab } from "@/features/history";
 import { useFeature } from "@/features/flags";
 import type { FeatureFlagName } from "@/features/flags";
-import { MetricsTab, OverviewMetrics } from "@/features/monitoring";
+import { MetricsTab } from "@/features/monitoring";
 import type { MetricKind } from "@/features/monitoring";
-import { findProfile } from "@/features/profiles";
-import { formatRelativeTime, formatTimestamp } from "@/lib/format";
 import type { Backup, Database } from "../types";
 import { BackupsTab } from "./backups-tab";
 import { ConnectSection } from "./connect-section";
+import { HealthTiles } from "./health-tiles";
 import { SettingsTab } from "./settings-tab";
 
 /**
@@ -142,80 +139,17 @@ function DatabaseActivity({ databaseId }: { databaseId: string }) {
 
 /**
  * The overview: Connect leads, because reaching a new database is the first
- * thing everyone does with it, then the details, then the metric minis.
+ * thing everyone does with it, then how it is doing.
  */
 function Overview({ database }: { database: Database }) {
-  const metricsOn = useFeature("metrics");
-
   return (
     <div data-testid="overview-blocks" className="space-y-6">
       <section data-block="connect">
         <ConnectSection database={database} />
       </section>
-      <Details database={database} />
-      {metricsOn ? (
-        <section data-block="metrics">
-          <OverviewMetrics databaseId={database.id} />
-        </section>
-      ) : null}
-    </div>
-  );
-}
-
-function Details({ database }: { database: Database }) {
-  const profile = findProfile(database.profile);
-  const created = formatRelativeTime(database.createdAt);
-  const lastBackup = formatRelativeTime(database.lastBackupAt);
-
-  return (
-    <section data-block="details">
-      <Card>
-        <CardHeader>
-          <CardTitle>Details</CardTitle>
-        </CardHeader>
-        <CardContent className="pt-0">
-          <dl className="grid gap-4 sm:grid-cols-3">
-            <Detail label="Profile">
-              {profile.label}
-              <span className="text-muted-foreground"> ({profile.consequence})</span>
-            </Detail>
-            <Detail label="Namespace">
-              <span className="font-mono">{database.namespace}</span>
-            </Detail>
-            <Detail label="Members">
-              <span className="font-mono">{database.members}</span>
-            </Detail>
-            <Detail label="Size">
-              <span className="font-mono">
-                {database.cpu} CPU, {database.memoryGb} GB memory, {database.storageGb} GB storage
-              </span>
-            </Detail>
-            <Detail label="Created" title={formatTimestamp(database.createdAt)}>
-              {created ?? "Not reported"}
-            </Detail>
-            <Detail label="Last backup" title={formatTimestamp(database.lastBackupAt)}>
-              {lastBackup ?? "No backups yet"}
-            </Detail>
-          </dl>
-        </CardContent>
-      </Card>
-    </section>
-  );
-}
-
-type DetailProps = {
-  label: string;
-  title?: string | null;
-  children: ReactNode;
-};
-
-function Detail({ label, title, children }: DetailProps) {
-  return (
-    <div className="space-y-0.5">
-      <dt className="text-xs text-muted-foreground">{label}</dt>
-      <dd className="text-sm" title={title ?? undefined}>
-        {children}
-      </dd>
+      <section data-block="health">
+        <HealthTiles database={database} />
+      </section>
     </div>
   );
 }

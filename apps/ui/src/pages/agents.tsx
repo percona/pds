@@ -1,9 +1,11 @@
-import { Check, ChevronRight } from "lucide-react";
+import { ChevronRight, ShieldCheck } from "lucide-react";
 import { useId, useState, type ReactNode } from "react";
+import { Link } from "react-router";
 import { PageHeader } from "@/components/layout/page-header";
 import { Badge } from "@/components/ui/badge";
 import { Card } from "@/components/ui/card";
 import { ConnectedAgents } from "@/features/agent-sessions";
+import { useIsAdmin, useSession } from "@/features/auth";
 import {
   accessChoices,
   bridgeConfig,
@@ -16,11 +18,52 @@ import {
   type Access,
 } from "@/features/agents";
 import { CommandBlock } from "@/features/environments";
-import { AiSettingsSummary } from "@/features/organization-ai";
+import { useAiSettings, type AiAccess } from "@/features/organization-ai";
 import { cn } from "@/lib/utils";
 
 const intro =
-  "Work with PDS from Claude Code, Cursor or any MCP client. An agent signs in as you, with no password in your client's settings, does only what you allow, and what it does is recorded as yours.";
+  "Work with PDS from Claude Code, Cursor or any MCP client. An agent signs in as you, does only what you allow, and what it does is recorded as yours.";
+
+const allows: Record<AiAccess, string> = {
+  read: "lets agents read databases. Changing and deleting stay with people.",
+  change: "lets agents read and change databases. Deleting stays with people.",
+  change_delete: "lets agents read, change and delete databases.",
+};
+
+/** The organization's ceiling on every agent, as one sentence. An admin can follow it to change it. */
+function OrganizationAllows() {
+  const { data } = useAiSettings();
+  const organization = useSession().data?.organization ?? "Your organization";
+  const admin = useIsAdmin();
+  const sentence = data ? allows[data.access] : undefined;
+  if (!sentence) {
+    return null;
+  }
+
+  return (
+    <div
+      role="note"
+      className="flex items-start gap-3 rounded-lg border border-border bg-card px-4 py-3"
+    >
+      <ShieldCheck
+        className="mt-0.5 size-4 shrink-0 text-muted-foreground"
+        strokeWidth={1.5}
+        aria-hidden="true"
+      />
+      <p className="text-sm text-muted-foreground">
+        {organization} {sentence} An admin sets this in{" "}
+        {admin ? (
+          <Link to="/settings" className="font-medium text-primary underline">
+            Organization settings
+          </Link>
+        ) : (
+          "Organization settings"
+        )}
+        .
+      </p>
+    </div>
+  );
+}
 
 const defaultHost = new URL(defaultOrigin).host;
 
@@ -86,7 +129,7 @@ export function AgentsPage() {
   return (
     <div className="max-w-4xl animate-fade-in space-y-6">
       <PageHeader title="AI agents" description={intro} />
-      <AiSettingsSummary />
+      <OrganizationAllows />
 
       <section aria-labelledby={pluginsId} className="space-y-3">
         <h2 id={pluginsId} className="text-base font-semibold">
@@ -146,6 +189,12 @@ export function AgentsPage() {
               </li>
               <li>
                 Install <span className="font-mono">pds</span> and sign in in your browser.
+                {selfHosted ? null : (
+                  <>
+                    {" "}
+                    It already points at <span className="font-mono">{defaultHost}</span>.
+                  </>
+                )}
               </li>
             </ol>
             {selfHosted ? (
@@ -157,11 +206,7 @@ export function AgentsPage() {
                 </p>
                 <Address origin={origin} />
               </>
-            ) : (
-              <p className="text-sm text-muted-foreground">
-                It already points at <span className="font-mono">{defaultHost}</span>.
-              </p>
-            )}
+            ) : null}
           </WayIn>
         </div>
       </section>
@@ -172,51 +217,49 @@ export function AgentsPage() {
         subtitle="Claude Desktop, VS Code and other clients that support remote servers"
       >
         <p className="text-sm">
-          Add this address as a remote MCP server. In Claude Desktop that is Settings, Connectors,
-          Add custom connector. Your client opens the browser to sign in. Check what the agent may
-          do, then allow it.
+          Add this address as a remote MCP server. Your client opens the browser to sign in. Check
+          what the agent may do, then allow it.
         </p>
         <Address origin={origin} />
         <More summary="My client only runs a local command">
-          <p className="text-sm">Choose what the agent may do when you sign it in.</p>
-          <div className="grid gap-2 sm:grid-cols-3">
+          <p className="text-sm">Choose what the agent may do, then run this once to sign in.</p>
+          <div
+            role="radiogroup"
+            aria-label="What the agent may do"
+            className="grid gap-2 sm:grid-cols-3"
+          >
             {accessChoices.map((choice) => {
               const selected = access === choice.id;
 
               return (
-                <button
+                <label
                   key={choice.id}
-                  type="button"
-                  aria-pressed={selected}
-                  onClick={() => setAccess(choice.id)}
                   className={cn(
-                    "rounded-lg border p-3 text-left text-sm focus-visible:outline-2 focus-visible:outline-primary",
+                    "flex cursor-pointer items-start gap-2 rounded-lg border p-3 text-sm",
+                    "has-[:focus-visible]:outline-2 has-[:focus-visible]:outline-offset-2 has-[:focus-visible]:outline-primary",
                     selected ? "border-primary bg-accent" : "border-border",
                   )}
                 >
-                  <span className="flex items-center gap-1 font-medium">
-                    {selected ? (
-                      <Check
-                        data-testid="access-check"
-                        className="size-4"
-                        strokeWidth={1.5}
-                        aria-hidden="true"
-                      />
-                    ) : null}
-                    {choice.title}
+                  <input
+                    type="radio"
+                    name="agent-access"
+                    value={choice.id}
+                    checked={selected}
+                    onChange={() => setAccess(choice.id)}
+                    className="mt-0.5 accent-primary"
+                  />
+                  <span className="space-y-0.5">
+                    <span className="block font-medium">{choice.title}</span>
+                    <span className="block text-xs text-muted-foreground">{choice.hint}</span>
                   </span>
-                  <span className="text-muted-foreground">{choice.hint}</span>
-                </button>
+                </label>
               );
             })}
           </div>
-          <p className="text-sm">
-            Run this once in a terminal on the machine where the agent runs.
-          </p>
           <CommandBlock
             command={loginCommand(origin, access)}
-            label="Copy login command"
-            copied="Login command copied"
+            label="Copy sign in command"
+            copied="Sign in command copied"
           />
           <p className="text-sm text-muted-foreground">
             It opens your browser. Allow access and the agent works as you. Run it again if the sign

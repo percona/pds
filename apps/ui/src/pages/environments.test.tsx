@@ -187,18 +187,13 @@ describe("EnvironmentsPage", () => {
     await userEvent.click(await screen.findByRole("link", { name: /spoke-a/ }));
 
     expect(await screen.findByRole("heading", { level: 1, name: "spoke-a" })).toBeInTheDocument();
-    expect(
-      screen.getByText(
-        (_, element) =>
-          element?.tagName === "P" && element.textContent === "MySQL or PostgreSQL on spoke-a.",
-      ),
-    ).toBeInTheDocument();
     expect(screen.getByText("orders-dev")).toBeInTheDocument();
+    expect(screen.getByRole("tab", { name: "Databases" })).toHaveTextContent("Databases1");
     expect(screen.getByRole("link", { name: "Create database" })).toHaveAttribute(
       "href",
       "/environments/spoke-a/new",
     );
-    expect(screen.getByRole("link", { name: "Back to environments" })).toHaveAttribute(
+    expect(screen.getByRole("link", { name: "Back to Environments" })).toHaveAttribute(
       "href",
       "/environments",
     );
@@ -288,19 +283,34 @@ describe("the environment page", () => {
     expect(header).not.toHaveTextContent("Managed by PDS");
   });
 
-  it("offers no Monitoring or Support access on a joined environment that never reported", async () => {
+  it("says Monitoring and Support access wait on a joined environment that never reported", async () => {
     stubOne({ name: "spoke-new", status: "unreachable" });
+    const user = userEvent.setup();
 
     renderWithProviders(<AppRoutes />, { route: "/environments/spoke-new?tab=monitoring" });
 
-    expect(await screen.findByRole("tab", { name: "Databases" })).toHaveAttribute(
+    expect(await screen.findByRole("tab", { name: "Monitoring" })).toHaveAttribute(
       "aria-selected",
       "true",
     );
-    expect(screen.getByText("Joining")).toBeInTheDocument();
+    expect(screen.getAllByText("Joining").length).toBeGreaterThan(0);
+    expect(
+      screen.getByText(
+        "The environment has not reported yet. The join command may still be running. This page fills in once it reports.",
+      ),
+    ).toBeInTheDocument();
     expect(screen.getByText("No report yet")).toBeInTheDocument();
-    expect(screen.queryByRole("tab", { name: "Monitoring" })).not.toBeInTheDocument();
-    expect(screen.queryByRole("tab", { name: "Support access" })).not.toBeInTheDocument();
+    expect(
+      screen.getByText("Monitoring starts once the environment has joined."),
+    ).toBeInTheDocument();
+
+    await user.click(screen.getByRole("tab", { name: "Support access" }));
+    expect(
+      screen.getByText("Support access opens once the environment has joined."),
+    ).toBeInTheDocument();
+    await user.click(screen.getByRole("tab", { name: "Databases" }));
+    expect(await screen.findByText("Waiting for the first report")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Create database" })).toBeDisabled();
   });
 
   it("opens the tab the address names, and puts the chosen tab in the address", async () => {
@@ -359,7 +369,9 @@ describe("home in hub mode", () => {
 
     renderWithProviders(<AppRoutes />, { route: "/" });
 
-    expect(await screen.findByRole("heading", { level: 1, name: "Home" })).toBeInTheDocument();
+    expect(
+      await screen.findByRole("heading", { level: 1, name: "Get started" }),
+    ).toBeInTheDocument();
     expect(screen.getByRole("progressbar", { name: "Setup progress" })).toBeInTheDocument();
   });
 
@@ -705,31 +717,25 @@ describe("EnvironmentsPage managed environments", () => {
     expect(screen.queryByText("Creating network and Kubernetes cluster")).not.toBeInTheDocument();
   });
 
-  it("shows a managed environment being built with its account, state and four phases", async () => {
+  it("shows a managed environment being built on its run screen, without tabs", async () => {
     stubManaged(managedRow());
-    const user = userEvent.setup();
 
     renderWithProviders(<AppRoutes />, { route: "/environments/orders" });
 
-    expect(await screen.findByRole("heading", { level: 1, name: "orders" })).toBeInTheDocument();
-    expect(screen.getByText("Creating")).toBeInTheDocument();
+    const heading = await screen.findByRole("heading", { level: 1 });
+    expect(heading).toHaveTextContent("Creating orders");
     await waitFor(() =>
-      expect(screen.getByRole("banner")).toHaveTextContent(
-        "Managed by PDS in AWS account payments, eu-west-1",
+      expect(screen.getByText(/In AWS account/)).toHaveTextContent(
+        "In AWS account payments, region eu-west-1",
       ),
     );
-    expect(screen.getByText("No report yet")).toBeInTheDocument();
     expect(screen.getByText("Creating network and Kubernetes cluster")).toBeInTheDocument();
     expect(screen.getByText("Finishing")).toBeInTheDocument();
-    // There is nothing to monitor or open support on until the environment exists.
-    expect(screen.getByRole("tab", { name: "Databases" })).toBeInTheDocument();
-    expect(screen.queryByRole("tab", { name: "Monitoring" })).not.toBeInTheDocument();
-    expect(screen.queryByRole("tab", { name: "Support access" })).not.toBeInTheDocument();
-    expect(screen.getByRole("button", { name: "Create database" })).toBeDisabled();
-
-    await user.click(screen.getByRole("tab", { name: "Settings" }));
-    expect(screen.getByRole("button", { name: "Delete" })).toBeInTheDocument();
-    expect(screen.queryByRole("button", { name: "Disconnect" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("tab")).not.toBeInTheDocument();
+    expect(screen.getByRole("link", { name: "Back to Environments" })).toHaveAttribute(
+      "href",
+      "/environments",
+    );
   });
 
   it("offers Retry after a failure and links an unreachable account to its fix", async () => {
@@ -752,6 +758,23 @@ describe("EnvironmentsPage managed environments", () => {
     renderWithProviders(<AppRoutes />, { route: "/environments/orders" });
 
     expect(await screen.findByRole("button", { name: "Retry" })).toBeInTheDocument();
+    expect(screen.getByRole("heading", { level: 1 })).toHaveTextContent("Could not create orders");
+    expect(screen.getByRole("button", { name: "Delete environment" })).toBeInTheDocument();
+  });
+
+  it("links an unreachable account to its fix on a ready environment", async () => {
+    stubManaged(
+      managedRow({
+        state: "ready",
+        provisioning: undefined,
+        status: "connected",
+        lastSeen: now,
+      }),
+      "unreachable",
+    );
+
+    renderWithProviders(<AppRoutes />, { route: "/environments/orders" });
+
     expect(await screen.findByRole("link", { name: "Fix the AWS account" })).toHaveAttribute(
       "href",
       "/environments?fix=cc_1#aws-accounts",
@@ -833,12 +856,14 @@ describe("EnvironmentsPage managed environments", () => {
     expect(screen.getByRole("alert")).toHaveTextContent("Infrastructure missing");
     expect(screen.getByRole("button", { name: "Rebuild" })).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Remove from PDS only" })).toBeInTheDocument();
-    expect(screen.queryByRole("tab", { name: "Monitoring" })).not.toBeInTheDocument();
-    expect(screen.queryByRole("tab", { name: "Updates" })).not.toBeInTheDocument();
+    await user.click(screen.getByRole("tab", { name: "Updates" }));
+    expect(screen.getByText("Updates are not available")).toBeInTheDocument();
 
     await user.click(screen.getByRole("tab", { name: "Settings" }));
     const settings = screen.getByRole("tabpanel");
-    expect(within(settings).queryByRole("button", { name: "Delete" })).not.toBeInTheDocument();
+    expect(
+      within(settings).queryByRole("button", { name: "Delete environment" }),
+    ).not.toBeInTheDocument();
     expect(
       within(settings).getByRole("button", { name: "Remove from PDS only" }),
     ).toBeInTheDocument();

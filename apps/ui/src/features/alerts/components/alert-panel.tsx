@@ -92,6 +92,9 @@ function AlertPanelBody({ alert, readAt, onClose, onAsk }: AlertPanelBodyProps) 
 
   return (
     <div className="space-y-6">
+      <p className="text-sm font-semibold" aria-hidden="true">
+        Alert
+      </p>
       <DialogHeader className="pr-8 pb-0">
         <DialogTitle>{alert.summary}</DialogTitle>
         <DialogDescription asChild>

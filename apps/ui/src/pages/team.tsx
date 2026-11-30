@@ -1,11 +1,22 @@
-import { CircleAlert, Plus, SearchX, Server, UserPlus, Users } from "lucide-react";
+import {
+  ChevronRight,
+  CircleAlert,
+  Mail,
+  Plus,
+  SearchX,
+  Server,
+  User,
+  UserPlus,
+  Users,
+} from "lucide-react";
 import { useState } from "react";
 import { Link, useNavigate, useParams } from "react-router";
 import { PageHeader } from "@/components/layout/page-header";
 import { Button } from "@/components/ui/button";
-import { Card } from "@/components/ui/card";
 import { Notice } from "@/components/ui/notice";
+import { SectionCard, SectionEmpty } from "@/components/ui/section-card";
 import { Skeleton } from "@/components/ui/skeleton";
+import { useSession } from "@/features/auth";
 import { StatusPill } from "@/features/databases";
 import { environmentPill } from "@/features/environments";
 import {
@@ -13,6 +24,7 @@ import {
   TeamNameDialog,
   teamPath,
   useActingTeam,
+  useTeamDatabases,
   useTeamEnvironments,
   useTeams,
 } from "@/features/teams";
@@ -21,6 +33,7 @@ import {
   InviteDialog,
   IssuedLinks,
   MemberList,
+  useInvitations,
   useInviteOutcomes,
 } from "@/features/users";
 
@@ -33,6 +46,7 @@ export function TeamPage() {
   const [renaming, setRenaming] = useState(false);
   const [deleting, setDeleting] = useState(false);
   const { outcomes, add, addIssued, dismiss } = useInviteOutcomes();
+  const organization = useSession().data?.organization ?? "your organization";
 
   if (teams.isPending) {
     return (
@@ -65,11 +79,11 @@ export function TeamPage() {
     return (
       <Notice
         icon={<SearchX className="size-5 text-muted-foreground" strokeWidth={1.5} />}
-        title="No such team"
-        detail={`Nothing called ${name} is in your organization.`}
+        title="No such Team"
+        detail={`Nothing called ${name} is in ${organization}.`}
         action={
           <Button variant="outline" asChild>
-            <Link to="/teams">View teams</Link>
+            <Link to="/teams">View Teams</Link>
           </Button>
         }
       />
@@ -79,15 +93,15 @@ export function TeamPage() {
   const users = team.members.length;
 
   return (
-    <div className="space-y-8">
+    <div className="space-y-6">
       <PageHeader
         title={team.name}
-        description={`${users} ${users === 1 ? "user" : "users"} in this team.`}
+        meta={<TeamFacts team={team.name} users={users} />}
         actions={
           <>
             <Button type="button" onClick={() => setInviting(true)}>
               <UserPlus className="size-4" strokeWidth={1.5} aria-hidden="true" />
-              Invite people
+              Invite to {team.name}
             </Button>
             <Button type="button" variant="outline" onClick={() => setRenaming(true)}>
               Rename
@@ -115,71 +129,98 @@ export function TeamPage() {
 
       <IssuedLinks outcomes={outcomes} onDismiss={dismiss} />
 
-      <section className="space-y-4" aria-labelledby="team-users-heading">
-        <h2 id="team-users-heading" className="text-base font-semibold">
-          Users
-        </h2>
-        <MemberList
-          team={team.name}
-          empty={
-            <Notice
-              icon={<Users className="size-5 text-muted-foreground" strokeWidth={1.5} />}
-              title={`No users in ${team.name} yet`}
-              detail="Invite someone into this team, or move a user here from another team."
-            />
-          }
-        />
-      </section>
+      <MemberList
+        team={team.name}
+        empty={
+          <SectionEmpty
+            icon={<Users className="size-5 text-muted-foreground" strokeWidth={1.5} />}
+            title={`No users in ${team.name} yet`}
+            detail="Invite someone into this Team, or move a user here from another Team."
+            action={
+              <Button type="button" onClick={() => setInviting(true)}>
+                Invite to {team.name}
+              </Button>
+            }
+          />
+        }
+      />
 
-      <section className="space-y-4" aria-labelledby="team-pending-heading">
-        <h2 id="team-pending-heading" className="text-base font-semibold">
-          Pending invites
-        </h2>
-        <InvitationList team={team.name} onIssued={addIssued} />
-      </section>
+      <InvitationList team={team.name} onIssued={addIssued} />
 
       <TeamEnvironments team={team.name} />
     </div>
   );
 }
 
+/** The counts under a Team's name: its users, its environments and its pending invites. */
+function TeamFacts({ team, users }: { team: string; users: number }) {
+  const environments = useTeamEnvironments();
+  const invitations = useInvitations();
+  const owned = environments.data?.filter((environment) => environment.team === team).length;
+  const pending = invitations.data?.filter((invitation) => invitation.team === team).length ?? 0;
+
+  return (
+    <>
+      <span className="inline-flex items-center gap-1.5">
+        <User className="size-3.5" strokeWidth={1.5} aria-hidden="true" />
+        <span className="font-mono">{users}</span> {users === 1 ? "user" : "users"}
+      </span>
+      {owned === undefined ? null : (
+        <span className="inline-flex items-center gap-1.5">
+          <Server className="size-3.5" strokeWidth={1.5} aria-hidden="true" />
+          <span className="font-mono">{owned}</span> {owned === 1 ? "environment" : "environments"}
+        </span>
+      )}
+      {pending > 0 ? (
+        <span className="inline-flex items-center gap-1.5">
+          <Mail className="size-3.5" strokeWidth={1.5} aria-hidden="true" />
+          <span className="font-mono">{pending}</span> pending{" "}
+          {pending === 1 ? "invite" : "invites"}
+        </span>
+      ) : null}
+    </>
+  );
+}
+
 function TeamEnvironments({ team }: { team: string }) {
   const environments = useTeamEnvironments();
+  const databases = useTeamDatabases();
   const acting = useActingTeam();
   // The create page makes an environment in the Team the console acts in, or
-  // asks which while every Team is shown, so it is offered only where it lands here.
-  const canCreate = acting.allTeams || acting.team === team;
+  // asks which while every Team is shown, and an environment's page reads it
+  // through that Team too. So both are offered only where they land here.
+  const reachable = acting.allTeams || acting.team === team;
   const owned = environments.data?.filter((environment) => environment.team === team) ?? [];
 
   return (
-    <section className="space-y-4" aria-labelledby="team-environments-heading">
-      <div className="flex flex-wrap items-center justify-between gap-2">
-        <h2 id="team-environments-heading" className="text-base font-semibold">
-          Environments
-        </h2>
-        {canCreate ? (
-          <Button variant="outline" asChild>
+    <SectionCard
+      title="Environments"
+      aside={
+        reachable ? (
+          <Button variant="outline" size="sm" asChild>
             <Link to="/environments/new">
               <Plus className="size-4" strokeWidth={1.5} aria-hidden="true" />
-              Create environment
+              Create an environment
             </Link>
           </Button>
-        ) : null}
-      </div>
-      {canCreate ? null : (
-        <p className="text-sm text-muted-foreground">
-          A new environment belongs to the team the console acts in. Switch to {team} to create one
-          here.
+        ) : null
+      }
+      footer="An environment stays with the Team it was connected for."
+    >
+      {reachable ? null : (
+        <p className="border-b border-border px-5 py-3 text-sm text-muted-foreground">
+          A new environment belongs to the Team the console acts in. Switch to {team} to create one
+          here or open its environments.
         </p>
       )}
 
       {environments.isPending ? (
-        <Card className="space-y-3 p-4" data-testid="team-environments-loading">
+        <div className="space-y-3 px-5 py-4" data-testid="team-environments-loading">
           <Skeleton className="h-4 w-1/3" />
           <Skeleton className="h-4 w-1/4" />
-        </Card>
+        </div>
       ) : environments.error ? (
-        <Notice
+        <SectionEmpty
           icon={<CircleAlert className="size-5 text-muted-foreground" strokeWidth={1.5} />}
           title="Environments could not be read"
           detail={environments.error.message}
@@ -194,32 +235,65 @@ function TeamEnvironments({ team }: { team: string }) {
           }
         />
       ) : owned.length === 0 ? (
-        <Notice
+        <SectionEmpty
           icon={<Server className="size-5 text-muted-foreground" strokeWidth={1.5} />}
           title="No environments yet"
-          detail={`An environment belongs to the team it was created for. Create one for ${team} and its users can create databases on it.`}
+          detail={`An environment belongs to the Team it is connected for. Create one for ${team} and its users can create databases on it.`}
         />
       ) : (
-        <Card className="overflow-hidden">
-          <ul className="divide-y divide-border" aria-label={`Environments of ${team}`}>
-            {owned.map((environment) => {
-              const pill = environmentPill(environment);
-
-              return (
-                <li
-                  key={environment.name}
-                  className="flex items-center justify-between gap-4 px-4 py-3"
-                >
-                  <span className="min-w-0 truncate font-mono text-sm font-medium">
-                    {environment.name}
-                  </span>
+        <ul className="divide-y divide-border" aria-label={`Environments of ${team}`}>
+          {owned.map((environment) => {
+            const pill = environmentPill(environment);
+            const count = databases.data?.filter(
+              (database) => database.environment === environment.name,
+            ).length;
+            const row = (
+              <>
+                <span className="min-w-0 truncate font-mono text-sm font-medium">
+                  {environment.name}
+                </span>
+                <span>
                   <StatusPill kind={pill.kind} label={pill.label} />
-                </li>
-              );
-            })}
-          </ul>
-        </Card>
+                </span>
+                <span className="hidden text-xs text-muted-foreground sm:block">
+                  {count === undefined ? null : (
+                    <>
+                      <span className="font-mono">{count}</span>{" "}
+                      {count === 1 ? "database" : "databases"}
+                    </>
+                  )}
+                </span>
+                {reachable ? (
+                  <ChevronRight
+                    className="hidden size-4 text-muted-foreground sm:block"
+                    strokeWidth={1.5}
+                    aria-hidden="true"
+                  />
+                ) : (
+                  <span />
+                )}
+              </>
+            );
+            const layout =
+              "grid grid-cols-[minmax(0,1fr)_auto] items-center gap-x-4 gap-y-2 px-5 py-4 sm:grid-cols-[minmax(0,2fr)_9rem_minmax(0,1fr)_auto]";
+
+            return (
+              <li key={environment.name}>
+                {reachable ? (
+                  <Link
+                    to={`/environments/${encodeURIComponent(environment.name)}`}
+                    className={`${layout} hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none`}
+                  >
+                    {row}
+                  </Link>
+                ) : (
+                  <div className={layout}>{row}</div>
+                )}
+              </li>
+            );
+          })}
+        </ul>
       )}
-    </section>
+    </SectionCard>
   );
 }

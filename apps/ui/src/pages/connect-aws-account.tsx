@@ -24,19 +24,19 @@ export function ConnectAwsAccountPage() {
       <Card className="space-y-4 px-5 py-5">
         {inTeam.field}
         <ConnectAccountPanel team={inTeam.team} onConnected={setConnected} />
+        {connected ? (
+          <div className="flex flex-wrap items-center gap-2">
+            <Button asChild>
+              <Link to={`/environments/new?account=${encodeURIComponent(connected.id)}`}>
+                Create an environment
+              </Link>
+            </Button>
+            <Button asChild variant="outline">
+              <Link to="/environments">Back to environments</Link>
+            </Button>
+          </div>
+        ) : null}
       </Card>
-      {connected ? (
-        <div className="flex items-center gap-3">
-          <Button asChild>
-            <Link to={`/environments/new?account=${encodeURIComponent(connected.id)}`}>
-              Create an environment
-            </Link>
-          </Button>
-          <Button asChild variant="outline">
-            <Link to="/environments">Back to environments</Link>
-          </Button>
-        </div>
-      ) : null}
     </div>
   );
 }

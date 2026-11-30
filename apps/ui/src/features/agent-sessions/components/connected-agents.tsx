@@ -1,198 +1,187 @@
-import { Ban, Check, CircleAlert, Info, Plug, ShieldCheck, TriangleAlert } from "lucide-react";
-import { useId, useState } from "react";
-import { Badge } from "@/components/ui/badge";
+import { Bot, CircleAlert } from "lucide-react";
+import { useId } from "react";
+import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import { Notice } from "@/components/ui/notice";
 import { Skeleton } from "@/components/ui/skeleton";
-import {
-  Table,
-  TableBody,
-  TableCell,
-  TableHead,
-  TableHeader,
-  TableRow,
-} from "@/components/ui/table";
-import { useIsAdmin } from "@/features/auth";
 import { accessLabels } from "@/features/organization-ai";
 import { formatRelativeTime, formatTimestamp } from "@/lib/format";
 import { useNow } from "@/lib/use-now";
-import { useAgentSessions } from "../hooks/use-agent-sessions";
+import { useAgentSessions, useRevokeAgentSession } from "../hooks/use-agent-sessions";
 import type { AgentSession } from "../types";
-import { RevokeAgentDialog } from "./revoke-agent-dialog";
-
-function Line({ icon, children }: { icon: React.ReactNode; children: React.ReactNode }) {
-  return (
-    <p className="flex items-center gap-1.5 text-xs text-muted-foreground [&_svg]:size-3.5 [&_svg]:shrink-0">
-      {icon}
-      <span>{children}</span>
-    </p>
-  );
-}
 
 /**
- * Who the app says it is. The name is the app's own claim, so it is labelled as
- * one, and the address it proved comes beside it in mono.
+ * Where the agent runs, as far as the control plane can tell. A name is the
+ * app's own claim; the address it proved is what can be checked, so that is
+ * what the row leads with.
  */
-function AgentName({ agent }: { agent: AgentSession }) {
+function where(agent: AgentSession): { text: string; mono: boolean } {
+  if (agent.kind === "local") {
+    return { text: "Built into this control plane", mono: false };
+  }
+
+  return agent.host
+    ? { text: agent.host, mono: true }
+    : { text: "No address to check", mono: false };
+}
+
+/** The per-agent grants beyond the access level, which a sign in may or may not include. */
+function grants(agent: AgentSession): string {
+  return [
+    accessLabels[agent.access] ?? agent.access,
+    agent.passwords ? "fetches database passwords" : "",
+    agent.sqlWrites ? "changes data with SQL" : "",
+  ]
+    .filter((part) => part !== "")
+    .join(", ");
+}
+
+function AgentRow({ agent, now }: { agent: AgentSession; now: Date }) {
+  const revoke = useRevokeAgentSession();
+  const place = where(agent);
+  const signedIn = formatRelativeTime(agent.createdAt, now);
+  const owner = agent.mine ? "" : ` for ${agent.member}`;
+
   return (
-    <div className="space-y-1">
-      <p className="font-medium">{agent.name}</p>
-      {agent.kind === "local" ? (
-        <Line icon={<ShieldCheck strokeWidth={1.5} aria-hidden="true" />}>
-          Built into this control plane
-        </Line>
-      ) : (
-        <>
-          <Badge variant="muted">
-            <Info className="size-3.5" strokeWidth={1.5} aria-hidden="true" />
-            Name chosen by the app
-          </Badge>
-          {agent.host ? (
-            <p className="font-mono text-xs text-muted-foreground">{agent.host}</p>
-          ) : (
-            <Line icon={<TriangleAlert strokeWidth={1.5} aria-hidden="true" />}>
-              No address to check
-            </Line>
-          )}
-        </>
-      )}
-    </div>
+    <li className="flex items-center gap-3 px-4 py-3">
+      <Bot className="size-5 shrink-0 text-muted-foreground" strokeWidth={1.5} aria-hidden="true" />
+      <div className="min-w-0 flex-1 space-y-0.5">
+        <p className="text-sm font-medium">{agent.name}</p>
+        <p className="text-xs break-words text-muted-foreground">
+          {agent.mine ? null : <>{agent.member}, </>}
+          <span className={place.mono ? "font-mono" : undefined}>{place.text}</span>,{" "}
+          {grants(agent)}
+          {signedIn ? (
+            <>
+              , signed in{" "}
+              <span title={formatTimestamp(agent.createdAt) ?? undefined}>{signedIn}</span>
+            </>
+          ) : null}
+        </p>
+      </div>
+      <Button
+        variant="ghost"
+        size="sm"
+        aria-label={`Sign out ${agent.name}${owner}`}
+        loading={revoke.isPending}
+        onClick={() =>
+          revoke.mutate(agent.id, {
+            onSuccess: () => toast.success("Agent signed out"),
+            onError: (failed) => toast.error(failed.message),
+          })
+        }
+      >
+        Sign out
+      </Button>
+    </li>
   );
 }
 
-function Allowed({ agent }: { agent: AgentSession }) {
+function AgentCard({
+  title,
+  agents,
+  empty,
+  now,
+}: {
+  title: string;
+  agents: AgentSession[];
+  empty: string;
+  now: Date;
+}) {
+  const titleId = useId();
+
   return (
-    <div className="space-y-1">
-      <p>{accessLabels[agent.access] ?? agent.access}</p>
-      {agent.passwords ? (
-        <Line icon={<Check strokeWidth={1.5} aria-hidden="true" />}>
-          Fetches database passwords
-        </Line>
-      ) : null}
-      {agent.sqlWrites ? (
-        <Line icon={<Check strokeWidth={1.5} aria-hidden="true" />}>Changes data with SQL</Line>
-      ) : null}
-    </div>
+    <Card role="region" aria-labelledby={titleId} className="overflow-hidden">
+      <div className="flex flex-wrap items-center justify-between gap-2 border-b border-border px-4 py-3">
+        <h2 id={titleId} className="text-base font-semibold">
+          {title}
+        </h2>
+        <span className="text-xs text-muted-foreground">
+          <span className="font-mono">{agents.length}</span>{" "}
+          {agents.length === 1 ? "agent" : "agents"}
+        </span>
+      </div>
+      {agents.length === 0 ? (
+        <div className="flex flex-col items-center gap-2 px-6 py-10 text-center">
+          <Bot className="size-5 text-muted-foreground" strokeWidth={1.5} aria-hidden="true" />
+          <p className="text-sm text-muted-foreground">{empty}</p>
+        </div>
+      ) : (
+        <ul className="divide-y divide-border">
+          {agents.map((agent) => (
+            <AgentRow key={agent.id} agent={agent} now={now} />
+          ))}
+        </ul>
+      )}
+    </Card>
   );
 }
 
 /**
- * The agents signed in to the control plane: the person's own, or every
- * member's for an organization admin. Revoking one ends it at once. It shows
- * nothing when the control plane answers "not found", which is how one that
- * does not serve agents answers.
+ * The agents signed in as the person looking. An organization admin is also
+ * answered with every member's, which follow in their own card so the first
+ * one still means "as you". Signing one out ends it at once. Nothing shows
+ * when the control plane answers "not found", which is how one that does not
+ * serve agents answers.
  */
 export function ConnectedAgents() {
-  const titleId = useId();
-  const admin = useIsAdmin();
   const now = useNow();
   const { data, error, isPending, isFetching, refetch } = useAgentSessions();
-  const [revoking, setRevoking] = useState<AgentSession | null>(null);
 
   if (error?.status === 404) {
     return null;
   }
 
+  if (isPending) {
+    return (
+      <Card className="overflow-hidden" data-testid="connected-agents-loading">
+        <div className="divide-y divide-border">
+          {[0, 1].map((row) => (
+            <div key={row} className="flex items-center gap-4 px-4 py-3">
+              <Skeleton className="h-4 flex-1" />
+              <Skeleton className="h-4 w-16" />
+            </div>
+          ))}
+        </div>
+      </Card>
+    );
+  }
+
+  if (error) {
+    return (
+      <Notice
+        icon={<CircleAlert className="size-5 text-muted-foreground" strokeWidth={1.5} />}
+        title="Signed in agents could not be read"
+        detail={error.message}
+        action={
+          <Button variant="outline" loading={isFetching} onClick={() => void refetch()}>
+            Try again
+          </Button>
+        }
+      />
+    );
+  }
+
+  const mine = data.filter((agent) => agent.mine);
+  const others = data.filter((agent) => !agent.mine);
+
   return (
-    <section aria-labelledby={titleId} className="space-y-3">
-      <div className="space-y-1">
-        <h2 id={titleId} className="text-base font-semibold">
-          Connected agents
-        </h2>
-        <p className="text-sm text-muted-foreground">
-          {admin
-            ? "Agents signed in by people in your organization. Revoke one to end its access."
-            : "Agents signed in as you. Revoke one to end its access."}
-        </p>
-      </div>
-
-      {isPending ? (
-        <Card className="overflow-hidden" data-testid="connected-agents-loading">
-          <div className="divide-y divide-border">
-            {[0, 1].map((row) => (
-              <div key={row} className="flex items-center gap-4 px-3 py-3">
-                <Skeleton className="h-4 flex-1" />
-                <Skeleton className="h-4 w-24" />
-                <Skeleton className="h-4 w-16" />
-              </div>
-            ))}
-          </div>
-        </Card>
-      ) : error ? (
-        <Notice
-          icon={<CircleAlert className="size-5 text-muted-foreground" strokeWidth={1.5} />}
-          title="Connected agents could not be read"
-          detail={error.message}
-          action={
-            <Button variant="outline" loading={isFetching} onClick={() => void refetch()}>
-              Try again
-            </Button>
-          }
+    <>
+      <AgentCard
+        title="Signed in as you"
+        agents={mine}
+        empty="No agent is signed in as you yet. Install a plugin above to start."
+        now={now}
+      />
+      {others.length > 0 ? (
+        <AgentCard
+          title="Signed in by others in your organization"
+          agents={others}
+          empty=""
+          now={now}
         />
-      ) : data.length === 0 ? (
-        <Notice
-          icon={<Plug className="size-5 text-muted-foreground" strokeWidth={1.5} />}
-          title="No agents connected"
-          detail="An agent that signs in shows here, with what it may do, until you revoke it or its sign in ends."
-        />
-      ) : (
-        <Card className="overflow-hidden">
-          <Table>
-            <TableHeader>
-              <TableRow className="hover:bg-transparent">
-                <TableHead>Agent</TableHead>
-                <TableHead>May do</TableHead>
-                <TableHead>Team</TableHead>
-                <TableHead>Last connected</TableHead>
-                <TableHead className="w-28">
-                  <span className="sr-only">Actions</span>
-                </TableHead>
-              </TableRow>
-            </TableHeader>
-            <TableBody>
-              {data.map((agent) => (
-                <TableRow key={agent.id}>
-                  <TableCell>
-                    <AgentName agent={agent} />
-                  </TableCell>
-                  <TableCell>
-                    <Allowed agent={agent} />
-                  </TableCell>
-                  <TableCell>
-                    <p>{agent.team}</p>
-                    <p className="text-xs text-muted-foreground">
-                      {agent.mine ? "You" : agent.member}
-                    </p>
-                  </TableCell>
-                  <TableCell>
-                    <span
-                      className="whitespace-nowrap font-mono"
-                      title={formatTimestamp(agent.lastUsedAt) ?? ""}
-                    >
-                      {formatRelativeTime(agent.lastUsedAt, now) ?? "Unknown"}
-                    </span>
-                  </TableCell>
-                  <TableCell>
-                    <div className="flex justify-end">
-                      <Button
-                        variant="ghost"
-                        aria-label={`Revoke ${agent.name}${agent.mine ? "" : ` for ${agent.member}`}`}
-                        onClick={() => setRevoking(agent)}
-                      >
-                        <Ban className="size-4" strokeWidth={1.5} aria-hidden="true" />
-                        Revoke
-                      </Button>
-                    </div>
-                  </TableCell>
-                </TableRow>
-              ))}
-            </TableBody>
-          </Table>
-        </Card>
-      )}
-
-      <RevokeAgentDialog agent={revoking} onOpenChange={(open) => !open && setRevoking(null)} />
-    </section>
+      ) : null}
+    </>
   );
 }

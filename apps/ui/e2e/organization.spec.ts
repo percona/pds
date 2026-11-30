@@ -200,7 +200,7 @@ test.describe("the Teams screen", () => {
       .getByRole("button", { name: "Create team" })
       .click();
     await expect(page.getByRole("heading", { level: 1, name: "platform" })).toBeVisible();
-    await page.getByRole("link", { name: "Back to teams" }).click();
+    await page.getByRole("link", { name: "Back to Teams" }).click();
     await expect(page.getByRole("cell", { name: "platform", exact: true })).toBeVisible();
 
     await page.getByRole("button", { name: "Rename platform" }).click();

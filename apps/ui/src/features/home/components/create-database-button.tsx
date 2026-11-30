@@ -1,6 +1,6 @@
 import { Plus } from "lucide-react";
 import { useId, useState, type FormEvent } from "react";
-import { Link, useNavigate } from "react-router";
+import { useNavigate } from "react-router";
 import { Button } from "@/components/ui/button";
 import {
   Dialog,
@@ -21,8 +21,8 @@ type CreateDatabaseButtonProps = {
 };
 
 /**
- * Create database from Home, where no environment is in context. One environment
- * that can take a database goes straight to its form; several ask which first.
+ * Create database from Home, where no environment is in context, so it asks
+ * which environment first, even when only one can take a database.
  */
 export function CreateDatabaseButton({ environments, databaseCounts }: CreateDatabaseButtonProps) {
   const choices = environments.filter(takesDatabases);
@@ -33,17 +33,6 @@ export function CreateDatabaseButton({ environments, databaseCounts }: CreateDat
       <Button disabled title="No environment can take a database right now">
         <Plus strokeWidth={1.5} aria-hidden="true" />
         Create database
-      </Button>
-    );
-  }
-
-  if (choices.length === 1) {
-    return (
-      <Button asChild>
-        <Link to={createDatabasePath(choices[0].name)}>
-          <Plus strokeWidth={1.5} aria-hidden="true" />
-          Create database
-        </Link>
       </Button>
     );
   }

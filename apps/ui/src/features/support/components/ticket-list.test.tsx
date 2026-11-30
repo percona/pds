@@ -72,7 +72,7 @@ describe("TicketList", () => {
     stubTickets(jsonResponse({ tickets: [] }));
     renderWithProviders(<TicketList />);
 
-    expect(await screen.findByText("No tickets on this account")).toBeInTheDocument();
+    expect(await screen.findByText("No cases on this account")).toBeInTheDocument();
     expect(screen.queryByTestId("ticket-list")).not.toBeInTheDocument();
   });
 

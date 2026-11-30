@@ -109,8 +109,12 @@ export function ContactSupportDialog({
 
             <div className="space-y-1.5">
               <Label htmlFor={`${fieldId}-description`}>Description</Label>
+              <p id={`${fieldId}-description-help`} className="text-sm text-muted-foreground">
+                What is going wrong, and which database it is on.
+              </p>
               <textarea
                 id={`${fieldId}-description`}
+                aria-describedby={`${fieldId}-description-help`}
                 rows={9}
                 value={draftDescription}
                 onChange={(event) => setDraftDescription(event.target.value)}
@@ -118,6 +122,13 @@ export function ContactSupportDialog({
                 className="w-full rounded-md border border-input bg-background px-3 py-2 font-mono text-xs text-foreground focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary"
               />
             </div>
+
+            {connected && context ? (
+              <p className="text-xs text-muted-foreground">
+                Attached for you: database, engine and version, profile, namespace, members and
+                status{context.errorMessage ? ", and what failed" : ""}.
+              </p>
+            ) : null}
 
             {connected ? (
               <p className="text-sm text-muted-foreground">

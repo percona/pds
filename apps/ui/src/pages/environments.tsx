@@ -1,4 +1,11 @@
-import { ChevronRight, CircleAlert, CircleArrowUp, Server, TriangleAlert } from "lucide-react";
+import {
+  ChevronRight,
+  CircleAlert,
+  CircleArrowUp,
+  Plus,
+  Server,
+  TriangleAlert,
+} from "lucide-react";
 import { Link } from "react-router";
 import { PageHeader } from "@/components/layout/page-header";
 import { Button } from "@/components/ui/button";
@@ -38,10 +45,13 @@ export function EnvironmentsPage() {
     <div className="space-y-6">
       <PageHeader
         title="Environments"
-        description="Environments connected to this control plane."
+        description="Kubernetes clusters connected to PDS. Your databases run on them."
         actions={
           <Button asChild>
-            <Link to="/environments/new">Create an environment</Link>
+            <Link to="/environments/new">
+              <Plus strokeWidth={1.5} aria-hidden="true" />
+              Create an environment
+            </Link>
           </Button>
         }
       />
@@ -165,7 +175,7 @@ function ReadFailed({ detail }: { detail: string }) {
     <div className="space-y-6">
       <PageHeader
         title="Environments"
-        description="Environments connected to this control plane."
+        description="Kubernetes clusters connected to PDS. Your databases run on them."
       />
       <Card className="flex flex-col items-center gap-3 px-6 py-12 text-center">
         <CircleAlert className="size-5 text-destructive" strokeWidth={1.5} aria-hidden="true" />
@@ -186,7 +196,8 @@ function EmptyState() {
         <p className="text-sm font-medium">No environments yet</p>
         <p className="text-sm text-muted-foreground">
           Add an environment to run {engineChoicePhrase} on it from here. PDS builds an EKS cluster
-          and its worker nodes in your AWS account, and AWS bills for them.
+          and its worker nodes in your AWS account, which cost money. You can also run a command
+          yourself.
         </p>
       </div>
       <Button asChild>

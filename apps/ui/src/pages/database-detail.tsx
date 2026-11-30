@@ -185,15 +185,6 @@ export function DatabaseDetailPage() {
         onBackUpNow={startBackup}
         backingUp={backup.isPending}
         backupEnabled={!unreachable}
-        onDelete={() => setDeleteOpen(true)}
-        onContactSupport={
-          support.connected
-            ? () => {
-                setSupportPrefill(undefined);
-                setSupportOpen(true);
-              }
-            : undefined
-        }
       />
       <ScaleDialog
         database={data}

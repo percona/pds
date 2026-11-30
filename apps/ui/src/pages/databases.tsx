@@ -1,7 +1,18 @@
 import { useMutation, useQueryClient } from "@tanstack/react-query";
-import { Activity, CircleAlert, Cloud, Plus, Unplug } from "lucide-react";
+import {
+  Activity,
+  CircleAlert,
+  CircleArrowUp,
+  Cloud,
+  Database as DatabaseIcon,
+  LoaderCircle,
+  Plus,
+  Shield,
+  Unplug,
+} from "lucide-react";
 import { useMemo, useState } from "react";
 import type { ReactNode } from "react";
+import type { LucideIcon } from "lucide-react";
 import { Link, useNavigate, useParams, useSearchParams } from "react-router";
 import { toast } from "sonner";
 import { PageHeader } from "@/components/layout/page-header";
@@ -22,7 +33,7 @@ import {
   LostPanel,
   ManagedDeleteDialog,
   MonitoringPanel,
-  ProvisioningPanel,
+  RunScreen,
   UnreachableBanner,
   UnreachableEmpty,
   awsCleanupPath,
@@ -30,13 +41,21 @@ import {
   environmentPill,
   environmentsKey,
   joiningEnvironment,
+  lifecycleNotes,
   operableEnvironment,
+  showsRunScreen,
   updatePath,
   useEnvironments,
   type Environment,
 } from "@/features/environments";
 import { useIsAdmin } from "@/features/auth";
-import { accountName, useAwsAccounts, type AwsAccount } from "@/features/aws-accounts";
+import {
+  AccountStatePill,
+  accountName,
+  useAwsAccounts,
+  type AwsAccount,
+} from "@/features/aws-accounts";
+import { Badge } from "@/components/ui/badge";
 import { SupportAccessPanel, SupportAccessStatus } from "@/features/support-access";
 import { useFeature } from "@/features/flags";
 import { DatabaseList, StatusPill, engineChoicePhrase, useDatabases } from "@/features/databases";
@@ -45,9 +64,6 @@ import { TeamLabel } from "@/features/teams";
 import { formatRelativeTime, formatTimestamp } from "@/lib/format";
 
 type EnvironmentTab = "databases" | "monitoring" | "support" | "updates" | "settings";
-
-const linkClassName =
-  "rounded-md font-medium text-primary hover:underline focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none";
 
 /** One environment: its databases, monitoring, support access, updates and settings. */
 export function DatabasesPage() {
@@ -116,18 +132,37 @@ export function DatabasesPage() {
     return <NoSuchEnvironment name={routeEnvironment} />;
   }
 
+  const accountLabel = account ? accountName(account) : (environment.connectionId ?? "");
+
+  // A create, rebuild or delete takes over the page until it is done.
+  if (showsRunScreen(environment) && environment.provisioning) {
+    return (
+      <RunScreen
+        environment={{ ...environment, provisioning: environment.provisioning }}
+        account={accountLabel}
+        accountUnreachable={account?.state === "unreachable"}
+      />
+    );
+  }
+
   // Monitoring and support access need a running environment: a joined one that
-  // has reported, or a managed one PDS finished building. Support access opens
-  // no window on a managed environment.
+  // has reported, or a managed one PDS finished building. Until then their tabs
+  // say so. Support access opens no window on a managed environment.
   const operable = operableEnvironment(environment);
   const lost = managed && environment.state === "lost";
   const available: EnvironmentTab[] = [
     "databases",
-    ...(operable ? (["monitoring"] as const) : []),
-    ...(supportAccessOn && operable && !managed ? (["support"] as const) : []),
-    ...(managed && operable && environment.lifecycle ? (["updates"] as const) : []),
+    "monitoring",
+    ...(supportAccessOn && !managed ? (["support"] as const) : []),
+    ...(managed ? (["updates"] as const) : []),
     "settings",
   ];
+  const notes = managed && !lost ? lifecycleNotes(environment.lifecycle) : [];
+  const updateAvailable = notes.some((note) => note.kind === "update");
+  const upgrading =
+    managed && environment.provisioning?.progress === "in_progress" && !showsRunScreen(environment)
+      ? environment.provisioning.run.kind
+      : undefined;
   const asked = params.get("tab");
   const tab = available.find((value) => value === asked) ?? "databases";
 
@@ -152,7 +187,6 @@ export function DatabasesPage() {
   // reconnect.
   const createDisabled = joining || (managed && !operable && environment.state !== "degraded");
   const createTo = `/environments/${routeEnvironment}/new`;
-  const accountLabel = account ? accountName(account) : (environment.connectionId ?? "");
 
   return (
     <div className="space-y-6">
@@ -189,17 +223,61 @@ export function DatabasesPage() {
         <AccountUnreachable account={account} />
       ) : null}
 
-      {managed && environment.provisioning && environment.provisioning.progress !== "ready" ? (
-        <div className="rounded-lg border border-border bg-card px-5 py-5">
-          <ProvisioningPanel
-            environment={environment.name}
-            provisioning={environment.provisioning}
-          />
-        </div>
+      {upgrading ? (
+        <Notice
+          icon={
+            <LoaderCircle
+              className="mt-0.5 size-4 shrink-0 animate-spin text-muted-foreground"
+              strokeWidth={1.5}
+              aria-hidden="true"
+            />
+          }
+          title={
+            upgrading === "upgrade_pds"
+              ? "Upgrading PDS"
+              : upgrading === "upgrade_kubernetes"
+                ? "Updating the environment"
+                : "Working"
+          }
+          detail="The run finishes by itself."
+        />
       ) : null}
 
-      {unreachable ? (
-        <UnreachableBanner lastSeen={formatTimestamp(environment.lastSeen) ?? undefined} />
+      {managed && environment.state === "ready" && updateAvailable && tab !== "updates" ? (
+        <Notice
+          icon={
+            <CircleArrowUp
+              className="mt-0.5 size-4 shrink-0 text-primary"
+              strokeWidth={1.5}
+              aria-hidden="true"
+            />
+          }
+          title="An update is available for this environment."
+          action={
+            <Button type="button" variant="outline" size="sm" onClick={() => chooseTab("updates")}>
+              Review updates
+            </Button>
+          }
+        />
+      ) : null}
+
+      {joining ? (
+        <Notice
+          icon={
+            <LoaderCircle
+              className="mt-0.5 size-4 shrink-0 animate-spin text-muted-foreground"
+              strokeWidth={1.5}
+              aria-hidden="true"
+            />
+          }
+          title="Joining"
+          detail="The environment has not reported yet. The join command may still be running. This page fills in once it reports."
+        />
+      ) : unreachable && !managed ? (
+        <UnreachableBanner
+          name={environment.name}
+          lastSeen={formatRelativeTime(environment.lastSeen) ?? undefined}
+        />
       ) : null}
 
       {/* The unreachable banner already says the environment is not reporting, which is all a stale one adds. An off one still owes the setup action. */}
@@ -212,24 +290,24 @@ export function DatabasesPage() {
       <Tabs value={tab} onValueChange={chooseTab}>
         <div className="overflow-x-auto">
           <TabsList aria-label="Environment sections" className="w-max min-w-full">
-            <TabsTrigger value="databases">Databases</TabsTrigger>
-            {available.includes("monitoring") ? (
-              <TabsTrigger value="monitoring">Monitoring</TabsTrigger>
-            ) : null}
+            <TabsTrigger value="databases">
+              Databases
+              {data ? <TabCount count={data.length} /> : null}
+            </TabsTrigger>
+            <TabsTrigger value="monitoring">Monitoring</TabsTrigger>
             {available.includes("support") ? (
               <TabsTrigger value="support">Support access</TabsTrigger>
             ) : null}
             {available.includes("updates") ? (
-              <TabsTrigger value="updates">Updates</TabsTrigger>
+              <TabsTrigger value="updates">
+                Updates
+                {notes.length > 0 ? <TabCount count={notes.length} /> : null}
+              </TabsTrigger>
             ) : null}
             <TabsTrigger value="settings">Settings</TabsTrigger>
           </TabsList>
         </div>
         <TabsContent value="databases" className="space-y-6">
-          <p className="text-sm text-muted-foreground">
-            {engineChoicePhrase} on <span className="font-mono">{routeEnvironment}</span>.
-          </p>
-
           {alertsError && !alertReport ? (
             <EnvironmentNote
               role="status"
@@ -264,7 +342,33 @@ export function DatabasesPage() {
             <UnreachableEmpty />
           ) : null}
 
-          {data && !(unreachable && data.length === 0) ? (
+          {data && data.length === 0 && !unreachable ? (
+            <EmptyState
+              icon={DatabaseIcon}
+              title="No databases yet"
+              detail={
+                <>
+                  Create the first {engineChoicePhrase} database on{" "}
+                  <span className="font-mono">{routeEnvironment}</span>.
+                </>
+              }
+              action={
+                <Button asChild>
+                  <Link to={createTo}>Create database</Link>
+                </Button>
+              }
+            />
+          ) : null}
+
+          {joining && data && data.length === 0 ? (
+            <EmptyState
+              icon={LoaderCircle}
+              title="Waiting for the first report"
+              detail="You can create databases once the environment has joined."
+            />
+          ) : null}
+
+          {data && data.length > 0 ? (
             <DatabaseList
               databases={data}
               cpuSeries={cpuSeries}
@@ -273,22 +377,56 @@ export function DatabasesPage() {
             />
           ) : null}
         </TabsContent>
-        {available.includes("monitoring") ? (
-          <TabsContent value="monitoring">
+        <TabsContent value="monitoring">
+          {operable ? (
             <MonitoringPanel environment={routeEnvironment} />
-          </TabsContent>
-        ) : null}
+          ) : (
+            <EmptyState
+              icon={Activity}
+              title="Not available yet"
+              detail={
+                managed
+                  ? "Monitoring starts once PDS has built the environment and it reports in."
+                  : "Monitoring starts once the environment has joined."
+              }
+            />
+          )}
+        </TabsContent>
         {available.includes("support") ? (
           <TabsContent value="support" className="space-y-4">
-            {environment.supportAccess ? (
-              <SupportAccessStatus summary={environment.supportAccess} />
-            ) : null}
-            <SupportAccessPanel environment={routeEnvironment} canChange={isAdmin} />
+            {operable ? (
+              <>
+                {environment.supportAccess ? (
+                  <SupportAccessStatus summary={environment.supportAccess} />
+                ) : null}
+                <SupportAccessPanel environment={routeEnvironment} canChange={isAdmin} />
+              </>
+            ) : (
+              <EmptyState
+                icon={Shield}
+                title="Not available yet"
+                detail="Support access opens once the environment has joined."
+              />
+            )}
           </TabsContent>
         ) : null}
-        {available.includes("updates") && environment.lifecycle ? (
+        {available.includes("updates") ? (
           <TabsContent value="updates">
-            <LifecyclePanel environment={routeEnvironment} lifecycle={environment.lifecycle} />
+            {lost ? (
+              <EmptyState
+                icon={CircleAlert}
+                title="Updates are not available"
+                detail="This environment's infrastructure is missing. Rebuild it to bring it back."
+              />
+            ) : environment.lifecycle && operable ? (
+              <LifecyclePanel environment={routeEnvironment} lifecycle={environment.lifecycle} />
+            ) : (
+              <EmptyState
+                icon={CircleArrowUp}
+                title="Nothing to update yet"
+                detail="Updates appear once the environment has reported in."
+              />
+            )}
           </TabsContent>
         ) : null}
         <TabsContent value="settings">
@@ -305,7 +443,7 @@ export function DatabasesPage() {
                         , region <span className="font-mono">{environment.region}</span>
                       </>
                     ) : null}
-                    .
+                    . {account ? <AccountStatePill state={account.state} /> : null}
                   </>
                 }
                 action={
@@ -335,14 +473,11 @@ export function DatabasesPage() {
               title="Team"
               description={
                 <>
-                  {environment.team ? (
-                    <>
-                      Members of{" "}
-                      <span className="font-medium text-foreground">{environment.team}</span> manage
-                      this environment and its databases.{" "}
-                    </>
-                  ) : null}
-                  Moving an environment to another Team is not available.
+                  Members of{" "}
+                  <span className="font-medium text-foreground">
+                    {environment.team ?? "your Team"}
+                  </span>{" "}
+                  manage this environment and its databases.
                 </>
               }
             />
@@ -361,8 +496,8 @@ export function DatabasesPage() {
                   )
                 }
                 action={
-                  <Button type="button" variant="outline" onClick={() => setDeleting(true)}>
-                    {lost ? "Remove from PDS only" : "Delete"}
+                  <Button type="button" variant="destructive" onClick={() => setDeleting(true)}>
+                    {lost ? "Remove from PDS only" : "Delete environment"}
                   </Button>
                 }
               />
@@ -453,13 +588,70 @@ function AccountUnreachable({ account }: { account: AwsAccount }) {
       <p className="min-w-0 flex-1">
         PDS cannot reach AWS account <span className="font-mono">{accountName(account)}</span>.
       </p>
-      <Link
-        to={`/environments?fix=${encodeURIComponent(account.id)}#aws-accounts`}
-        className={linkClassName}
-      >
-        Fix the AWS account
-      </Link>
+      <Button asChild variant="outline" size="sm">
+        <Link to={`/environments?fix=${encodeURIComponent(account.id)}#aws-accounts`}>
+          Fix the AWS account
+        </Link>
+      </Button>
     </div>
+  );
+}
+
+function TabCount({ count }: { count: number }) {
+  return (
+    <Badge variant="muted" aria-hidden="true" className="ml-1.5 px-1.5 py-0 font-mono">
+      {count}
+    </Badge>
+  );
+}
+
+/** A banner across the page: what is going on, and at most one thing to do. */
+function Notice({
+  icon,
+  title,
+  detail,
+  action,
+}: {
+  icon: ReactNode;
+  title: string;
+  detail?: string;
+  action?: ReactNode;
+}) {
+  return (
+    <div
+      role="status"
+      className="flex flex-wrap items-start gap-3 rounded-lg border border-border bg-card px-4 py-3"
+    >
+      {icon}
+      <div className="min-w-0 flex-1 space-y-0.5">
+        <p className="text-sm font-medium">{title}</p>
+        {detail ? <p className="text-sm text-muted-foreground">{detail}</p> : null}
+      </div>
+      {action}
+    </div>
+  );
+}
+
+function EmptyState({
+  icon: Icon,
+  title,
+  detail,
+  action,
+}: {
+  icon: LucideIcon;
+  title: string;
+  detail: ReactNode;
+  action?: ReactNode;
+}) {
+  return (
+    <Card className="flex flex-col items-center gap-3 px-6 py-12 text-center">
+      <Icon className="size-5 text-muted-foreground" strokeWidth={1.5} aria-hidden="true" />
+      <div className="space-y-1">
+        <p className="text-sm font-medium">{title}</p>
+        <p className="max-w-[52ch] text-sm text-muted-foreground">{detail}</p>
+      </div>
+      {action}
+    </Card>
   );
 }
 

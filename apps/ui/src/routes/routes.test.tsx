@@ -16,7 +16,7 @@ afterEach(() => {
 });
 
 describe("AppRoutes", () => {
-  it("shows Home at the root path", async () => {
+  it("shows the setup page at the root path before any database exists", async () => {
     vi.stubGlobal(
       "fetch",
       vi.fn((input: RequestInfo | URL) => {
@@ -46,7 +46,9 @@ describe("AppRoutes", () => {
 
     renderWithProviders(<AppRoutes />, { route: "/" });
 
-    expect(await screen.findByRole("heading", { level: 1, name: "Home" })).toBeInTheDocument();
+    expect(
+      await screen.findByRole("heading", { level: 1, name: "Get started" }),
+    ).toBeInTheDocument();
     expect(screen.queryByRole("heading", { level: 1, name: "Databases" })).not.toBeInTheDocument();
   });
 

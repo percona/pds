@@ -107,6 +107,16 @@ function stubAdapter(options: Adapter = {}) {
           }),
         );
       }
+      if (path === "/api/databases?team=all") {
+        return Promise.resolve(
+          jsonResponse({
+            databases: [
+              { id: "orders-prod/pds.a", name: "a", environment: "orders-prod" },
+              { id: "orders-prod/pds.b", name: "b", environment: "orders-prod" },
+            ],
+          }),
+        );
+      }
       if (path === "/api/environments?team=all") {
         return Promise.resolve(
           options.environments?.() ??
@@ -153,14 +163,33 @@ describe("Team page", () => {
     expect(within(environments).getByText("Connected")).toBeVisible();
     expect(within(environments).getByText("Creating")).toBeVisible();
     expect(within(environments).queryByText("core")).not.toBeInTheDocument();
-    expect(screen.getByRole("link", { name: "Back to teams" })).toHaveAttribute("href", "/teams");
+    const ordersProd = within(environments).getByText("orders-prod").closest("li");
+    await waitFor(() => expect(ordersProd).toHaveTextContent("2 databases"));
+    expect(screen.getByRole("link", { name: "Back to Teams" })).toHaveAttribute("href", "/teams");
+  });
+
+  it("counts the team's users, environments and pending invites under its name", async () => {
+    stubAdapter();
+    renderWithProviders(<AppRoutes />, { route: "/teams/payments" });
+
+    const header = (await screen.findByRole("heading", { level: 1, name: "payments" })).closest(
+      "header",
+    ) as HTMLElement;
+    expect(header).toHaveTextContent("1 user");
+    await waitFor(() => expect(header).toHaveTextContent("2 environments"));
+    await waitFor(() => expect(header).toHaveTextContent("1 pending invite"));
+    expect(
+      within(screen.getByRole("region", { name: "Pending invites" })).getByText(
+        "They land in payments",
+      ),
+    ).toBeVisible();
   });
 
   it("invites people into this team", async () => {
     const calls = stubAdapter();
     renderWithProviders(<AppRoutes />, { route: "/teams/payments" });
 
-    await userEvent.click(await screen.findByRole("button", { name: "Invite people" }));
+    await userEvent.click(await screen.findByRole("button", { name: "Invite to payments" }));
     const dialog = await screen.findByRole("dialog", { name: "Invite people" });
     await waitFor(() => expect(within(dialog).getByLabelText("Team")).toHaveValue("payments"));
     await userEvent.type(within(dialog).getByLabelText("Email addresses"), "alan@example.com");
@@ -182,9 +211,14 @@ describe("Team page", () => {
     stubAdapter();
     renderWithProviders(<AppRoutes />, { route: "/teams/default" });
 
-    expect(await screen.findByRole("link", { name: "Create environment" })).toHaveAttribute(
+    expect(await screen.findByRole("link", { name: "Create an environment" })).toHaveAttribute(
       "href",
       "/environments/new",
+    );
+    const environments = await screen.findByRole("list", { name: "Environments of default" });
+    expect(within(environments).getByRole("link", { name: /core/ })).toHaveAttribute(
+      "href",
+      "/environments/core",
     );
   });
 
@@ -194,10 +228,12 @@ describe("Team page", () => {
 
     expect(
       await screen.findByText(
-        "A new environment belongs to the team the console acts in. Switch to payments to create one here.",
+        "A new environment belongs to the Team the console acts in. Switch to payments to create one here or open its environments.",
       ),
     ).toBeVisible();
-    expect(screen.queryByRole("link", { name: "Create environment" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("link", { name: "Create an environment" })).not.toBeInTheDocument();
+    const environments = await screen.findByRole("list", { name: "Environments of payments" });
+    expect(within(environments).queryByRole("link")).not.toBeInTheDocument();
   });
 
   it("says when the team has no users and no environments", async () => {
@@ -205,8 +241,9 @@ describe("Team page", () => {
     renderWithProviders(<AppRoutes />, { route: "/teams/scratch" });
 
     expect(await screen.findByText("No users in scratch yet")).toBeVisible();
+    expect(screen.getAllByRole("button", { name: "Invite to scratch" })).toHaveLength(2);
     expect(await screen.findByText("No environments yet")).toBeVisible();
-    expect(screen.getByText("No pending invites")).toBeVisible();
+    expect(screen.queryByRole("region", { name: "Pending invites" })).not.toBeInTheDocument();
   });
 
   it("explains an environment read that failed", async () => {
@@ -257,8 +294,9 @@ describe("Team page", () => {
     stubAdapter();
     renderWithProviders(<AppRoutes />, { route: "/teams/gone" });
 
-    expect(await screen.findByText("No such team")).toBeVisible();
-    expect(screen.getByRole("link", { name: "View teams" })).toHaveAttribute("href", "/teams");
+    expect(await screen.findByText("No such Team")).toBeVisible();
+    expect(screen.getByText("Nothing called gone is in Acme.")).toBeVisible();
+    expect(screen.getByRole("link", { name: "View Teams" })).toHaveAttribute("href", "/teams");
   });
 
   it("is not found for somebody who is not an admin", async () => {

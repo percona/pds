@@ -5,6 +5,7 @@ import {
   DialogHeader,
   DialogTitle,
 } from "@/components/ui/dialog";
+import { useSession } from "@/features/auth";
 import type { InviteOutcome } from "../types";
 import { InviteForm } from "./invite-form";
 
@@ -18,14 +19,15 @@ type InviteDialogProps = {
 
 /** Invite people, from the Users page or from a Team's own page. */
 export function InviteDialog({ open, onOpenChange, team, onSent }: InviteDialogProps) {
+  const organization = useSession().data?.organization ?? "your organization";
+
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent className="max-h-[calc(100vh-4rem)] max-w-lg overflow-y-auto">
         <DialogHeader>
           <DialogTitle>Invite people</DialogTitle>
           <DialogDescription>
-            Each address gets its own invite and link. A link works once, and it is shown once,
-            after it is sent.
+            Each person gets a link that lets them join {organization}. A link works once.
           </DialogDescription>
         </DialogHeader>
         <InviteForm
@@ -34,6 +36,7 @@ export function InviteDialog({ open, onOpenChange, team, onSent }: InviteDialogP
             onSent(outcomes);
             onOpenChange(false);
           }}
+          onCancel={() => onOpenChange(false)}
         />
       </DialogContent>
     </Dialog>

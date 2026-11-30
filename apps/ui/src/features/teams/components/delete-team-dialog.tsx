@@ -50,8 +50,8 @@ export function DeleteTeamDialog({ team, open, onOpenChange, onDeleted }: Delete
         <DialogHeader>
           <DialogTitle>Delete {team}</DialogTitle>
           <DialogDescription className="text-foreground">
-            This deletes the team <span className="font-mono">{team}</span>. It works only when the
-            team has no users and no environments.
+            This deletes the Team <span className="font-mono">{team}</span>. It works only when the
+            Team has no users and no environments.
           </DialogDescription>
         </DialogHeader>
 

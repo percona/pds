@@ -319,6 +319,23 @@ describe("ClaimInvitePage for an Organization invitation", () => {
       "/api/auth/oidc/start?provider=github&invite=a%2Breal-token",
     );
     expect(screen.queryByLabelText("Password")).not.toBeInTheDocument();
+    expect(
+      screen.getByText("Use the account this invite was sent to. The provider proves the address."),
+    ).toBeVisible();
+  });
+
+  it("says any account works for a link anyone can use", async () => {
+    stubOrganizationInvite({
+      methods: ["oidc"],
+      preview: { ...preview, email: undefined, anyEmail: true },
+    });
+
+    renderWithProviders(<RootRoutes />, { route: "/claim?token=a-real-token" });
+
+    expect(
+      await screen.findByText("Any account works. The link is spent once someone joins."),
+    ).toBeVisible();
+    expect(screen.getByText("Anyone with this link can join.")).toBeVisible();
   });
 
   it("asks for a login and a password where there is no provider", async () => {

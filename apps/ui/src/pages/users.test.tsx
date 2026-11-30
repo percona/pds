@@ -1,5 +1,6 @@
 import { screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
+import { toast } from "sonner";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { AppRoutes } from "@/routes";
 import { renderWithProviders } from "@/test/utils";
@@ -32,7 +33,7 @@ type Adapter = {
 
 const admin = {
   username: "acme",
-  user: "Ada",
+  user: "Ada Lovelace",
   organization: "Acme",
   team: "default",
   role: "admin",
@@ -111,8 +112,11 @@ function stubAdapter(options: Adapter = {}) {
   return calls;
 }
 
+vi.mock("sonner", () => ({ toast: { success: vi.fn(), error: vi.fn() } }));
+
 afterEach(() => {
   vi.unstubAllGlobals();
+  vi.mocked(toast.success).mockClear();
 });
 
 describe("Users screen", () => {
@@ -122,11 +126,30 @@ describe("Users screen", () => {
     renderWithProviders(<AppRoutes />, { route: "/users" });
 
     expect(await screen.findByRole("heading", { level: 1, name: "Users" })).toBeVisible();
-    const ada = (await screen.findByRole("cell", { name: "Ada Lovelace" })).closest("tr");
+    const members = await screen.findByTestId("member-list");
+    const ada = within(members).getByText("Ada Lovelace").closest("tr");
     expect(within(ada as HTMLElement).getByRole("cell", { name: "ada@example.com" })).toBeVisible();
     expect(within(ada as HTMLElement).getByRole("cell", { name: "Admin" })).toBeVisible();
+    expect(within(ada as HTMLElement).getByText("You")).toBeVisible();
+    const grace = screen.getByRole("cell", { name: "Grace Hopper" }).closest("tr");
+    expect(within(grace as HTMLElement).getByText("No email on file")).toBeVisible();
+    const people = screen.getByRole("region", { name: "Users" });
+    expect(people).toHaveTextContent("2 people, 1 admin");
     const invite = (await screen.findByRole("cell", { name: "grace@example.com" })).closest("tr");
     expect(within(invite as HTMLElement).getByRole("cell", { name: "payments" })).toBeVisible();
+    expect(screen.getByRole("region", { name: "Pending invites" })).toHaveTextContent("1 waiting");
+  });
+
+  it("names the organization in the description", async () => {
+    stubAdapter();
+
+    renderWithProviders(<AppRoutes />, { route: "/users" });
+
+    expect(
+      await screen.findByText(
+        "Invite people to Acme and see who belongs to it. A user works in one Team, and an admin also manages the organization.",
+      ),
+    ).toBeVisible();
   });
 
   it("has no Users page for somebody who is not an admin", async () => {
@@ -159,7 +182,8 @@ describe("Users screen", () => {
     const notice = await screen.findByRole("status");
     expect(notice).toHaveTextContent("Invite sent to linus@example.com");
     expect(within(notice).getByText("https://pds.example/claim?token=fresh-token")).toBeVisible();
-    expect(within(notice).getByRole("button", { name: "Copy link" })).toBeVisible();
+    expect(within(notice).getByRole("button", { name: "Copy invite link" })).toBeVisible();
+    expect(toast.success).toHaveBeenCalledWith("Invite created");
   });
 
   it("says the link was not emailed when the control plane could not send it", async () => {
@@ -286,13 +310,14 @@ describe("Users screen", () => {
     expect(within(links).getByText("Invite sent to linus@example.com.")).toBeVisible();
     expect(within(links).getByText("Invite sent to ken@example.com.")).toBeVisible();
     expect(links).toHaveTextContent(
-      "grace@example.com. Not sent: That address already has a pending invitation. Resend or revoke it.",
+      "grace@example.com. That address already has a pending invitation. Resend or revoke it.",
     );
-    expect(within(links).getAllByRole("button", { name: "Copy link" })).toHaveLength(2);
+    expect(within(links).getAllByRole("button", { name: "Copy invite link" })).toHaveLength(2);
+    expect(toast.success).toHaveBeenCalledWith("2 invites created");
     await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
   });
 
-  it("keeps each link until it is dismissed", async () => {
+  it("keeps the links until they are dismissed", async () => {
     stubAdapter({
       write: (_method, _path, body) => {
         const email = (body as { email: string }).email;
@@ -312,16 +337,10 @@ describe("Users screen", () => {
     );
     await userEvent.click(screen.getByRole("button", { name: "Send 2 invites" }));
 
-    const links = await screen.findByRole("status");
-    await userEvent.click(
-      within(links).getByRole("button", { name: "Dismiss the invite for linus@example.com" }),
-    );
-    expect(within(links).queryByText("Invite sent to linus@example.com.")).not.toBeInTheDocument();
-    expect(within(links).getByText("Invite sent to ken@example.com.")).toBeVisible();
-    await userEvent.click(
-      within(links).getByRole("button", { name: "Dismiss the invite for ken@example.com" }),
-    );
-    expect(screen.queryByRole("status")).not.toBeInTheDocument();
+    const links = await screen.findByRole("status", { name: "Invite links" });
+    expect(links).toHaveFocus();
+    await userEvent.click(within(links).getByRole("button", { name: "Dismiss" }));
+    expect(screen.queryByRole("status", { name: "Invite links" })).not.toBeInTheDocument();
   });
 
   it("opens the claim screen of a new link in a new tab", async () => {
@@ -371,10 +390,10 @@ describe("Users screen", () => {
     renderWithProviders(<AppRoutes />, { route: "/users" });
 
     await userEvent.click(
-      await screen.findByRole("button", { name: "Move Grace Hopper to another team" }),
+      await screen.findByRole("button", { name: "Move Grace Hopper to another Team" }),
     );
     const dialog = await screen.findByRole("dialog", { name: "Move Grace Hopper" });
-    expect(within(dialog).getByLabelText("New team")).toHaveValue("default");
+    expect(within(dialog).getByLabelText("New Team")).toHaveValue("default");
     await userEvent.click(within(dialog).getByRole("button", { name: "Move" }));
 
     await waitFor(() =>
@@ -429,7 +448,9 @@ describe("Users screen", () => {
 
     await userEvent.click(await screen.findByRole("button", { name: "Remove Grace Hopper" }));
     const dialog = await screen.findByRole("dialog", { name: "Remove Grace Hopper" });
-    expect(dialog).toHaveTextContent("Grace Hopper loses access to Acme on their next request.");
+    expect(dialog).toHaveTextContent(
+      "Grace Hopper loses access to Acme on their next request. What they created stays, and you can invite them again.",
+    );
     expect(calls).toEqual([]);
     await userEvent.click(within(dialog).getByRole("button", { name: "Remove" }));
 

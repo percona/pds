@@ -2,6 +2,7 @@ import { UserPlus } from "lucide-react";
 import { useState } from "react";
 import { PageHeader } from "@/components/layout/page-header";
 import { Button } from "@/components/ui/button";
+import { useSession } from "@/features/auth";
 import {
   InvitationList,
   InviteDialog,
@@ -13,12 +14,13 @@ import {
 export function UsersPage() {
   const [inviting, setInviting] = useState(false);
   const { outcomes, add, addIssued, dismiss } = useInviteOutcomes();
+  const organization = useSession().data?.organization ?? "your organization";
 
   return (
-    <div className="space-y-8">
+    <div className="space-y-6">
       <PageHeader
         title="Users"
-        description="Invite people to your organization and see who belongs to it. A user works in one team, and an admin also manages the organization."
+        description={`Invite people to ${organization} and see who belongs to it. A user works in one Team, and an admin also manages the organization.`}
         actions={
           <Button type="button" onClick={() => setInviting(true)}>
             <UserPlus className="size-4" strokeWidth={1.5} aria-hidden="true" />
@@ -31,19 +33,9 @@ export function UsersPage() {
 
       <IssuedLinks outcomes={outcomes} onDismiss={dismiss} />
 
-      <section className="space-y-4" aria-labelledby="pending-heading">
-        <h2 id="pending-heading" className="text-base font-semibold">
-          Pending invites
-        </h2>
-        <InvitationList onIssued={addIssued} />
-      </section>
+      <InvitationList onIssued={addIssued} />
 
-      <section className="space-y-4" aria-labelledby="users-heading">
-        <h2 id="users-heading" className="text-base font-semibold">
-          Users
-        </h2>
-        <MemberList />
-      </section>
+      <MemberList />
     </div>
   );
 }

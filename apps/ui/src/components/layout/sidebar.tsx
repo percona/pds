@@ -5,6 +5,7 @@ import {
   ChevronDown,
   ChevronRight,
   CircleAlert,
+  House,
   LifeBuoy,
   PanelLeftClose,
   Plug,
@@ -37,14 +38,22 @@ type NavItem = {
   to: string;
   label: string;
   icon: LucideIcon;
+  /** Marks a page the revamp added, so people find it. */
+  isNew?: boolean;
 };
 
+const homeItem: NavItem = { to: "/", label: "Home", icon: House, isNew: true };
 const environmentsItem: NavItem = { to: "/environments", label: "Environments", icon: Server };
 const alertsItem: NavItem = { to: "/alerts", label: "Alerts", icon: Bell };
 const activityItem: NavItem = { to: "/activity", label: "Activity", icon: ScrollText };
 const supportItem: NavItem = { to: "/support", label: "Support", icon: LifeBuoy };
-const agentsItem: NavItem = { to: "/agents", label: "AI agents", icon: Bot };
-const connectorsItem: NavItem = { to: "/connectors", label: "Connectors", icon: Plug };
+const agentsItem: NavItem = { to: "/agents", label: "AI agents", icon: Bot, isNew: true };
+const connectorsItem: NavItem = {
+  to: "/connectors",
+  label: "Connectors",
+  icon: Plug,
+  isNew: true,
+};
 const teamsItem: NavItem = { to: "/teams", label: "Teams", icon: Users };
 const usersItem: NavItem = { to: "/users", label: "Users", icon: UserPlus };
 const settingsItem: NavItem = { to: "/settings", label: "Settings", icon: Settings };
@@ -133,11 +142,12 @@ export function Sidebar({
   const closeRef = useRef<HTMLButtonElement>(null);
 
   const items = [
+    homeItem,
     ...(environmentsOn ? [environmentsItem] : []),
     alertsItem,
     ...(mcpOn ? [agentsItem] : []),
-    ...(connectionsOn ? [connectorsItem] : []),
     ...(activityOn && activity.connected && !activity.checking ? [activityItem] : []),
+    ...(connectionsOn ? [connectorsItem] : []),
     // Support without ServiceNow still has a page: it says so and points at Connectors.
     ...(supportOn ? [supportItem] : []),
   ];
@@ -222,13 +232,8 @@ export function Sidebar({
             }
           />
         ))}
+        {admin ? <OrganizationNav rail={rail} onNavigate={leave} /> : null}
       </nav>
-
-      {admin ? (
-        <div className="px-2 pb-2">
-          <OrganizationNav rail={rail} onNavigate={leave} />
-        </div>
-      ) : null}
 
       <SignedInAs compact={rail} />
     </div>
@@ -287,8 +292,8 @@ function SidebarHeader({
         <ThemeToggle className="size-7" />
       ) : (
         <div className="flex shrink-0 items-center">
-          {collapse}
-          <ThemeToggle className="-mr-1 size-7 shrink-0" />
+          <ThemeToggle className="size-7 shrink-0" />
+          <span className="-mr-1">{collapse}</span>
         </div>
       )}
       {rail ? collapse : null}
@@ -335,16 +340,31 @@ function NavEntry({
 }) {
   const Icon = item.icon;
   const tip = useRailTip();
+  // A database page lives under its environment, though its route does not.
+  const { pathname } = useLocation();
+  const underEnvironment = item.to === environmentsItem.to && pathname.startsWith("/databases/");
 
   return (
     <NavLink
       to={item.to}
+      end={item.to === homeItem.to}
       onClick={onNavigate}
-      className={({ isActive }) => cn(navClassName({ isActive }), rail && "justify-center px-0")}
+      aria-current={underEnvironment ? "page" : undefined}
+      className={({ isActive }) =>
+        cn(navClassName({ isActive: isActive || underEnvironment }), rail && "justify-center px-0")
+      }
       {...(rail ? tip.handlers : {})}
     >
       <Icon className="size-4 shrink-0" strokeWidth={1.5} aria-hidden="true" />
       <span className={rail ? "sr-only" : undefined}>{item.label}</span>
+      {item.isNew && !rail && !badge ? (
+        <span
+          aria-hidden="true"
+          className="ml-auto rounded-full border border-primary/40 px-1.5 text-xs font-semibold text-primary"
+        >
+          New
+        </span>
+      ) : null}
       {badge}
       {rail ? <RailTip label={item.label} style={tip.style} /> : null}
     </NavLink>
@@ -384,7 +404,7 @@ function OrganizationNav({ rail, onNavigate }: { rail: boolean; onNavigate: () =
   }, [open, rail]);
 
   return (
-    <div ref={rootRef} className={cn("relative", rail ? "pt-2" : "pt-4")}>
+    <div ref={rootRef} className={cn("relative", rail ? "mt-2 border-t border-border pt-2" : "")}>
       <button
         type="button"
         className={cn(
@@ -425,6 +445,11 @@ function OrganizationNav({ rail, onNavigate }: { rail: boolean; onNavigate: () =
             close();
           }}
         >
+          {rail ? (
+            <p className="px-2.5 pt-1.5 pb-1 text-xs font-medium text-muted-foreground">
+              Organization
+            </p>
+          ) : null}
           {organizationItems.map((item) => (
             <NavEntry
               key={item.to}

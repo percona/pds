@@ -3,7 +3,9 @@ import { CircleAlert } from "lucide-react";
 import { useEffect, useId } from "react";
 import { useForm } from "react-hook-form";
 import { z } from "zod";
+import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
+import { DialogFooter } from "@/components/ui/dialog";
 import { Field } from "@/components/ui/field";
 import { Label } from "@/components/ui/label";
 import { NativeSelect } from "@/components/ui/native-select";
@@ -74,6 +76,7 @@ type InviteFormProps = {
   /** The Team the form starts on. The first Team when it is left out. */
   team?: string;
   onSent: (outcomes: InviteOutcome[]) => void;
+  onCancel: () => void;
 };
 
 /**
@@ -90,7 +93,7 @@ type InviteFormProps = {
  * addresses can be fixed. Otherwise the outcomes go to the page, which lists
  * the links and any refusals.
  */
-export function InviteForm({ team: startTeam, onSent }: InviteFormProps) {
+export function InviteForm({ team: startTeam, onSent, onCancel }: InviteFormProps) {
   const fieldId = useId();
   const teams = useTeams();
   const send = useSendInvitations();
@@ -139,7 +142,9 @@ export function InviteForm({ team: startTeam, onSent }: InviteFormProps) {
             }));
         send.mutate(inputs, {
           onSuccess: (outcomes) => {
-            if (outcomes.some((outcome) => outcome.kind === "issued")) {
+            const made = outcomes.filter((outcome) => outcome.kind === "issued").length;
+            if (made > 0) {
+              toast.success(made === 1 ? "Invite created" : `${made} invites created`);
               onSent(outcomes);
             }
           },
@@ -149,7 +154,7 @@ export function InviteForm({ team: startTeam, onSent }: InviteFormProps) {
       <Field
         id={`${fieldId}-emails`}
         label="Email addresses"
-        help="One or several, separated by commas, spaces or new lines. Each address gets its own invite and link."
+        help="One or several, separated by commas, spaces or new lines. Each address gets its own link."
         error={anyEmail ? undefined : errors.emails?.message}
       >
         {(props) => (
@@ -235,8 +240,8 @@ export function InviteForm({ team: startTeam, onSent }: InviteFormProps) {
           label="Role"
           help={
             role === "admin"
-              ? "Also manages the organization, its teams and its users."
-              : "Works with the environments and databases of the team."
+              ? "Manages the organization, its Teams and its users."
+              : "Works with the databases and environments of the Team."
           }
         >
           {(props) => (
@@ -278,9 +283,14 @@ export function InviteForm({ team: startTeam, onSent }: InviteFormProps) {
         </div>
       ) : null}
 
-      <Button type="submit" disabled={!isValid} loading={send.isPending}>
-        {send.isPending ? "Sending..." : label}
-      </Button>
+      <DialogFooter>
+        <Button type="button" variant="outline" disabled={send.isPending} onClick={onCancel}>
+          Cancel
+        </Button>
+        <Button type="submit" disabled={!isValid} loading={send.isPending}>
+          {send.isPending ? "Sending..." : label}
+        </Button>
+      </DialogFooter>
     </form>
   );
 }

@@ -87,7 +87,8 @@ async function openDetail(page: Page) {
 }
 
 async function openDelete(page: Page) {
-  await page.getByTestId("database-actions").getByRole("button", { name: "Delete" }).click();
+  await page.getByRole("tab", { name: "Settings" }).click();
+  await page.getByTestId("danger-zone").getByRole("button", { name: "Delete" }).click();
 
   return page.getByRole("dialog");
 }
