@@ -141,7 +141,7 @@ describe("AppShell", () => {
     const nav = await screen.findByRole("navigation", { name: "Main" });
     await within(nav).findByRole("link", { name: "Support" });
     const items = within(nav).getAllByRole("link");
-    expect(items.map((link) => link.textContent?.replace(/New$/, "").trim())).toEqual([
+    expect(items.map((link) => link.textContent?.trim())).toEqual([
       "Home",
       "Environments",
       "Alerts",
@@ -150,8 +150,6 @@ describe("AppShell", () => {
       "Connectors",
       "Support",
     ]);
-    // New pages carry a mark, outside their accessible names.
-    expect(within(nav).getByRole("link", { name: "Home" })).toHaveTextContent("New");
     expect(within(nav).queryAllByRole("button")).toEqual([]);
   });
 

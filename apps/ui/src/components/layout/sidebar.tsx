@@ -38,22 +38,15 @@ type NavItem = {
   to: string;
   label: string;
   icon: LucideIcon;
-  /** Marks a page the revamp added, so people find it. */
-  isNew?: boolean;
 };
 
-const homeItem: NavItem = { to: "/", label: "Home", icon: House, isNew: true };
+const homeItem: NavItem = { to: "/", label: "Home", icon: House };
 const environmentsItem: NavItem = { to: "/environments", label: "Environments", icon: Server };
 const alertsItem: NavItem = { to: "/alerts", label: "Alerts", icon: Bell };
 const activityItem: NavItem = { to: "/activity", label: "Activity", icon: ScrollText };
 const supportItem: NavItem = { to: "/support", label: "Support", icon: LifeBuoy };
-const agentsItem: NavItem = { to: "/agents", label: "AI agents", icon: Bot, isNew: true };
-const connectorsItem: NavItem = {
-  to: "/connectors",
-  label: "Connectors",
-  icon: Plug,
-  isNew: true,
-};
+const agentsItem: NavItem = { to: "/agents", label: "AI agents", icon: Bot };
+const connectorsItem: NavItem = { to: "/connectors", label: "Connectors", icon: Plug };
 const teamsItem: NavItem = { to: "/teams", label: "Teams", icon: Users };
 const usersItem: NavItem = { to: "/users", label: "Users", icon: UserPlus };
 const settingsItem: NavItem = { to: "/settings", label: "Settings", icon: Settings };
@@ -357,14 +350,6 @@ function NavEntry({
     >
       <Icon className="size-4 shrink-0" strokeWidth={1.5} aria-hidden="true" />
       <span className={rail ? "sr-only" : undefined}>{item.label}</span>
-      {item.isNew && !rail && !badge ? (
-        <span
-          aria-hidden="true"
-          className="ml-auto rounded-full border border-primary/40 px-1.5 text-xs font-semibold text-primary"
-        >
-          New
-        </span>
-      ) : null}
       {badge}
       {rail ? <RailTip label={item.label} style={tip.style} /> : null}
     </NavLink>
