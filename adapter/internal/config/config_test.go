@@ -46,6 +46,8 @@ func clearEnv(t *testing.T) {
 		"SIGNUP_ORGANIZATION_CEILING",
 		"INVITATION_TTL",
 		"INVITATION_FROM",
+		"FEEDBACK_TO",
+		"FEEDBACK_FROM",
 		"SUPPORT_TAILNET",
 		"SUPPORT_TAILNET_DOMAIN",
 		"SUPPORT_TAILNET_URL",
@@ -1411,6 +1413,22 @@ func TestLoadReadsTheInvitationSettings(t *testing.T) {
 	require.NoError(t, err)
 	assert.Equal(t, 24*time.Hour, got.InvitationTTL)
 	assert.Equal(t, "PDS <invites@example.com>", got.InvitationFrom)
+}
+
+func TestLoadReadsTheFeedbackAddresses(t *testing.T) {
+	clearEnv(t)
+
+	got, err := config.Load()
+	require.NoError(t, err)
+	assert.Equal(t, "pds@percona.com", got.FeedbackTo)
+	assert.Equal(t, "noreply@percona.com", got.FeedbackFrom)
+
+	t.Setenv("FEEDBACK_TO", " team@example.com ")
+	t.Setenv("FEEDBACK_FROM", " PDS <noreply@example.com> ")
+	got, err = config.Load()
+	require.NoError(t, err)
+	assert.Equal(t, "team@example.com", got.FeedbackTo)
+	assert.Equal(t, "PDS <noreply@example.com>", got.FeedbackFrom)
 }
 
 func TestLoadRefusesAnUnusableInvitationLife(t *testing.T) {

@@ -16,6 +16,26 @@ afterEach(() => {
 });
 
 describe("SupportPage", () => {
+  it("offers Send feedback beside Contact support, even without ServiceNow", async () => {
+    vi.stubGlobal(
+      "fetch",
+      vi
+        .fn()
+        .mockResolvedValue(
+          jsonResponse(
+            { code: "ErrNotImplemented", message: "Support tickets are not configured." },
+            501,
+          ),
+        ),
+    );
+
+    renderWithProviders(<SupportPage />, { route: "/support" });
+
+    await userEvent.click(await screen.findByRole("button", { name: "Send feedback" }));
+
+    expect(await screen.findByRole("dialog", { name: "Send feedback" })).toBeInTheDocument();
+  });
+
   it("opens the ticket dialog from the page header", async () => {
     vi.stubGlobal(
       "fetch",

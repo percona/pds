@@ -157,6 +157,16 @@ creates that password login in the Organization; with an issuer it answers 409,
 because a password cannot verify the address. Activity records
 `invitation.create`, `.resend`, `.revoke`, `.claim` and `.refuse`.
 
+Any signed in member sends questions and feedback to the PDS team with
+`POST /api/feedback` (`message`, up to 5000 characters, and the console `page`
+it was written on). The control plane emails it through Amazon SES when
+`SES_REGION` is set, from `FEEDBACK_FROM` (`noreply@percona.com`) to
+`FEEDBACK_TO` (`pds@percona.com`), with the person's account email as
+Reply-To when there is one. The sender comes from the session, never the body,
+credentials in the message are redacted, and one person sends at most five an
+hour. `GET /api/feedback` answers `available` and `address`, so a console on a
+control plane without SES offers the address instead of the form.
+
 `team` names the Team a request acts in. It defaults to the caller's own. A
 User naming another Team gets 404, as does anyone naming a Team of another
 Organization. An admin may name any Team of theirs, may ask `team=all` of

@@ -1,4 +1,5 @@
 import { PageHeader } from "@/components/layout/page-header";
+import { SendFeedbackButton } from "@/features/feedback";
 import { ContactSupportButton, TicketList, useSupportAvailability } from "@/features/support";
 
 export function SupportPage() {
@@ -9,7 +10,12 @@ export function SupportPage() {
       <PageHeader
         title="Support"
         description="Your cases with Percona support, from ServiceNow."
-        actions={support.connected ? <ContactSupportButton variant="default" /> : undefined}
+        actions={
+          <>
+            <SendFeedbackButton />
+            {support.connected ? <ContactSupportButton variant="default" /> : null}
+          </>
+        }
       />
 
       <TicketList />
