@@ -1,5 +1,7 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import {
+  Check,
+  ChevronRight,
   CircleAlert,
   CircleCheck,
   CircleDashed,
@@ -7,7 +9,7 @@ import {
   ExternalLink,
   Loader,
 } from "lucide-react";
-import { useEffect, useState } from "react";
+import { useEffect, useState, type ReactNode } from "react";
 import { Button } from "@/components/ui/button";
 import { CommandBlock, fetchConnectGuide } from "@/features/environments";
 import { cancelAwsConnectCommand, issueAwsConnectCommand } from "../api";
@@ -278,18 +280,23 @@ function Problem({ children }: { children: string }) {
 /** What the command puts in the account, so a person can judge it before running it. */
 function WhatItAdds() {
   return (
-    <details className="rounded-lg border border-border px-4 py-3">
-      <summary className="cursor-pointer text-sm font-medium focus-visible:outline-2 focus-visible:outline-primary">
+    <details className="group rounded-lg border border-border">
+      <summary className="flex cursor-pointer list-none items-center gap-1.5 rounded-lg px-4 py-3 text-sm font-medium focus-visible:outline-2 focus-visible:outline-primary [&::-webkit-details-marker]:hidden">
+        <ChevronRight
+          className="size-4 shrink-0 group-open:rotate-90"
+          strokeWidth={1.5}
+          aria-hidden="true"
+        />
         What it adds to the account
       </summary>
-      <div className="mt-3 space-y-2 text-sm text-muted-foreground">
-        <ul className="list-disc space-y-1 pl-5">
-          <li>One stack, with termination protection on.</li>
-          <li>
-            The role PDS assumes. It needs a secret only PDS holds, and it reaches only resources
-            tagged <span className="font-mono">percona.com/pds</span>.
-          </li>
-          <li>The service role CloudFormation uses to build the stack.</li>
+      <div className="space-y-3 px-4 pb-4 text-sm text-muted-foreground">
+        <ul className="space-y-1.5">
+          {addedThings.map((thing, index) => (
+            <li key={index} className="flex items-start gap-2">
+              <Check className="mt-0.5 size-3.5 shrink-0" strokeWidth={1.5} aria-hidden="true" />
+              <span>{thing}</span>
+            </li>
+          ))}
         </ul>
         <p>
           Another Team can connect the same AWS account. It gets its own roles, and neither Team can
@@ -317,3 +324,17 @@ function WhatItAdds() {
     </details>
   );
 }
+
+/** What the template creates, in the order it lists the resources. */
+const addedThings: ReactNode[] = [
+  "One stack, with termination protection on. PDS can never change or delete it. Delete it yourself, after the environments, to disconnect.",
+  <>
+    The role PDS assumes. Only PDS can assume it, with a secret only PDS holds. It works only in the
+    regions you choose and reaches only resources tagged{" "}
+    <span className="font-mono">percona.com/pds</span>. It starts and removes the stacks of
+    environments through the service role, opens and closes access to the Kubernetes clusters it
+    built, and reads what it needs to check quotas and regions.
+  </>,
+  "The service role CloudFormation uses to build an environment: the network, the EKS cluster and its worker nodes, and the roles they run as. It can create, change and remove only what carries the PDS tag, and manage the backup buckets named for this account.",
+  "Four roles for the Kubernetes cluster: one for the Kubernetes cluster itself, one for its worker nodes, its storage volumes, and the agent. The agent makes one IAM user for backups, limited to the backup buckets of this account.",
+];

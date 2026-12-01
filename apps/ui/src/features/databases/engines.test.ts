@@ -8,9 +8,7 @@ describe("engines", () => {
   });
 
   it("names the environment from the engines that are offered", () => {
-    expect(createPageDescription).toBe(
-      "A MySQL or PostgreSQL database on this Kubernetes cluster.",
-    );
+    expect(createPageDescription("spoke-a")).toBe("A MySQL or PostgreSQL database on spoke-a.");
     expect(emptyListDescription).toBe(
       "Create a MySQL or PostgreSQL database on this Kubernetes cluster.",
     );

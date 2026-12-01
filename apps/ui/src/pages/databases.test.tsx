@@ -71,8 +71,7 @@ describe("DatabasesPage", () => {
     renderWithProviders(<AppRoutes />, { route: "/environments/spoke-a" });
 
     expect(await screen.findByText("orders-dev")).toBeInTheDocument();
-    expect(screen.getByRole("heading", { level: 1, name: "Databases" })).toBeInTheDocument();
-    expect(screen.getByText("MySQL or PostgreSQL on spoke-a.")).toBeInTheDocument();
+    expect(screen.getByRole("heading", { level: 1, name: "spoke-a" })).toBeInTheDocument();
     expect(screen.getByRole("link", { name: "Create database" })).toHaveAttribute(
       "href",
       "/environments/spoke-a/new",
@@ -80,7 +79,7 @@ describe("DatabasesPage", () => {
     expect(screen.queryByTestId("connections-panel")).not.toBeInTheDocument();
   });
 
-  it("keeps one create call to action next to the empty state", async () => {
+  it("offers create from the header and from the empty state", async () => {
     stubFetch((path) => {
       if (path === "/api/environments") {
         return jsonResponse({ environments: [spoke] });
@@ -96,13 +95,19 @@ describe("DatabasesPage", () => {
 
     expect(await screen.findByText("No databases yet")).toBeInTheDocument();
     expect(
-      screen.getByText("Create a MySQL or PostgreSQL database on this Kubernetes cluster."),
+      screen.getByText(
+        (_, element) =>
+          element?.tagName === "P" &&
+          element.textContent === "Create the first MySQL or PostgreSQL database on spoke-a.",
+      ),
     ).toBeInTheDocument();
 
     const create = screen.getAllByRole("link", { name: "Create database" });
 
-    expect(create).toHaveLength(1);
-    expect(create[0]).toHaveAttribute("href", "/environments/spoke-a/new");
+    expect(create).toHaveLength(2);
+    for (const link of create) {
+      expect(link).toHaveAttribute("href", "/environments/spoke-a/new");
+    }
   });
 
   it("draws a CPU line per row once monitoring has readings", async () => {

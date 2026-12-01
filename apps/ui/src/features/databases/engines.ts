@@ -32,7 +32,10 @@ export const postgresqlNameLimit = 37;
 export const postgresqlNameReason =
   "Every member's labels carry this name, and a longer one is refused.";
 
-export const createPageDescription = `A ${joinLabels(visibleEngines, "or")} database on this Kubernetes cluster.`;
+/** What the create page says it makes, and where. */
+export function createPageDescription(environment: string): string {
+  return `A ${joinLabels(visibleEngines, "or")} database on ${environment}.`;
+}
 
 export const emptyListDescription = `Create a ${joinLabels(visibleEngines, "or")} database on this Kubernetes cluster.`;
 

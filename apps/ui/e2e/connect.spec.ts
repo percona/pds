@@ -129,41 +129,33 @@ test("a row opens the detail page and the connection string copies", async ({ pa
     "History",
     "Settings",
   ]);
-  // The connection card leads the overview until the string has been copied.
+  // Connect leads the overview, from a laptop first.
   await expect(page.getByTestId("overview-blocks").locator("> *").first()).toHaveAttribute(
     "data-block",
     "connect",
   );
+  await expect(page.getByRole("button", { name: "From your laptop" })).toHaveAttribute(
+    "aria-pressed",
+    "true",
+  );
+  // A public database with no allow list takes any address, and says so.
+  await expect(page.getByText("Open to any address on the internet")).toBeVisible();
+  await expect(page.getByRole("button", { name: "Copy mysql command" })).toBeVisible();
 
   // The password never reaches the screen, only the clipboard.
   await expect(page.getByText(maskedUri).first()).toBeVisible();
   await expect(page.getByText(uri)).toHaveCount(0);
 
-  await page.getByTestId("database-actions").getByRole("button", { name: "Connect" }).click();
-
-  const dialog = page.getByRole("dialog");
-  await expect(dialog.getByText(/This database runs on spoke-a/)).toBeVisible();
-  await expect(dialog.getByText("1. Point kubectl at the Kubernetes cluster")).toBeVisible();
-  await expect(dialog.getByText(/get secret 'orders-dev-app-credentials'/)).toBeVisible();
-  await expect(page.getByText(uri)).toHaveCount(0);
-
-  await dialog.getByRole("button", { name: "Copy connection string" }).click();
+  await page.getByRole("button", { name: "Copy connection string" }).click();
 
   await expect(page.getByText("Connection string copied")).toBeVisible();
   await expect(await page.evaluate(() => navigator.clipboard.readText())).toBe(uri);
+  await expect(page.getByText(uri)).toHaveCount(0);
 
-  await page.keyboard.press("Escape");
-
-  // After the copy the question changes, so metrics take the top spot.
+  // Copying changes nothing about the order: Connect still leads.
   await expect(page.getByTestId("overview-blocks").locator("> *").first()).toHaveAttribute(
     "data-block",
-    "metrics",
-  );
-
-  await page.reload();
-  await expect(page.getByTestId("overview-blocks").locator("> *").first()).toHaveAttribute(
-    "data-block",
-    "metrics",
+    "connect",
   );
 });
 
@@ -198,8 +190,8 @@ test("a database PMM has not seen says metrics are pending", async ({ page }) =>
 
   await page.goto("databases/spoke-a/pds.orders-dev");
 
-  const metrics = page.getByTestId("overview-blocks").locator("[data-block='metrics']");
-  await expect(metrics.getByText("Metrics pending")).toHaveCount(3);
+  const health = page.getByRole("region", { name: "Health" });
+  await expect(health.getByText("No recent data")).toHaveCount(2);
 
   await page.getByRole("tab", { name: "Metrics" }).click();
   await expect(page.getByText("PMM has no target for this database yet.")).toBeVisible();
@@ -211,11 +203,12 @@ test("an empty environment explains itself and offers the create button", async 
 
   await page.goto("environments/spoke-a");
 
-  await expect(page.getByText("No databases yet")).toBeVisible();
+  const empty = page.getByRole("tabpanel");
+  await expect(empty.getByText("No databases yet")).toBeVisible();
   await expect(
-    page.getByText("Create a MySQL or PostgreSQL database on this Kubernetes cluster."),
+    empty.getByText("Create the first MySQL or PostgreSQL database on spoke-a."),
   ).toBeVisible();
-  await expect(page.getByRole("link", { name: "Create database" })).toHaveAttribute(
+  await expect(empty.getByRole("link", { name: "Create database" })).toHaveAttribute(
     "href",
     "/app/environments/spoke-a/new",
   );
@@ -254,13 +247,15 @@ for (const theme of ["light", "dark"] as const) {
 
     await page.goto("databases/spoke-a/pds.orders-dev");
     await expect(page.getByRole("heading", { level: 1, name: "orders-dev" })).toBeVisible();
-    await expect(page.getByTestId("metric-mini-cpu")).toHaveAttribute("data-state", "data");
+    await expect(page.getByRole("region", { name: "Health" }).getByRole("img")).toBeVisible();
     await page.screenshot({ path: `test-results/database-detail-${theme}.png`, fullPage: true });
 
-    await page.getByTestId("database-actions").getByRole("button", { name: "Connect" }).click();
-    await expect(page.getByRole("dialog").getByText(/This database runs on spoke-a/)).toBeVisible();
-    await page.screenshot({ path: `test-results/connect-dialog-${theme}.png` });
-    await page.getByRole("button", { name: "Close" }).click();
+    await page.getByRole("button", { name: "From your app" }).click();
+    await expect(page.getByText("orders-dev-app-credentials")).toBeVisible();
+    await page.screenshot({ path: `test-results/connect-app-${theme}.png` });
+    await page.getByRole("button", { name: "From an AI agent" }).click();
+    await expect(page.getByText(/Connect to orders-dev on spoke-a and show/)).toBeVisible();
+    await page.screenshot({ path: `test-results/connect-agent-${theme}.png` });
 
     await page.getByRole("tab", { name: "Metrics" }).click();
     await expect(page.getByTestId("metric-panel-cpu")).toBeVisible();
