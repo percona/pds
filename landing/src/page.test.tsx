@@ -120,7 +120,7 @@ describe("Landing page text and motion", () => {
     );
     expect(within(section).getByRole("link", { name: "OpenEverest" })).toHaveAttribute(
       "href",
-      "http://openeverest.io",
+      "https://openeverest.io",
     );
     expect(section).toHaveTextContent(
       "the open-source database management platform that provides the underlying Kubernetes-based database provisioning and management capabilities",

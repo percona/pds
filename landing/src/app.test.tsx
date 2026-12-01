@@ -49,7 +49,10 @@ describe("App", () => {
     expect(screen.getByRole("heading", { level: 1 })).toHaveTextContent("MySQL and PostgreSQL");
     expect(outsidePricing).toContain("MySQL or PostgreSQL on prod-us-west-2");
     expect(outsidePricing).toContain("PostgreSQL");
-    expect(outsidePricing).not.toMatch(/MongoDB/);
+    // The FAQ may say MongoDB is not offered; nothing else names it.
+    const faq = container.querySelector("#faq")?.textContent ?? "";
+    expect(outsidePricing.replace(faq, "")).not.toMatch(/MongoDB/);
+    expect(faq).toContain("MongoDB is not available yet.");
   });
 
   it("no longer marks PostgreSQL as coming in the pricing table", () => {
