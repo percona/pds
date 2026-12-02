@@ -73,7 +73,7 @@ A hub and the environments connected to it. The hub does not run databases.
 Each connected environment does. They do not share a Kubernetes cluster.
 
 <p align="center">
-  <img src="docs/assets/pds-architecture.svg" width="900" alt="Hub and its connected environments. The browser calls /api on the hub UI, which reaches the hub adapter. The adapter uses its own database, Git, and the ServiceNow and AI provider APIs. In the connected environment, the agent sends a heartbeat to the hub adapter every 15 seconds, and the hub never calls in. Flux clones from Git and applies Instances in the pds namespace, which OpenEverest reconciles. The agent calls OpenEverest and reads metrics from PMM.">
+  <img src="docs/assets/pds-architecture.gif" width="900" alt="Hub and its connected environments. The browser calls /api on the hub UI, which reaches the hub adapter. The adapter uses its own database, Git, and the ServiceNow and AI provider APIs. In the connected environment, the agent sends a heartbeat to the hub adapter every 15 seconds, and the hub never calls in. Flux clones from Git and applies Instances in the pds namespace, which OpenEverest reconciles. The agent calls OpenEverest and reads metrics from PMM.">
 </p>
 
 <details>
