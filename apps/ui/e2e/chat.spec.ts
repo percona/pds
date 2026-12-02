@@ -204,7 +204,7 @@ test("anthropic configured sends one turn with assistant text and an action", as
   await expect(page.getByRole("button", { name: "Close chat" })).toBeVisible();
 
   await page.getByLabel("Message").fill("what databases exist?");
-  await page.getByRole("button", { name: "Send" }).click();
+  await page.getByRole("button", { name: "Send", exact: true }).click();
 
   await expect(page.getByText("orders-dev is ready.")).toBeVisible();
   await expect(page.getByRole("button", { name: "View status" })).toBeVisible();
@@ -219,7 +219,7 @@ test("cursor only chat works", async ({ page }) => {
   await openChat(page);
 
   await page.getByLabel("Message").fill("what databases exist?");
-  await page.getByRole("button", { name: "Send" }).click();
+  await page.getByRole("button", { name: "Send", exact: true }).click();
 
   await expect(page.getByText("orders-dev is ready.")).toBeVisible();
   await expect(page.getByRole("button", { name: "View status" })).toBeVisible();
@@ -277,7 +277,7 @@ test("the model picker stays inside the window and narrows by search", async ({ 
   await expect(picker).toHaveText("Vendor: Model 117");
 
   await page.getByLabel("Message").fill("what databases exist?");
-  await page.getByRole("button", { name: "Send" }).click();
+  await page.getByRole("button", { name: "Send", exact: true }).click();
   await expect(page.getByText("orders-dev is ready.")).toBeVisible();
 });
 
@@ -307,7 +307,7 @@ for (const theme of ["light", "dark"] as const) {
 
     await openChat(page);
     await page.getByLabel("Message").fill("what databases exist?");
-    await page.getByRole("button", { name: "Send" }).click();
+    await page.getByRole("button", { name: "Send", exact: true }).click();
 
     await expect(page.getByText("orders-dev is ready.")).toBeVisible();
     await expect(page.getByRole("button", { name: "View status" })).toBeVisible();
@@ -358,7 +358,7 @@ for (const theme of ["light", "dark"] as const) {
 
     await openChat(page);
     await page.getByLabel("Message").fill("how is orders-dev?");
-    await page.getByRole("button", { name: "Send" }).click();
+    await page.getByRole("button", { name: "Send", exact: true }).click();
 
     const push = (chunk: string) =>
       page.evaluate(
@@ -402,7 +402,7 @@ for (const theme of ["light", "dark"] as const) {
 
     await openChat(page);
     await page.getByLabel("Message").fill("scale orders-dev to 2 CPUs");
-    await page.getByRole("button", { name: "Send" }).click();
+    await page.getByRole("button", { name: "Send", exact: true }).click();
 
     const push = (chunk: string) =>
       page.evaluate(
@@ -451,7 +451,7 @@ for (const theme of ["light", "dark"] as const) {
 
     await openChat(page);
     await page.getByLabel("Message").fill("delete orders-dev");
-    await page.getByRole("button", { name: "Send" }).click();
+    await page.getByRole("button", { name: "Send", exact: true }).click();
 
     await page.evaluate(
       (value) => {

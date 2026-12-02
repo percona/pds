@@ -23,11 +23,11 @@ import (
 
 type fakeInviteMailer struct {
 	mu   sync.Mutex
-	sent []service.InvitationEmail
+	sent []service.Email
 	err  error
 }
 
-func (m *fakeInviteMailer) Send(_ context.Context, email service.InvitationEmail) error {
+func (m *fakeInviteMailer) Send(_ context.Context, email service.Email) error {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	if m.err != nil {
@@ -38,11 +38,11 @@ func (m *fakeInviteMailer) Send(_ context.Context, email service.InvitationEmail
 	return nil
 }
 
-func (m *fakeInviteMailer) emails() []service.InvitationEmail {
+func (m *fakeInviteMailer) emails() []service.Email {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 
-	return append([]service.InvitationEmail(nil), m.sent...)
+	return append([]service.Email(nil), m.sent...)
 }
 
 type fakeInviteEvents struct {

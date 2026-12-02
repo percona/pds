@@ -211,7 +211,9 @@ describe("Create an environment", () => {
     );
     const post = calls.find((call) => call.path === "/api/cloud-connections/cc_1/environments");
     expect(JSON.parse(String(post?.init?.body))).toEqual({ name: "orders", region: "us-east-1" });
-    expect(await screen.findByTestId("location")).toHaveTextContent("/environments/orders");
+    await waitFor(() =>
+      expect(screen.getByTestId("location")).toHaveTextContent("/environments/orders"),
+    );
   });
 
   it("offers every region for an account that may build anywhere", async () => {

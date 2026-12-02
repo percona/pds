@@ -90,6 +90,10 @@ type Deps struct {
 	// no database, and its routes then answer 501.
 	Invitations *service.Invitations
 
+	// Feedback emails what a signed in person writes to the PDS team. It is
+	// nil only in tests, and its routes then answer 501.
+	Feedback *service.Feedback
+
 	// OIDC signs customers in through an identity provider. It is nil when
 	// OIDC_ISSUER is empty or discovery failed at start, and the password
 	// login is then the only way in.
@@ -147,6 +151,7 @@ type Server struct {
 	identity        *service.Identity
 	directory       *service.Directory
 	invitations     *service.Invitations
+	feedback        *service.Feedback
 	oidc            *auth.OIDCClient
 	oauth           *service.OAuth
 	mcp             *mcp.Registry
@@ -196,6 +201,7 @@ func NewServer(deps Deps) *Server {
 		identity:        deps.Identity,
 		directory:       deps.Directory,
 		invitations:     deps.Invitations,
+		feedback:        deps.Feedback,
 		oidc:            deps.OIDC,
 		oauth:           deps.OAuth,
 		mcp:             deps.MCP,
@@ -277,6 +283,10 @@ func NewServer(deps Deps) *Server {
 
 			// Every member reads what agents may do; only an admin changes it.
 			api.Get("/organization/ai", s.handleGetAI)
+
+			// Any signed in member can write to the PDS team.
+			api.Get("/feedback", s.handleGetFeedback)
+			api.Post("/feedback", s.handleSendFeedback)
 
 			api.Group(func(directory chi.Router) {
 				directory.Use(s.requireAdmin)

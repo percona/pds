@@ -27,6 +27,7 @@ import { ThemeToggle } from "@/components/layout/theme-toggle";
 import { OrganizationSwitcher, SignedInAs, useIsAdmin } from "@/features/auth";
 import { useActivityAvailability } from "@/features/activity";
 import { useAlerts } from "@/features/alerts";
+import { SendFeedbackButton } from "@/features/feedback";
 import { useFeature } from "@/features/flags";
 import { TeamSelector } from "@/features/teams";
 import { shortenedProductName } from "@/lib/product";
@@ -227,6 +228,15 @@ export function Sidebar({
         ))}
         {admin ? <OrganizationNav rail={rail} onNavigate={leave} /> : null}
       </nav>
+
+      <div className={cn("border-t border-border", rail ? "p-2" : "px-2 py-2")}>
+        <SendFeedbackButton
+          variant="ghost"
+          size="sm"
+          compact={rail}
+          className={cn("w-full", rail ? undefined : "justify-start")}
+        />
+      </div>
 
       <SignedInAs compact={rail} />
     </div>

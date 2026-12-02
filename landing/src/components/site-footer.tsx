@@ -1,5 +1,5 @@
 import { pages } from "@/lib/pages";
-import { consoleUrl, githubUrl, productName } from "@/lib/site";
+import { consoleUrl, feedbackEmail, githubUrl, productName } from "@/lib/site";
 
 export function SiteFooter() {
   return (
@@ -39,6 +39,12 @@ export function SiteFooter() {
             className="text-muted-foreground hover:text-foreground"
           >
             GitHub
+          </a>
+          <a
+            href={`mailto:${feedbackEmail}`}
+            className="text-muted-foreground hover:text-foreground"
+          >
+            Questions or feedback
           </a>
           <a href="https://www.percona.com" className="text-muted-foreground hover:text-foreground">
             percona.com

@@ -53,6 +53,19 @@ afterEach(() => {
   window.localStorage.clear();
 });
 
+describe("Sidebar feedback", () => {
+  it("offers Send feedback on every page, expanded and collapsed", async () => {
+    stubSession(adminSession);
+    renderSidebar("/environments");
+
+    expect(await screen.findByRole("button", { name: "Send feedback" })).toBeVisible();
+
+    await userEvent.click(screen.getByRole("button", { name: "Collapse sidebar" }));
+
+    expect(screen.getByRole("button", { name: "Send feedback" })).toBeVisible();
+  });
+});
+
 describe("Sidebar organization", () => {
   it("gives an admin the Organization group with Teams, and a switcher", async () => {
     stubSession({

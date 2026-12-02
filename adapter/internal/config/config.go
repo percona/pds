@@ -134,6 +134,12 @@ type Config struct {
 	InvitationTTL  time.Duration
 	InvitationFrom string
 
+	// FeedbackTo is where the console's feedback is emailed, and the address
+	// the console offers when it cannot send. FeedbackFrom is the sender. Both
+	// are emailed only with SESRegion.
+	FeedbackTo   string
+	FeedbackFrom string
+
 	// DatabaseURL is the PostgreSQL connection URL the hub keeps its own
 	// state in, read from a Secret. Empty means no store, which leaves
 	// readiness free of it so an install that predates the database still
@@ -686,6 +692,8 @@ func Load() (Config, error) {
 	}
 	cfg.InvitationTTL = invitationTTL
 	cfg.InvitationFrom = strings.TrimSpace(lookup("INVITATION_FROM", ""))
+	cfg.FeedbackTo = strings.TrimSpace(lookup("FEEDBACK_TO", "pds@percona.com"))
+	cfg.FeedbackFrom = strings.TrimSpace(lookup("FEEDBACK_FROM", "noreply@percona.com"))
 
 	if raw := strings.TrimSpace(lookup("SIGNUP_ENABLED", "")); raw != "" {
 		on, err := parseFeature(raw)
