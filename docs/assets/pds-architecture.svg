@@ -1,0 +1,79 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 900 480" width="900" height="480" role="img" aria-labelledby="t d">
+  <title id="t">Hub and its connected environments</title>
+  <desc id="d">The browser calls /api on the hub UI, which reaches the hub adapter. The adapter uses its own database, Git and the ServiceNow and AI provider APIs. In the connected environment, the agent sends a heartbeat to the hub adapter every 15 seconds, and the hub never calls in. Flux clones from Git and applies Instances in the pds namespace, which OpenEverest reconciles. The agent calls OpenEverest and reads metrics from PMM.</desc>
+  <style>
+    svg { --fg: #1f2328; --muted: #656d76; --line: #8c959f; --fill: rgba(140,149,159,.12); --accent: #653df4; --accent-fill: rgba(101,61,244,.10); }
+    @media (prefers-color-scheme: dark) {
+      svg { --fg: #e6edf3; --muted: #9198a1; --line: #7d8590; --fill: rgba(125,133,144,.16); --accent: #a38bff; --accent-fill: rgba(163,139,255,.12); }
+    }
+    text { font-family: -apple-system, "Segoe UI", Helvetica, Arial, sans-serif; fill: var(--fg); font-size: 14px; }
+    .sm { font-size: 12px; fill: var(--muted); }
+    .grp { font-size: 12px; font-weight: 600; letter-spacing: .04em; fill: var(--muted); }
+    .box { fill: var(--fill); stroke: var(--line); stroke-width: 1.2; }
+    .hub { fill: none; stroke: var(--line); stroke-width: 1.2; }
+    .env { fill: var(--accent-fill); stroke: var(--accent); stroke-width: 1.2; stroke-dasharray: 6 5; }
+    .link { fill: none; stroke: var(--line); stroke-width: 1.4; }
+    .flow { fill: none; stroke: var(--line); stroke-width: 3; stroke-linecap: round; stroke-dasharray: 0.1 14; animation: go 1.6s linear infinite; }
+    .beat { stroke: var(--accent); }
+    .slow { animation-duration: 2.4s; }
+    .ah { fill: var(--line); }
+    .ahb { fill: var(--accent); }
+    .ring { fill: none; stroke: var(--accent); stroke-width: 2; transform-box: fill-box; transform-origin: center; animation: ring 3s ease-out infinite; }
+    @keyframes go { to { stroke-dashoffset: -14; } }
+    @keyframes ring { 0% { opacity: .8; transform: scale(1); } 70%, 100% { opacity: 0; transform: scale(1.18, 1.5); } }
+    @media (prefers-reduced-motion: reduce) { .flow, .ring { animation: none; } .ring { opacity: 0; } }
+  </style>
+  <defs>
+    <marker id="a" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path class="ah" d="M0 1l9 4-9 4z"/></marker>
+    <marker id="b" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path class="ahb" d="M0 1l9 4-9 4z"/></marker>
+  </defs>
+
+  <!-- groups -->
+  <rect class="hub" x="150" y="20" width="730" height="220" rx="10"/>
+  <text class="grp" x="168" y="42">HUB</text>
+  <rect class="env" x="150" y="285" width="730" height="180" rx="10"/>
+  <text class="grp" x="168" y="307" style="fill: var(--accent)">CONNECTED ENVIRONMENT</text>
+
+  <!-- links (static line + moving dots) -->
+  <g>
+    <path class="link" d="M110 110H175" marker-end="url(#a)"/><path class="flow" d="M110 110H175"/>
+    <path class="link" d="M275 110H335" marker-end="url(#a)"/><path class="flow" d="M275 110H335"/>
+    <path class="link" d="M465 110H505V60H606" marker-end="url(#a)"/><path class="flow" d="M465 110H505V60H606"/>
+    <path class="link" d="M465 110H606" marker-end="url(#a)"/><path class="flow" d="M465 110H606"/>
+    <path class="link" d="M465 110H505V180H606" marker-end="url(#a)"/><path class="flow" d="M465 110H505V180H606"/>
+    <!-- heartbeat: agent calls out to the hub adapter -->
+    <path class="link" style="stroke: var(--accent)" d="M400 325V137" marker-end="url(#b)"/><path class="flow beat slow" d="M400 325V137"/>
+    <!-- flux clones from git -->
+    <path class="link" d="M735 325V204" marker-end="url(#a)"/><path class="flow slow" d="M735 325V204"/>
+    <!-- agent to openeverest and pmm -->
+    <path class="link" d="M400 368V408" marker-end="url(#a)"/><path class="flow" d="M400 368V408"/>
+    <path class="link" d="M335 347H277" marker-end="url(#a)"/><path class="flow" d="M335 347H277"/>
+    <!-- flux applies instances, openeverest reconciles them -->
+    <path class="link" d="M735 368V408" marker-end="url(#a)"/><path class="flow" d="M735 368V408"/>
+    <path class="link" d="M465 430H616" marker-end="url(#a)"/><path class="flow slow" d="M465 430H616"/>
+  </g>
+
+  <!-- nodes -->
+  <rect class="box" x="20" y="85" width="90" height="50" rx="8"/><text x="65" y="115" text-anchor="middle">Browser</text>
+  <rect class="box" x="175" y="85" width="100" height="50" rx="8"/><text x="225" y="115" text-anchor="middle">hub UI</text>
+  <rect class="box" x="335" y="85" width="130" height="50" rx="8"/><text x="400" y="115" text-anchor="middle">hub adapter</text>
+  <rect class="box" x="610" y="40" width="250" height="40" rx="8"/><text x="735" y="65" text-anchor="middle">adapter database</text>
+  <rect class="box" x="610" y="90" width="250" height="40" rx="8"/><text x="735" y="115" text-anchor="middle">ServiceNow, AI provider</text>
+  <rect class="box" x="610" y="160" width="250" height="44" rx="8"/><text x="735" y="187" text-anchor="middle">Git (repo or directory)</text>
+
+  <rect class="ring" x="335" y="325" width="130" height="43" rx="8"/>
+  <rect class="box" style="stroke: var(--accent)" x="335" y="325" width="130" height="43" rx="8"/><text x="400" y="352" text-anchor="middle">agent</text>
+  <rect class="box" x="175" y="325" width="102" height="43" rx="8"/><text x="226" y="352" text-anchor="middle">PMM</text>
+  <rect class="box" x="335" y="408" width="130" height="43" rx="8"/><text x="400" y="435" text-anchor="middle">OpenEverest</text>
+  <rect class="box" x="670" y="325" width="130" height="43" rx="8"/><text x="735" y="352" text-anchor="middle">Flux</text>
+  <rect class="box" x="620" y="408" width="230" height="43" rx="8"/><text x="735" y="435" text-anchor="middle">Instances in pds</text>
+
+  <!-- labels -->
+  <text class="sm" x="130" y="102" text-anchor="middle">/api</text>
+  <text class="sm" x="390" y="205" text-anchor="end" style="fill: var(--accent)">heartbeat every 15s</text>
+  <text class="sm" x="390" y="223" text-anchor="end">the hub never calls in</text>
+  <text class="sm" x="745" y="272">clone</text>
+  <text class="sm" x="410" y="392">REST API</text>
+  <text class="sm" x="542" y="422" text-anchor="middle">reconciles</text>
+  <text class="sm" x="745" y="391">applies</text>
+</svg>
