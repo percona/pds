@@ -1,4 +1,34 @@
-# Percona Database Service
+<p align="center">
+  <img src="apps/ui/public/percona-mark.svg" width="96" alt="Percona">
+</p>
+
+<h1 align="center">Percona Database Service</h1>
+
+<h3 align="center">One control plane for MySQL and PostgreSQL on your own Kubernetes clusters.</h3>
+
+<p align="center">
+  Create, connect, scale, back up, restore and monitor databases from one UI.<br>
+  The data stays in your clusters and your backup buckets.
+</p>
+
+<p align="center">
+  <a href="LICENSE"><img src="https://img.shields.io/github/license/percona/pds" alt="License: Apache-2.0"></a>
+  <img src="https://img.shields.io/badge/status-alpha-orange" alt="Status: alpha">
+  <a href="adapter/go.mod"><img src="https://img.shields.io/github/go-mod/go-version/percona/pds?filename=adapter%2Fgo.mod" alt="Go version"></a>
+  <a href="https://github.com/percona/pds/actions/workflows/adapter.yml"><img src="https://github.com/percona/pds/actions/workflows/adapter.yml/badge.svg?branch=main" alt="adapter workflow"></a>
+  <a href="https://github.com/percona/pds/actions/workflows/ui.yml"><img src="https://github.com/percona/pds/actions/workflows/ui.yml/badge.svg?branch=main" alt="ui workflow"></a>
+  <a href="https://github.com/percona/pds/actions/workflows/chart.yml"><img src="https://github.com/percona/pds/actions/workflows/chart.yml/badge.svg?branch=main" alt="chart workflow"></a>
+  <a href="https://forums.percona.com"><img src="https://img.shields.io/badge/forum-Percona-653df4" alt="Percona Forum"></a>
+  <a href="https://github.com/percona/pds"><img src="https://img.shields.io/github/stars/percona/pds?style=social" alt="GitHub stars"></a>
+</p>
+
+<p align="center">
+  <a href="#quick-start-on-local-kubernetes">Quick start</a> ·
+  <a href="docs/architecture.md">Architecture</a> ·
+  <a href="docs/deployment.md">Deployment</a> ·
+  <a href="https://forums.percona.com">Forum</a> ·
+  <a href="CONTRIBUTING.md">Contributing</a>
+</p>
 
 Percona Database Service (PDS) is a control plane for running MySQL and PostgreSQL on your
 own Kubernetes clusters. Platform engineers create, connect, scale, back up,
@@ -42,6 +72,13 @@ PostgreSQL (Percona Operator for PostgreSQL, behind PgBouncer).
 A hub and the environments connected to it. The hub does not run databases.
 Each connected environment does. They do not share a Kubernetes cluster.
 
+<p align="center">
+  <img src="docs/assets/pds-architecture.gif" width="900" alt="Hub and its connected environments. The browser calls /api on the hub UI, which reaches the hub adapter. The adapter uses its own database, Git, and the ServiceNow and AI provider APIs. In the connected environment, the agent sends a heartbeat to the hub adapter every 15 seconds, and the hub never calls in. Flux clones from Git and applies Instances in the pds namespace, which OpenEverest reconciles. The agent calls OpenEverest and reads metrics from PMM.">
+</p>
+
+<details>
+<summary>Text version of the diagram</summary>
+
 ```text
 Hub and its connected environments
 
@@ -55,6 +92,8 @@ Hub and its connected environments
                                                                          OpenEverest ◀── Instances in pds
                                                                          PMM
 ```
+
+</details>
 
 | Component | Role |
 |-----------|------|
