@@ -746,6 +746,15 @@ no landing page: `/` redirects to `/app/` and anything outside `/app/` and
 and the rest) redirect to the same path under `/app/` with the query kept, so
 bookmarks and invite links sent before the move still work.
 
+The landing build prerenders every page to its own HTML file (`index.html`,
+`<page>/index.html` and `404.html`) and writes `sitemap.xml`, so crawlers that
+run no JavaScript read the full text. `landing/src/lib/pages.ts` lists the pages,
+with each one's title, description and canonical URL. nginx serves a page's file,
+answers any path it has no file or proxy route for with `404.html` and status
+404, sends `Cache-Control: no-cache` on the HTML and `public, max-age=31536000,
+immutable` on the hashed files under `/assets/`. In every install it compresses
+scripts, styles, SVG and text with gzip, proxied requests included.
+
 Sign in on the landing page goes to the console. `VITE_CONSOLE_URL` at build
 time overrides that, and the default is `/app/`, where the first sign in can
 create an organization.

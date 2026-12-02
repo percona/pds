@@ -58,6 +58,7 @@ export function buildPackage({ version, artifacts, outDir }) {
   }
   chmodSync(join(dir, "bin", "pds-mcp.js"), 0o755);
   copyFileSync(join(here, "..", "..", "..", "LICENSE"), join(dir, "LICENSE"));
+  copyFileSync(join(here, "..", "README.md"), join(dir, "README.md"));
   write(dir, "package.json", json({ ...template, version }));
   return { name: packageName, dir };
 }

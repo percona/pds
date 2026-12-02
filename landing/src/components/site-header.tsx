@@ -3,19 +3,19 @@ import { consoleUrl, githubUrl, productName, sectionIds } from "@/lib/site";
 import { ThemeToggle } from "./theme-toggle";
 
 const navItems = [
-  { href: `#${sectionIds.tryIt}`, label: "Try it" },
-  { href: `#${sectionIds.proof}`, label: "Built on" },
-  { href: `#${sectionIds.operations}`, label: "Operations" },
-  { href: `#${sectionIds.pricing}`, label: "Pricing" },
-  { href: `#${sectionIds.faq}`, label: "FAQ" },
+  { href: `/#${sectionIds.tryIt}`, label: "Try it" },
+  { href: `/#${sectionIds.proof}`, label: "Built on" },
+  { href: `/#${sectionIds.operations}`, label: "Operations" },
+  { href: `/#${sectionIds.pricing}`, label: "Pricing" },
+  { href: `/#${sectionIds.faq}`, label: "FAQ" },
 ];
 
 export function SiteHeader() {
   return (
     <header className="sticky top-0 z-40 border-b border-border bg-background">
       <div className="mx-auto flex h-16 max-w-6xl items-center gap-6 px-6">
-        <a href="#top" className="flex items-center gap-2 rounded-md">
-          <img src="/percona-mark.svg" alt="" className="size-6" />
+        <a href="/" className="flex items-center gap-2 rounded-md">
+          <img src="/percona-mark.svg" alt="" width={24} height={24} className="size-6" />
           <span className="text-sm font-semibold tracking-tight">
             <span className="hidden sm:inline">{productName}</span>
             <span className="sm:hidden">PDS</span>

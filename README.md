@@ -245,6 +245,7 @@ On `pds.percona.com` it is served at `/` and the console at `/app/`.
 cd landing
 npm install
 npm run dev           # http://localhost:5174
+npm run build         # prerenders every page into dist/
 ```
 
 Sign in on that page goes to the console at `/app/`.

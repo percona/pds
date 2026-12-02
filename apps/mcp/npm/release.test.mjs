@@ -152,6 +152,23 @@ describe("the package", () => {
     }
   });
 
+  // The README is the package's page on npm, which people and agents read before installing.
+  it("ships the install guide as its README", () => {
+    const { dir } = buildPackage(distOptions());
+    expect(readFileSync(join(dir, "README.md"), "utf8")).toBe(
+      readFileSync(new URL("../README.md", import.meta.url), "utf8"),
+    );
+  });
+
+  it("says it is Percona's and carries the words people search npm with", () => {
+    const manifest = readManifest(buildPackage(distOptions()).dir);
+    expect(manifest.description.includes("by Percona"), manifest.description).toBe(true);
+    for (const keyword of ["mcp", "mysql", "postgresql", "kubernetes", "eks", "percona"]) {
+      expect(manifest.keywords?.includes(keyword), keyword).toBe(true);
+    }
+    expect(manifest.homepage).toBe("https://pds.percona.com/ai-agents/");
+  });
+
   it("packs into one tarball that holds the four binaries with their mode", () => {
     const { dir } = buildPackage(distOptions("1.0.0"));
     const tarballs = mkdtempSync(join(tmpdir(), "pds-mcp-tgz-"));
