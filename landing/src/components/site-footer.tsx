@@ -1,10 +1,25 @@
 import { pages } from "@/lib/pages";
-import { consoleUrl, feedbackEmail, githubUrl, productName } from "@/lib/site";
+import { blogPosts, consoleUrl, feedbackEmail, githubUrl, productName } from "@/lib/site";
 
 export function SiteFooter() {
   return (
     <footer className="border-t border-border">
-      <div className="mx-auto max-w-6xl space-y-1 px-6 pt-10 text-xs text-muted-foreground">
+      <nav
+        aria-label="Learn more"
+        className="mx-auto flex max-w-6xl flex-wrap items-center gap-x-6 gap-y-2 px-6 pt-10 text-xs"
+      >
+        <p className="font-medium text-foreground">Learn more</p>
+        {blogPosts.map((post) => (
+          <a
+            key={post.href}
+            href={post.href}
+            className="text-muted-foreground hover:text-foreground"
+          >
+            {post.label}
+          </a>
+        ))}
+      </nav>
+      <div className="mx-auto max-w-6xl space-y-1 px-6 pt-6 text-xs text-muted-foreground">
         <p className="font-medium text-foreground">
           Percona Database Service is an experimental project.
         </p>
