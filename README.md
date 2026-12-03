@@ -38,10 +38,15 @@ MongoDB differs from the other two engines in these ways:
 
 - The account is `databaseAdmin`. It reads and writes every database and can manage users and roles.
 - The connection string is plain: `mongodb://<user>:<password>@<every member>/admin?replicaSet=rs0&ssl=false`.
-  The members require a client certificate for TLS, so the connection inside the Kubernetes cluster is
-  not encrypted.
-- Access from outside the Kubernetes cluster is not available yet. The create form and the tools leave
-  access out for MongoDB.
+  The members require a client certificate for TLS, so the connection is not encrypted, inside the
+  Kubernetes cluster or through a load balancer.
+- A database stays inside the Kubernetes cluster unless the create asks for private or public access.
+  Either gives every member its own load balancer, so a 3 member database is 3 load balancers. The
+  members still advertise their in-cluster names, so from outside the string is
+  `mongodb://<user>:<password>@<first member's load balancer>/admin?directConnection=true&ssl=false`:
+  it reaches one member, takes writes only while that member is the primary, and does not follow a
+  failover. Replica set discovery from outside waits on the provider setting the operator's external
+  DNS mode.
 - A name is at most 22 characters.
 - Backups are logical only, and they are deleted with the database.
 - The engine version is the provider's default.

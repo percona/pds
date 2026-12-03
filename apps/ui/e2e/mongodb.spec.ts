@@ -117,10 +117,7 @@ test("create a MongoDB database and land on its connect steps", async ({ page })
   await page.goto("environments/spoke-a/new");
   await page.getByTestId("engine-card-mongodb").click();
   await page.getByLabel("Name").fill("orders");
-  await expect(
-    page.getByText("Access from outside the Kubernetes cluster is not available for MongoDB yet."),
-  ).toBeVisible();
-  await expect(page.getByRole("radiogroup", { name: "Access" })).toHaveCount(0);
+  await expect(page.getByRole("radio", { name: "Kubernetes cluster" })).toBeChecked();
 
   const submit = page.getByRole("button", { name: "Create database" });
   await expect(submit).toBeEnabled();
@@ -160,6 +157,76 @@ test("connect shows the masked string and four commands that never print the pas
   await expect(dialog.getByText(/get secret 'orders-conn'/)).toBeVisible();
   await expect(dialog.getByText(/port-forward 'svc\/orders-rs0-0' '27017:27017'/)).toBeVisible();
   await expect(dialog.getByText(mongoshCommand)).toBeVisible();
+  await expect(page.getByText(uri)).toHaveCount(0);
+});
+
+const lbMembers = [
+  "a1b2c3.elb.us-east-1.amazonaws.com:27017",
+  "d4e5f6.elb.us-east-1.amazonaws.com:27017",
+  "g7h8i9.elb.us-east-1.amazonaws.com:27017",
+];
+const directMongosh =
+  "mongosh 'mongodb://databaseAdmin@a1b2c3.elb.us-east-1.amazonaws.com:27017/admin?directConnection=true&ssl=false'";
+
+const external = {
+  ...ready,
+  profile: "staging",
+  members: 3,
+  access: {
+    external: true,
+    visibility: "private",
+    address: "a1b2c3.elb.us-east-1.amazonaws.com",
+  },
+  connection: {
+    host: "a1b2c3.elb.us-east-1.amazonaws.com",
+    port: 27017,
+    members: lbMembers,
+    username: "databaseAdmin",
+    secretName: "orders-conn",
+  },
+};
+
+test("create a MongoDB database behind a load balancer per member", async ({ page }) => {
+  const posted = await stubMongoDB(page, [provisioning, external]);
+
+  await page.goto("environments/spoke-a/new");
+  await page.getByTestId("engine-card-mongodb").click();
+  await page.getByRole("radio", { name: /Staging/ }).click({ force: true });
+  await page.getByLabel("Name").fill("orders");
+  await page.getByRole("radio", { name: "Private" }).click({ force: true });
+  await expect(
+    page.getByText(
+      "Adds one load balancer per member, 3 in all, in your cloud account, billed by your cloud provider.",
+    ),
+  ).toBeVisible();
+
+  await page.getByRole("button", { name: "Create database" }).click();
+
+  await expect(page.getByText("Usually 6 to 12 minutes")).toBeVisible();
+  expect(posted.create).toEqual([
+    {
+      name: "orders",
+      environment: "spoke-a",
+      engine: "mongodb",
+      profile: "staging",
+      access: "private",
+    },
+  ]);
+});
+
+test("connect to a MongoDB database behind member load balancers goes to one member", async ({
+  page,
+}) => {
+  await stubMongoDB(page, [external]);
+
+  await page.goto(detailRoute);
+  await page.getByTestId("database-actions").getByRole("button", { name: "Connect" }).click();
+
+  const dialog = page.getByRole("dialog");
+  await expect(dialog.getByText(directMongosh)).toBeVisible();
+  await expect(dialog.getByText(/does not follow a failover/)).toBeVisible();
+  await expect(dialog.getByText(lbMembers[2] ?? "")).toBeVisible();
+  await expect(dialog.getByText(/port-forward/)).toHaveCount(0);
   await expect(page.getByText(uri)).toHaveCount(0);
 });
 
@@ -210,5 +277,32 @@ for (const theme of ["light", "dark"] as const) {
     await page.getByTestId("database-actions").getByRole("button", { name: "Connect" }).click();
     await expect(page.getByRole("dialog").getByText(mongoshCommand)).toBeVisible();
     await page.screenshot({ path: `test-results/mongodb-connect-${theme}.png`, fullPage: true });
+  });
+
+  test(`MongoDB access from outside renders in ${theme} mode`, async ({ page }) => {
+    await useTheme(page, theme);
+    await stubMongoDB(page, [external]);
+
+    await page.emulateMedia({ reducedMotion: "reduce" });
+    await page.setViewportSize({ width: 1440, height: 900 });
+
+    await page.goto("environments/spoke-a/new");
+    await page.getByTestId("engine-card-mongodb").click();
+    await page.getByRole("radio", { name: /Staging/ }).click({ force: true });
+    await page.getByLabel("Name").fill("orders");
+    await page.getByRole("radio", { name: "Private" }).click({ force: true });
+    await expect(page.getByText(/3 in all/)).toBeVisible();
+    await page.screenshot({
+      path: `test-results/mongodb-create-private-${theme}.png`,
+      fullPage: true,
+    });
+
+    await page.goto(detailRoute);
+    await page.getByTestId("database-actions").getByRole("button", { name: "Connect" }).click();
+    await expect(page.getByRole("dialog").getByText(directMongosh)).toBeVisible();
+    await page.screenshot({
+      path: `test-results/mongodb-connect-external-${theme}.png`,
+      fullPage: true,
+    });
   });
 }

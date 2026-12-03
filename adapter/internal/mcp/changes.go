@@ -71,7 +71,7 @@ type createDatabaseInput struct {
 	CPU                       *int     `json:"cpu,omitempty" jsonschema:"CPU cores."`
 	MemoryGB                  *int     `json:"memoryGb,omitempty" jsonschema:"Memory in GB."`
 	StorageGB                 *int     `json:"storageGb,omitempty" jsonschema:"Storage in GB."`
-	Access                    string   `json:"access,omitempty" jsonschema:"Defaults to private."`
+	Access                    string   `json:"access,omitempty"`
 	SourceRanges              []string `json:"sourceRanges,omitempty" jsonschema:"Required for public access: the IP addresses or CIDR ranges that may connect."`
 	AcknowledgeOpenToInternet bool     `json:"acknowledgeOpenToInternet,omitempty" jsonschema:"Set to true only after the user chose an open range such as 0.0.0.0/0."`
 }
@@ -172,6 +172,7 @@ func databaseChanges(mongodb bool) []tool {
 				input.Properties["name"].Description = nameLimits(mongodb)
 				input.Properties["profile"].Enum = []any{"dev", "staging", "prod"}
 				input.Properties["access"].Enum = []any{"private", "public"}
+				input.Properties["access"].Description = accessDescription(mongodb)
 				limit := maxSourceRanges
 				input.Properties["sourceRanges"].MaxItems = &limit
 			},
@@ -247,7 +248,18 @@ func privateByDefault(mongodb bool) string {
 	}
 
 	return "MySQL and PostgreSQL databases are private by default: reachable only on private address ranges, through an internal load balancer. " +
-		"A MongoDB database has no access from outside the Kubernetes cluster yet, so leave access and sourceRanges out for it. "
+		"A MongoDB database without access stays inside the Kubernetes cluster. Private or public access gives each member its own load balancer, " +
+		"billed by the user's cloud provider: say how many before you create it. From outside, its connection string uses directConnection=true " +
+		"and reaches one member, which takes writes only while it is the primary. "
+}
+
+// accessDescription is the create_database access property.
+func accessDescription(mongodb bool) string {
+	if !mongodb {
+		return "Defaults to private."
+	}
+
+	return "Defaults to private for MySQL and PostgreSQL. Left out, a MongoDB database stays inside the Kubernetes cluster."
 }
 
 // nameLimits is the sentence that says how long a name may be. The MongoDB

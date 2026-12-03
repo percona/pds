@@ -1,3 +1,4 @@
+import { reachabilityOf } from "./access";
 import type { Database, DatabaseConnection } from "./types";
 
 /**
@@ -23,7 +24,11 @@ export function maskedConnectionUri(database: Database): string {
   }
 
   if (database.engine === "mongodb") {
-    return mongodbUri(connection, `${escapeUserInfo(connection.username)}:${passwordMask}@`);
+    return mongodbUri(
+      database,
+      connection,
+      `${escapeUserInfo(connection.username)}:${passwordMask}@`,
+    );
   }
 
   const scheme = database.engine === "postgresql" ? "postgres" : "mysql";
@@ -66,7 +71,7 @@ export function cliCommand(database: Database, password: string): string {
     const user = escapeUserInfo(username);
     const userInfo = password ? `${user}:${escapeUserInfo(password)}@` : `${user}@`;
 
-    return `mongosh ${quote(mongodbUri(connection, userInfo))}`;
+    return `mongosh ${quote(mongodbUri(database, connection, userInfo))}`;
   }
 
   if (database.engine === "postgresql") {
@@ -308,11 +313,40 @@ function splitUri(uri: string): UriParts | null {
 export const mongodbAccountNote =
   "This account reads and writes every database and can manage users. The connection inside the Kubernetes cluster is not encrypted.";
 
-/** The MongoDB string for the replica set, with the given user info in front of the members. */
-function mongodbUri(connection: DatabaseConnection, userInfo: string): string {
+/**
+ * What the account can do and how its traffic travels, for a MongoDB database
+ * behind member load balancers. The string is plain there too, so it says so
+ * without naming the Kubernetes cluster.
+ */
+export const mongodbExternalAccountNote =
+  "This account reads and writes every database and can manage users. The connection is not encrypted.";
+
+/** The account note that fits where this MongoDB database is reached from. */
+export function mongodbNote(database: Database): string {
+  return reachabilityOf(database) === "external" ? mongodbExternalAccountNote : mongodbAccountNote;
+}
+
+/**
+ * Why a MongoDB string from outside reaches one member. The members advertise
+ * names only the Kubernetes cluster resolves, so a driver that looked for the
+ * replica set would never find a primary.
+ */
+export const mongodbDirectNote =
+  "From outside the Kubernetes cluster, the string reaches the first member directly. Writes work only while that member is the primary, and the client does not follow a failover. To reach another member, put its address in place of the first:";
+
+/**
+ * The MongoDB string, with the given user info in front of the members. A
+ * database reached through its member load balancers gets the first member
+ * alone, with directConnection, the way the adapter builds it.
+ */
+function mongodbUri(database: Database, connection: DatabaseConnection, userInfo: string): string {
   const members = connection.members?.length
     ? connection.members
     : [`${bracketed(connection.host)}:${connection.port}`];
+
+  if (reachabilityOf(database) === "external") {
+    return `mongodb://${userInfo}${members[0]}/admin?directConnection=true&ssl=false`;
+  }
 
   return `mongodb://${userInfo}${members.join(",")}/admin?replicaSet=rs0&ssl=false`;
 }

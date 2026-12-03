@@ -16,6 +16,8 @@ import {
   forwardedCliCommand,
   maskedConnectionUri,
   mongodbAccountNote,
+  mongodbDirectNote,
+  mongodbNote,
   passwordFromUri,
   passwordMask,
   portForwardCommand,
@@ -94,7 +96,7 @@ export function ConnectDialog({ database, open, onOpenChange, onCopied }: Connec
                 copyWhenEmpty
                 note={
                   database.engine === "mongodb"
-                    ? `The password is hidden. Copy the string to get the real one. ${mongodbAccountNote}`
+                    ? `The password is hidden. Copy the string to get the real one. ${mongodbNote(database)}`
                     : "The password is hidden. Copy the string to get the real one."
                 }
                 copyLabel="Copy connection string"
@@ -297,7 +299,9 @@ function SpokeSteps({ database, environment, onCopied }: SpokeStepsProps) {
           onCopy={() => copy(step.value)}
         />
       ))}
-      {direct ? null : database.engine === "mongodb" ? (
+      {direct && database.engine === "mongodb" ? (
+        <MemberAddresses database={database} />
+      ) : direct ? null : database.engine === "mongodb" ? (
         <div className="space-y-1.5">
           <p className="text-sm text-muted-foreground">
             Connection string for a workload on {environment}
@@ -319,6 +323,32 @@ function SpokeSteps({ database, environment, onCopied }: SpokeStepsProps) {
           as <span className="font-mono">{database.connection?.username}</span>. Use it from a
           workload on {environment} instead of steps 3 and 4.
         </p>
+      )}
+    </div>
+  );
+}
+
+/**
+ * Every member of a MongoDB database behind its own load balancer, and why
+ * the string reaches only the first. A client that needs the primary swaps the
+ * address in itself, so each one is shown in full.
+ */
+function MemberAddresses({ database }: { database: Database }) {
+  const members = database.connection?.members ?? [];
+
+  return (
+    <div className="space-y-1.5">
+      <p className="text-xs text-muted-foreground">{mongodbDirectNote}</p>
+      <ul className="space-y-1">
+        {members.map((member) => (
+          <li key={member} className="break-all font-mono text-xs">
+            {member}
+          </li>
+        ))}
+      </ul>
+      {/* A public database already says this under its connection string. */}
+      {copiesHere(database) ? null : (
+        <p className="text-xs text-muted-foreground">{mongodbNote(database)}</p>
       )}
     </div>
   );

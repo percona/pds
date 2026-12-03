@@ -103,6 +103,52 @@ describe("port-forward for MongoDB", () => {
   });
 });
 
+const lbMembers = [
+  "a1.elb.example.com:27017",
+  "b2.elb.example.com:27017",
+  "c3.elb.example.com:27017",
+];
+
+const external = createMockDatabase({
+  name: "orders",
+  engine: "mongodb",
+  namespace: "pds",
+  members: 3,
+  access: { external: true, visibility: "private", address: "a1.elb.example.com" },
+  connection: {
+    host: "a1.elb.example.com",
+    port: 27017,
+    members: lbMembers,
+    username: "databaseAdmin",
+    secretName: "orders-conn",
+  },
+});
+
+describe("MongoDB behind member load balancers", () => {
+  it("masks a string that talks to the first member directly", () => {
+    expect(maskedConnectionUri(external)).toBe(
+      `mongodb://databaseAdmin:${passwordMask}@a1.elb.example.com:27017/admin?directConnection=true&ssl=false`,
+    );
+  });
+
+  it("runs mongosh against the first member directly", () => {
+    expect(cliCommand(external, "")).toBe(
+      "mongosh 'mongodb://databaseAdmin@a1.elb.example.com:27017/admin?directConnection=true&ssl=false'",
+    );
+  });
+
+  it("keeps the replica set string while the load balancers have no address", () => {
+    const pending = createMockDatabase({
+      ...mongodb,
+      access: { external: true, visibility: "private" },
+    });
+
+    expect(maskedConnectionUri(pending)).toBe(
+      `mongodb://databaseAdmin:${passwordMask}@${list}/admin?replicaSet=rs0&ssl=false`,
+    );
+  });
+});
+
 describe("the string a copy returns", () => {
   it("gives its password back from the escaped form", () => {
     expect(

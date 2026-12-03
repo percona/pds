@@ -618,10 +618,6 @@ func databaseError(err error, subject string) *AppError {
 		return NotImplemented("Only MySQL and PostgreSQL databases can be created here. Pick one of them.").
 			WithCause(err)
 
-	case errors.Is(err, hub.ErrAccessNotAvailable):
-		return Validation("Access from outside the Kubernetes cluster is not available for MongoDB yet.").
-			WithCause(err)
-
 	case errors.Is(err, hub.ErrEngineNotOnEnvironment):
 		return Conflict("This environment does not run MongoDB yet. Update the environment, then try again.").
 			WithCause(err)

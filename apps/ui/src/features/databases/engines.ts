@@ -60,14 +60,6 @@ export const createNameLimits: Partial<
   mongodb: { limit: mongodbNameLimit, label: "MongoDB", reason: mongodbNameReason },
 };
 
-/**
- * MongoDB has no access from outside the Kubernetes cluster yet, so it has no
- * Access choice.
- */
-export function hasAccessChoice(engine: DatabaseEngine): boolean {
-  return engine !== "mongodb";
-}
-
 export const createPageDescription = `A ${joinLabels(visibleEngines, "or")} database on this Kubernetes cluster.`;
 
 export const emptyListDescription = `Create a ${joinLabels(visibleEngines, "or")} database on this Kubernetes cluster.`;

@@ -44,10 +44,29 @@ func (p *Plugin) toReplicaSetConnection(conn *everest.Connection, namespace, sec
 	if conn.Password != "" {
 		userInfo += ":" + escapeUserInfo(conn.Password)
 	}
-	out.URI = p.flavor.URIScheme + "://" + userInfo + "@" + strings.Join(members, ",") +
-		"/" + adminDatabase + "?replicaSet=" + p.flavor.ReplicaSet + "&ssl=false"
+	out.URI = p.flavor.URIScheme + "://" + userInfo + "@" + p.replicaSetTarget(members, namespace) + "&ssl=false"
 
 	return out
+}
+
+// replicaSetTarget is the part of the string between the user info and the
+// transport: which members to dial and how to treat them.
+//
+// Members inside the Kubernetes cluster are a seed list for the replica set.
+// Members behind their own load balancers are not: each member still
+// advertises its in-cluster name, so a driver that looks for the replica set
+// from outside is handed addresses it cannot resolve and never finds a
+// primary. The string then talks to the first member alone. It reads from
+// whichever member that is, writes only when it is the primary, and does not
+// follow a failover. The members advertise their load balancer addresses
+// only once the provider can set the operator's external DNS mode.
+func (p *Plugin) replicaSetTarget(members []string, namespace string) string {
+	host, _ := splitMember(members[0])
+	if !inClusterHost(host, namespace) {
+		return members[0] + "/" + adminDatabase + "?directConnection=true"
+	}
+
+	return strings.Join(members, ",") + "/" + adminDatabase + "?replicaSet=" + p.flavor.ReplicaSet
 }
 
 // replicaSetMembers splits the Secret's host list into host:port entries. A

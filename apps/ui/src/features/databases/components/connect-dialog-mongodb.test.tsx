@@ -66,6 +66,33 @@ describe("ConnectDialog for MongoDB", () => {
     ).toBeInTheDocument();
   });
 
+  it("says a database behind member load balancers is reached one member at a time", () => {
+    const lbMembers = ["a1.elb.example.com:27017", "b2.elb.example.com:27017"];
+    const external = createMockDatabase({
+      ...inCluster,
+      access: { external: true, visibility: "private", address: "a1.elb.example.com" },
+      connection: {
+        host: "a1.elb.example.com",
+        port: 27017,
+        members: lbMembers,
+        username: "databaseAdmin",
+        secretName: "orders-conn",
+      },
+    });
+
+    renderWithProviders(<ConnectDialog database={external} open onOpenChange={() => {}} />);
+
+    expect(
+      screen.getByText(
+        "mongosh 'mongodb://databaseAdmin@a1.elb.example.com:27017/admin?directConnection=true&ssl=false'",
+      ),
+    ).toBeInTheDocument();
+    expect(screen.getByText(/does not follow a failover/)).toBeInTheDocument();
+    expect(screen.getByText("b2.elb.example.com:27017")).toBeInTheDocument();
+    expect(screen.getByText(/The connection is not encrypted/)).toBeInTheDocument();
+    expect(screen.queryByText(/port-forward/)).not.toBeInTheDocument();
+  });
+
   it("copies a public database's string with its password, which never renders", async () => {
     const writeText = vi.fn().mockResolvedValue(undefined);
     vi.stubGlobal("navigator", { ...navigator, clipboard: { writeText } });

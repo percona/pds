@@ -246,22 +246,75 @@ func TestCreateTakesAMongoDBNameOf22Characters(t *testing.T) {
 	require.NoError(t, err)
 }
 
-func TestCreateRefusesAccessFromOutsideForMongoDB(t *testing.T) {
-	tests := map[string]engine.CreateInput{
-		"private": {Access: engine.AccessPrivate},
-		"public":  {Access: engine.AccessPublic, SourceRanges: []string{"203.0.113.0/24"}},
-		"ranges":  {SourceRanges: []string{"203.0.113.0/24"}},
+func TestCreateOfMongoDBWithNoAccessStaysInsideTheKubernetesCluster(t *testing.T) {
+	svc, store := newMongoHub(t)
+
+	got, err := createMongoDB(svc, engine.CreateInput{})
+
+	require.NoError(t, err)
+	assert.Equal(t, engine.VisibilityCluster, got.Exposure.Visibility())
+	body, err := store.Get(context.Background(), "clusters/spoke-a/instances/orders.yaml")
+	require.NoError(t, err)
+	assert.NotContains(t, string(body), "LoadBalancer")
+}
+
+// The provider gives every member of the replica set the engine's Service, so
+// a MongoDB load balancer goes on the engine component: there is no proxy.
+func TestCreateOfMongoDBPutsEveryMemberBehindTheLoadBalancerAsked(t *testing.T) {
+	tests := map[string]struct {
+		in     engine.CreateInput
+		scheme string
+		ranges []string
+	}{
+		"private": {
+			in:     engine.CreateInput{Access: engine.AccessPrivate},
+			scheme: "internal",
+			ranges: engine.PrivateSourceRanges,
+		},
+		"public": {
+			in:     engine.CreateInput{Access: engine.AccessPublic, SourceRanges: []string{"203.0.113.7"}},
+			scheme: "internet-facing",
+			ranges: []string{"203.0.113.7/32"},
+		},
 	}
-	for name, in := range tests {
+	for name, tc := range tests {
 		t.Run(name, func(t *testing.T) {
 			svc, store := newMongoHub(t)
 
-			_, err := createMongoDB(svc, in)
+			got, err := createMongoDB(svc, tc.in)
+			require.NoError(t, err)
+			assert.Equal(t, engine.Visibility(name), got.Exposure.Visibility())
 
-			require.ErrorIs(t, err, hub.ErrAccessNotAvailable)
-			requireNothingWritten(t, store, "orders")
+			body, err := store.Get(context.Background(), "clusters/spoke-a/instances/orders.yaml")
+			require.NoError(t, err)
+			var doc struct {
+				Spec everest.InstanceSpec `json:"spec"`
+			}
+			require.NoError(t, yaml.Unmarshal(body, &doc))
+			assert.NotContains(t, doc.Spec.Components, everest.ComponentProxy)
+			service := doc.Spec.Components[everest.ComponentEngine].Service
+			require.NotNil(t, service)
+			assert.Equal(t, everest.ServiceTypeLoadBalancer, service.ServiceType)
+			assert.Equal(t, tc.scheme, service.Annotations[oe.AnnotationAWSLoadBalancerScheme])
+			require.NotNil(t, service.LoadBalancerService)
+			assert.Equal(t, tc.ranges, service.LoadBalancerService.SourceRanges)
+
+			read, err := svc.Get(context.Background(), "spoke-a/pds.orders")
+			require.NoError(t, err)
+			assert.Equal(t, engine.Visibility(name), read.Exposure.Visibility())
 		})
 	}
+}
+
+func TestCreateOfMongoDBRefusesRangesOnADatabaseThatIsNotPublic(t *testing.T) {
+	svc, store := newMongoHub(t)
+
+	_, err := createMongoDB(svc, engine.CreateInput{SourceRanges: []string{"203.0.113.0/24"}})
+
+	var ranges *engine.SourceRangeError
+	require.ErrorAs(t, err, &ranges)
+	assert.True(t, ranges.Unexposed)
+	requireNothingWritten(t, store, "orders")
 }
 
 func TestCreateRefusesMongoDBOnAnEnvironmentThatHasNotReportedTheProvider(t *testing.T) {

@@ -16,7 +16,8 @@ import (
 
 // fakeEverest answers the reads a list makes with the instances it holds.
 type fakeEverest struct {
-	instances []everest.Instance
+	instances  []everest.Instance
+	connection *everest.Connection
 }
 
 var _ mongodb.EverestClient = (*fakeEverest)(nil)
@@ -36,7 +37,11 @@ func (f *fakeEverest) UpdateInstance(context.Context, string, string, *everest.I
 func (f *fakeEverest) DeleteInstance(context.Context, string, string) error { return nil }
 
 func (f *fakeEverest) GetInstanceConnection(context.Context, string, string) (*everest.Connection, error) {
-	return nil, everest.ErrNotFound
+	if f.connection == nil {
+		return nil, everest.ErrNotFound
+	}
+
+	return f.connection, nil
 }
 
 func (f *fakeEverest) ListInstanceBackups(context.Context, string, string) ([]everest.Backup, error) {

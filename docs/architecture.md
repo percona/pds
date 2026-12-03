@@ -517,8 +517,19 @@ MongoDB create on an environment whose last beat does not name it, because that
 environment needs an update to get the provider. MySQL and PostgreSQL need no
 such mark. The hub also refuses, before it writes anything, a MongoDB name over
 22 characters, which the provider would only refuse later with a Failed phase
-and no message, and any access or allowed addresses, because a MongoDB
-database has no access from outside the Kubernetes cluster yet. The engine
+and no message. A MongoDB create that names no access gets no load balancer, so
+it is reachable only inside the Kubernetes cluster (the `MemberLoadBalancers`
+field of the flavor). Private or public access writes the load balancer Service
+on the engine component, which the provider gives to every member, so each
+member gets its own load balancer with the same scheme and allowed addresses.
+The operator then publishes the load balancer addresses in the connection
+Secret, but the members keep advertising their in-cluster names, because the
+provider cannot set the operator's external DNS mode. A driver that looks for
+the replica set from outside is sent to names it cannot resolve, so when the
+published members are outside addresses the plugin builds a string with
+`directConnection=true` to the first one: reads work on any member, writes only
+on the primary, and a failover is not followed. A restored copy still gets no
+load balancer. The engine
 picker and the MCP engine list offer it. The console's picker reads `enabled`
 in `apps/ui/src/features/databases/engines.ts` and the MCP registry reads
 `MongoDBEnabled` in `adapter/internal/mcp/engines.go`: both are on, and one list

@@ -62,22 +62,33 @@ func TestAPIRefusesAMongoDBNameOf23Characters(t *testing.T) {
 	assert.Equal(t, "A MongoDB database name must be between 1 and 22 characters.", decodeBody(t, rec)["message"])
 }
 
-func TestAPIRefusesAccessFromOutsideForMongoDB(t *testing.T) {
-	for _, extra := range []string{
-		`,"access":"private"`,
-		`,"access":"public","sourceRanges":["203.0.113.0/24"]`,
+func TestAPICreatesAMongoDBDatabaseWithAccessFromOutside(t *testing.T) {
+	for visibility, extra := range map[string]string{
+		"private": `,"access":"private"`,
+		"public":  `,"access":"public","sourceRanges":["203.0.113.0/24"]`,
 	} {
 		srv := newHubTestServer(t, "secret")
 		beatEngines(t, srv, "mongodb")
 
 		rec := createMongoDBRequest(t, srv, "orders", extra)
 
-		require.Equal(t, http.StatusBadRequest, rec.Code, rec.Body.String())
-		assert.Equal(t, "Access from outside the Kubernetes cluster is not available for MongoDB yet.",
-			decodeBody(t, rec)["message"])
-		assert.Equal(t, http.StatusNotFound, do(t, srv, http.MethodGet, "/api/databases/spoke-a/pds.orders", nil).Code,
-			"nothing is written for a refused create")
+		require.Equal(t, http.StatusCreated, rec.Code, rec.Body.String())
+		access := decodeBody(t, rec)["access"].(map[string]any)
+		assert.Equal(t, visibility, access["visibility"])
+		assert.Equal(t, true, access["external"])
 	}
+}
+
+func TestAPIRefusesAllowedAddressesOnAMongoDBDatabaseThatIsNotPublic(t *testing.T) {
+	srv := newHubTestServer(t, "secret")
+	beatEngines(t, srv, "mongodb")
+
+	rec := createMongoDBRequest(t, srv, "orders", `,"sourceRanges":["203.0.113.0/24"]`)
+
+	require.Equal(t, http.StatusBadRequest, rec.Code, rec.Body.String())
+	assert.Equal(t, "Allowed addresses apply to a public database only.", decodeBody(t, rec)["message"])
+	assert.Equal(t, http.StatusNotFound, do(t, srv, http.MethodGet, "/api/databases/spoke-a/pds.orders", nil).Code,
+		"nothing is written for a refused create")
 }
 
 func TestAPIAsksForAnUpdateWhenTheEnvironmentHasNoMongoDBProvider(t *testing.T) {

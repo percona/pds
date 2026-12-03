@@ -12,13 +12,7 @@ import { ContactSupportDialog, publicSupportPortalUrl } from "@/features/support
 import { productName } from "@/lib/product";
 import { cn } from "@/lib/utils";
 import { allowsAnyAddress, defaultSourceRange, parseSourceRanges } from "../access";
-import {
-  createNameLimits,
-  engineChoicePhrase,
-  engines,
-  hasAccessChoice,
-  visibleEngines,
-} from "../engines";
+import { createNameLimits, engineChoicePhrase, engines, visibleEngines } from "../engines";
 import type { CreateDatabaseInput, DatabaseAccessChoice, DatabaseEngine } from "../types";
 import { EngineIcon } from "./engine-icon";
 
@@ -29,10 +23,28 @@ const dns1123 = /^[a-z0-9]([-a-z0-9]*[a-z0-9])?$/;
 const dns1123Message =
   "Use lowercase letters, numbers, and dashes. Start and end with a letter or number.";
 
-const accessChoices: ReadonlyArray<{ value: DatabaseAccessChoice; label: string }> = [
+/**
+ * Where the form can put a database. Cluster is a create that sends no
+ * access, which only MongoDB offers: the other engines always get a load
+ * balancer.
+ */
+type AccessChoice = "cluster" | DatabaseAccessChoice;
+
+const loadBalancerChoices: ReadonlyArray<{ value: AccessChoice; label: string }> = [
   { value: "private", label: "Private" },
   { value: "public", label: "Public" },
 ];
+
+const mongodbAccessChoices: ReadonlyArray<{ value: AccessChoice; label: string }> = [
+  { value: "cluster", label: "Kubernetes cluster" },
+  ...loadBalancerChoices,
+];
+
+function accessChoicesFor(
+  engine: DatabaseEngine,
+): ReadonlyArray<{ value: AccessChoice; label: string }> {
+  return engine === "mongodb" ? mongodbAccessChoices : loadBalancerChoices;
+}
 
 const schema = z
   .object({
@@ -52,7 +64,7 @@ const schema = z
       resourceBounds.storage.min,
       resourceBounds.storage.max,
     ),
-    access: z.enum(["private", "public"]),
+    access: z.enum(["cluster", "private", "public"]),
     sourceRanges: z.string(),
   })
   .superRefine((values, ctx) => {
@@ -64,7 +76,7 @@ const schema = z
         message: `Use ${nameLimit.limit} characters or fewer for ${nameLimit.label}. ${nameLimit.reason}`,
       });
     }
-    if (!hasAccessChoice(values.engine) || values.access !== "public") {
+    if (values.access !== "public") {
       return;
     }
 
@@ -136,6 +148,7 @@ export function CreateDatabaseForm({
     control,
     formState: { errors, isValid },
     getFieldState,
+    getValues,
     handleSubmit,
     register,
     setValue,
@@ -191,6 +204,15 @@ export function CreateDatabaseForm({
                   value={field.value}
                   onChange={(next) => {
                     field.onChange(next);
+                    // Only MongoDB starts inside the Kubernetes cluster, because
+                    // each of its members would get a load balancer. The other
+                    // engines always have one, private unless asked.
+                    const choices = accessChoicesFor(next);
+                    if (next === "mongodb") {
+                      setValue("access", "cluster", { shouldValidate: true });
+                    } else if (!choices.some((choice) => choice.value === getValues("access"))) {
+                      setValue("access", "private", { shouldValidate: true });
+                    }
                     // The name's length limit depends on the engine, and
                     // onTouched only checks a field again when that field
                     // changes. A name the user has left is checked against the
@@ -239,98 +261,96 @@ export function CreateDatabaseForm({
           )}
         </Field>
 
-        {hasAccessChoice(engine) ? (
-          <fieldset className="space-y-3">
-            <legend id={`${accessId}-legend`} className="text-base font-semibold">
-              Access
-            </legend>
-            <div className="space-y-1.5">
-              <div
-                role="radiogroup"
-                aria-labelledby={`${accessId}-legend`}
-                aria-describedby={`${accessId}-help ${accessId}-choice`}
-                className="inline-flex gap-1 rounded-md border border-input bg-muted p-0.5"
-              >
-                {accessChoices.map((choice) => (
-                  <label
-                    key={choice.value}
-                    className={cn(
-                      "cursor-pointer rounded-md px-4 py-1.5 text-sm font-medium text-muted-foreground transition-colors",
-                      "has-[:focus-visible]:outline-2 has-[:focus-visible]:outline-offset-2 has-[:focus-visible]:outline-primary",
-                      "has-[:checked]:bg-primary has-[:checked]:text-primary-foreground",
-                      submitting && "cursor-not-allowed opacity-50",
-                    )}
-                  >
-                    <input
-                      type="radio"
-                      value={choice.value}
-                      {...register("access", {
-                        onChange: (event) => {
-                          if (event.target.value === "public" && sourceRanges.trim() === "") {
-                            setValue("sourceRanges", defaultSourceRange, {
-                              shouldDirty: true,
-                              shouldValidate: true,
-                            });
-                          }
-                        },
-                      })}
-                      disabled={submitting}
-                      className="sr-only"
-                    />
-                    {choice.label}
-                  </label>
-                ))}
-              </div>
-              <p id={`${accessId}-choice`} className="text-sm">
-                {access === "public"
-                  ? "Reachable from the internet."
-                  : "Reachable from your VPC and the networks connected to it."}
-              </p>
-              <p id={`${accessId}-help`} className="text-sm text-muted-foreground">
-                Adds a load balancer in your cloud account, billed by your cloud provider.
-              </p>
-            </div>
-
-            {access === "public" ? (
-              <div className="space-y-3">
-                <Field
-                  id="database-source-ranges"
-                  label="Allowed addresses"
-                  help="IP addresses or CIDR ranges, separated by commas. 0.0.0.0/0 allows any address."
-                  error={errors.sourceRanges?.message}
-                >
-                  {(props) => (
-                    <Input
-                      {...register("sourceRanges")}
-                      {...props}
-                      autoComplete="off"
-                      spellCheck={false}
-                      className="font-mono"
-                      disabled={submitting}
-                    />
+        <fieldset className="space-y-3">
+          <legend id={`${accessId}-legend`} className="text-base font-semibold">
+            Access
+          </legend>
+          <div className="space-y-1.5">
+            <div
+              role="radiogroup"
+              aria-labelledby={`${accessId}-legend`}
+              aria-describedby={`${accessId}-help ${accessId}-choice`}
+              className="inline-flex gap-1 rounded-md border border-input bg-muted p-0.5"
+            >
+              {accessChoicesFor(engine).map((choice) => (
+                <label
+                  key={choice.value}
+                  className={cn(
+                    "cursor-pointer rounded-md px-4 py-1.5 text-sm font-medium text-muted-foreground transition-colors",
+                    "has-[:focus-visible]:outline-2 has-[:focus-visible]:outline-offset-2 has-[:focus-visible]:outline-primary",
+                    "has-[:checked]:bg-primary has-[:checked]:text-primary-foreground",
+                    submitting && "cursor-not-allowed opacity-50",
                   )}
-                </Field>
-
-                {openToAnyAddress ? (
-                  <p className="flex items-start gap-2 text-sm">
-                    <TriangleAlert
-                      className="mt-0.5 size-4 shrink-0 text-warning"
-                      strokeWidth={1.5}
-                      aria-hidden="true"
-                    />
-                    <span>
-                      Any address on the internet can connect. Replace 0.0.0.0/0 to limit who can.
-                    </span>
-                  </p>
-                ) : null}
-              </div>
+                >
+                  <input
+                    type="radio"
+                    value={choice.value}
+                    {...register("access", {
+                      onChange: (event) => {
+                        if (event.target.value === "public" && sourceRanges.trim() === "") {
+                          setValue("sourceRanges", defaultSourceRange, {
+                            shouldDirty: true,
+                            shouldValidate: true,
+                          });
+                        }
+                      },
+                    })}
+                    disabled={submitting}
+                    className="sr-only"
+                  />
+                  {choice.label}
+                </label>
+              ))}
+            </div>
+            <p id={`${accessId}-choice`} className="text-sm">
+              {accessSentence(access)}
+            </p>
+            <p id={`${accessId}-help`} className="text-sm text-muted-foreground">
+              {loadBalancerSentence(engine, access, profile.members)}
+            </p>
+            {engine === "mongodb" && access !== "cluster" ? (
+              <p className="text-sm text-muted-foreground">
+                From outside the Kubernetes cluster, a client reaches one member at a time: it
+                writes only while that member is the primary and does not follow a failover.
+              </p>
             ) : null}
-          </fieldset>
-        ) : (
-          <p className="text-sm text-muted-foreground">
-            Access from outside the Kubernetes cluster is not available for MongoDB yet.
-          </p>
-        )}
+          </div>
+
+          {access === "public" ? (
+            <div className="space-y-3">
+              <Field
+                id="database-source-ranges"
+                label="Allowed addresses"
+                help="IP addresses or CIDR ranges, separated by commas. 0.0.0.0/0 allows any address."
+                error={errors.sourceRanges?.message}
+              >
+                {(props) => (
+                  <Input
+                    {...register("sourceRanges")}
+                    {...props}
+                    autoComplete="off"
+                    spellCheck={false}
+                    className="font-mono"
+                    disabled={submitting}
+                  />
+                )}
+              </Field>
+
+              {openToAnyAddress ? (
+                <p className="flex items-start gap-2 text-sm">
+                  <TriangleAlert
+                    className="mt-0.5 size-4 shrink-0 text-warning"
+                    strokeWidth={1.5}
+                    aria-hidden="true"
+                  />
+                  <span>
+                    Any address on the internet can connect. Replace 0.0.0.0/0 to limit who can.
+                  </span>
+                </p>
+              ) : null}
+            </div>
+          ) : null}
+        </fieldset>
 
         <div className="space-y-4">
           <button
@@ -456,7 +476,7 @@ function toCreateInput(values: CreateDatabaseFormValues, environment: string): C
   if (values.memory !== "") input.memory = Number(values.memory);
   if (values.storage !== "") input.storage = Number(values.storage);
 
-  if (hasAccessChoice(values.engine)) {
+  if (values.access !== "cluster") {
     input.access = values.access;
     if (values.access === "public") {
       input.sourceRanges = parseSourceRanges(values.sourceRanges).ranges;
@@ -464,6 +484,36 @@ function toCreateInput(values: CreateDatabaseFormValues, environment: string): C
   }
 
   return input;
+}
+
+function accessSentence(access: AccessChoice): string {
+  switch (access) {
+    case "cluster":
+      return "Reachable only from inside the Kubernetes cluster.";
+    case "public":
+      return "Reachable from the internet.";
+    default:
+      return "Reachable from your VPC and the networks connected to it.";
+  }
+}
+
+/**
+ * What the choice costs. A MongoDB member is reached directly, so each one
+ * gets its own load balancer and the count follows the profile's members.
+ */
+function loadBalancerSentence(
+  engine: DatabaseEngine,
+  access: AccessChoice,
+  members: number,
+): string {
+  if (access === "cluster") {
+    return "Apps outside the Kubernetes cluster cannot connect.";
+  }
+  if (engine === "mongodb") {
+    return `Adds one load balancer per member, ${members} in all, in your cloud account, billed by your cloud provider.`;
+  }
+
+  return "Adds a load balancer in your cloud account, billed by your cloud provider.";
 }
 
 function engineChoiceDescription(values: {
