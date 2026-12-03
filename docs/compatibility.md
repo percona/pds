@@ -161,8 +161,9 @@ lifecycle contract before merge:
    renders the pinned platform.
 3. Dispatch [`.github/workflows/smoke.yml`](../.github/workflows/smoke.yml)
    (`hub-smoke`) against the branch and keep the run URL on the PR. A pin
-   change needs all three suites green: `mysql`, `postgresql` and `mcp`, which
-   run in parallel, each on its own lab. The `mysql` and `postgresql` suites
+   change needs all four suites green: `mysql`, `postgresql`, `mongodb` and
+   `mcp`, which run in parallel, each on its own lab. The `mysql`, `postgresql`
+   and `mongodb` suites
    are the lifecycle contract. Each brings up a hub and one connected
    kind cluster. The `mysql` suite creates a MySQL Dev database and waits until Ready,
    waits until monitoring reads MySQL connections for it, makes the hub's alerts route
@@ -172,7 +173,12 @@ lifecycle contract before merge:
    `scripts/hub-smoke.sh --engine postgresql` on a lab of its own: a PostgreSQL
    Dev database through create, Ready, scale, schedule, backup, restore
    (which seeds a new cluster first) and delete. The alert and unmodeled
-   field steps are MySQL only. Both suites then update the connected environment
+   field steps are MySQL only. The `mongodb` suite runs
+   `scripts/hub-smoke.sh --engine mongodb` the same way for a MongoDB Dev
+   database, and also writes a document before the backup, then checks that
+   the restore copy has passwords of its own and holds the document, and that
+   the delete leaves no Secrets or volume claims. The three lifecycle suites
+   then update the connected environment
    in place with `--update` on the same pin and check the databases they made
    are still Ready. The `mcp` suite brings up a lab with
    `scripts/hub-smoke.sh --lab-only`, creates no lifecycle, and runs the MCP
@@ -189,7 +195,7 @@ lifecycle contract before merge:
    field: each key is OpenEverest or a provider the pin has, and each value is
    a `>=` constraint.
 
-The nightly `hub-smoke` workflow runs the same three suites. Do not treat a
+The nightly `hub-smoke` workflow runs the same four suites. Do not treat a
 green lint job as enough. `hub-smoke` never gates a pull request.
 
 This repository has no required status checks. The reviewer is the gate:
