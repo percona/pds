@@ -132,6 +132,7 @@ jobs:
         env:
           SPIKE_BC448: "true"
           SPIKE_OUT: /tmp/bc448
+          SPIKE_WATCH: "1080"
         run: scripts/hub-smoke.sh --engine "${SUITE}"
 
       - name: spike dump

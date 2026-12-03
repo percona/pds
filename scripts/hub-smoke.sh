@@ -1030,8 +1030,11 @@ json.dump(doc,sys.stdout)' "${ctl_name}" > "${out}/ctl-instance.json"
   done
 
   step "dump"
-  op_ns_deploy="$(spoke_kube get deploy -A --no-headers | awk '/mongodb-operator|psmdb-operator/ {print $1" "$2; exit}')"
-  prov="$(spoke_kube get deploy -A --no-headers | awk '/provider.*mongodb|mongodb.*provider/ {print $1" "$2; exit}')"
+  set +e +o pipefail
+  spoke_kube get deploy -A --no-headers > "${out}/deploys.txt"
+  cat "${out}/deploys.txt"
+  op_ns_deploy="$(awk '/mongodb-operator|psmdb-operator/ && !/provider/ {print $1" "$2}' "${out}/deploys.txt" | sed -n 1p)"
+  prov="$(awk '/provider.*mongodb|mongodb.*provider/ {print $1" "$2}' "${out}/deploys.txt" | sed -n 1p)"
   {
     echo "=== window ${start} to $(date -u +%FT%TZ)"
     for n in "${pds_name}" "${ctl_name}"; do
