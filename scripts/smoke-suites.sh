@@ -7,7 +7,7 @@
 #   scripts/smoke-suites.sh "mysql, mcp"       ["mysql","mcp"]
 set -euo pipefail
 
-known=(mysql postgresql mcp)
+known=(mysql postgresql mcp mongodb)
 requested="$(printf '%s' "${1:-}" | tr '[:upper:]' '[:lower:]' | tr -d ' ')"
 
 IFS=',' read -r -a tokens <<< "${requested}"

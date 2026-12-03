@@ -21,6 +21,7 @@ lifecycle_provider() {
   case "$1" in
     mysql) printf '%s' "${LIFECYCLE_MYSQL_PROVIDER}" ;;
     postgresql) printf '%s' "${LIFECYCLE_POSTGRESQL_PROVIDER}" ;;
+    mongodb) printf 'percona-server-mongodb' ;;
     *)
       echo "Unknown engine '$1', want mysql or postgresql" >&2
       return 1
@@ -37,6 +38,7 @@ lifecycle_engine_label() {
   case "$1" in
     mysql) printf 'MySQL' ;;
     postgresql) printf 'PostgreSQL' ;;
+    mongodb) printf 'MongoDB' ;;
     *)
       echo "Unknown engine '$1', want mysql or postgresql" >&2
       return 1

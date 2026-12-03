@@ -95,6 +95,7 @@ LAB_SPOKE_WORKERS="${LAB_SPOKE_WORKERS:-4}"
 ENGINE="${ENGINE:-mysql}"
 DUMP=false
 LAB_ONLY=false
+SPIKE_MONGODB=false
 usage() {
   echo "usage: $(basename "$0") [--engine mysql|postgresql] [--lab-only] [--dump]" >&2
   exit 2
@@ -103,6 +104,7 @@ while [[ $# -gt 0 ]]; do
   case "$1" in
     --dump) DUMP=true ;;
     --lab-only) LAB_ONLY=true ;;
+    --spike-mongodb-pmm) SPIKE_MONGODB=true ;;
     --engine)
       [[ $# -ge 2 ]] || usage
       ENGINE="$2"
@@ -957,6 +959,13 @@ wait_stay_gone() {
     echo "  Instance ${name} stayed gone"
   done
 }
+
+if [[ "${SPIKE_MONGODB}" == true ]]; then
+  PDS_RULE_COUNT=13
+  # shellcheck source=spike-mongodb-pmm.sh
+  source "${REPO_ROOT}/scripts/spike-mongodb-pmm.sh"
+  exit 0
+fi
 
 step "create a ${ENGINE_LABEL} Dev database"
 wait_environment_monitored "${SPOKE_CLUSTER}"

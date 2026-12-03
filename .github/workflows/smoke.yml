@@ -45,7 +45,7 @@ jobs:
   hub-smoke:
     needs: plan
     runs-on: ubuntu-latest
-    timeout-minutes: 90
+    timeout-minutes: 150
     strategy:
       fail-fast: false
       matrix:
@@ -125,8 +125,12 @@ jobs:
       # The suite name is the engine. PostgreSQL runs the lifecycle without the
       # MySQL-only alert and unmodeled-field steps, and includes restore.
       - name: hub smoke, ${{ matrix.suite }}
-        if: matrix.suite != 'mcp'
+        if: matrix.suite != 'mcp' && matrix.suite != 'mongodb'
         run: scripts/hub-smoke.sh --engine "${SUITE}"
+
+      - name: spike, MongoDB through monitoring
+        if: matrix.suite == 'mongodb'
+        run: scripts/hub-smoke.sh --engine mongodb --spike-mongodb-pmm
 
       - name: hub smoke, lab only
         if: matrix.suite == 'mcp'
