@@ -126,7 +126,18 @@ jobs:
       # MySQL-only alert and unmodeled-field steps, and includes restore.
       - name: hub smoke, ${{ matrix.suite }}
         if: matrix.suite != 'mcp'
+        env:
+          SPIKE_BC448: "true"
+          SPIKE_OUT: /tmp/bc448
         run: scripts/hub-smoke.sh --engine "${SUITE}"
+
+      - name: spike dump
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: bc448-${{ matrix.suite }}
+          path: /tmp/bc448
+          if-no-files-found: ignore
 
       - name: hub smoke, lab only
         if: matrix.suite == 'mcp'

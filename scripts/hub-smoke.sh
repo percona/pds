@@ -958,6 +958,116 @@ wait_stay_gone() {
   done
 }
 
+# Scratch scenario for the MongoDB scheduled backup spike. Two MongoDB Dev
+# databases on a three minute schedule that keeps 2 copies:
+#   bk-  made through the API: no provider retention, the agent prunes
+#   ct-  a copy of its Instance the agent does not manage, with the provider's
+#        count retention, as the spike reproduced it
+# Nothing fails on the outcome: the evidence is the dump at the end.
+if [[ "${SPIKE_BC448:-}" == true ]]; then
+  out="${SPIKE_OUT:-/tmp/bc448}"
+  mkdir -p "${out}"
+  redact() { lifecycle_redact_stream | sed -E 's#mongodb(\+srv)?://[^[:space:]"]+#mongodb://[redacted]#g'; }
+  pds_name="bk-$(date +%s)"
+  ctl_name="ct-$(date +%s)"
+  step "create a MongoDB Dev database through the API"
+  api_call POST /api/databases "$(printf '{"name":"%s","engine":"mongodb","profile":"dev","environment":"%s"}' "${pds_name}" "${SPOKE_CLUSTER}")"
+  echo "POST /api/databases answered ${API_CODE}"
+  api_json | redact; echo
+  require_code "${API_CODE}" 201 "POST /api/databases"
+  pds_id="$(lifecycle_string_field "$(api_json)" id)" || fail_api "no id"
+  NAMESPACE="$(lifecycle_string_field "$(api_json)" namespace)" || fail_api "no namespace"
+  wait_instance "${pds_name}"
+  wait_ready "${pds_id}"
+
+  step "set an hourly schedule keeping 2 copies through the API"
+  api_call POST "/api/databases/${pds_id}/backup-schedule" '{"period":"hourly","minute":0,"retentionCopies":2}'
+  echo "POST backup-schedule answered ${API_CODE}"
+  api_json | redact; echo
+  require_code "${API_CODE}" 200 "POST backup schedule"
+  cron=""
+  for _ in $(seq 1 60); do
+    cron="$(spoke_kube -n "${NAMESPACE}" get "${LIFECYCLE_INSTANCE_GVK}" "${pds_name}" -o jsonpath='{.spec.backup.storages[0].schedules[0].cron}' 2>/dev/null || true)"
+    [[ "${cron}" == "0 * * * *" ]] && break
+    sleep 10
+  done
+  [[ "${cron}" == "0 * * * *" ]] || fail_step "the schedule did not reach the Instance (cron '${cron}')"
+  echo "Instance as PDS wrote it:"
+  spoke_kube -n "${NAMESPACE}" get "${LIFECYCLE_INSTANCE_GVK}" "${pds_name}" -o json \
+    | python3 -c 'import json,sys; d=json.load(sys.stdin); print(json.dumps({"annotations":d["metadata"].get("annotations"),"labels":d["metadata"].get("labels"),"backup":d["spec"].get("backup")},indent=1))'
+
+  step "suspend Flux and shorten the schedule to every 3 minutes"
+  flux --context "kind-${SPOKE_CLUSTER}" -n flux-system suspend kustomization --all
+  spoke_kube -n "${NAMESPACE}" patch "${LIFECYCLE_INSTANCE_GVK}" "${pds_name}" --type=json \
+    -p '[{"op":"replace","path":"/spec/backup/storages/0/schedules/0/cron","value":"*/3 * * * *"}]'
+  spoke_kube -n "${NAMESPACE}" get "${LIFECYCLE_INSTANCE_GVK}" "${pds_name}" -o json | python3 -c '
+import json,sys
+d=json.load(sys.stdin)
+spec=d["spec"]
+sched=spec["backup"]["storages"][0]["schedules"][0]
+sched["retention"]={"type":"count","count":2}
+doc={"apiVersion":d["apiVersion"],"kind":"Instance","metadata":{"name":sys.argv[1],"namespace":d["metadata"]["namespace"]},"spec":spec}
+json.dump(doc,sys.stdout)' "${ctl_name}" > "${out}/ctl-instance.json"
+  spoke_kube apply -f "${out}/ctl-instance.json"
+  echo "control Instance ${ctl_name}: same spec, provider count retention 2, no managed-by label"
+  phase=""
+  for _ in $(seq 1 60); do
+    phase="$(spoke_kube -n "${NAMESPACE}" get "${LIFECYCLE_INSTANCE_GVK}" "${ctl_name}" -o jsonpath='{.status.phase}' 2>/dev/null || true)"
+    [[ "${phase}" == "Ready" ]] && break
+    sleep 10
+  done
+  echo "control phase ${phase}"
+  start="$(date -u +%FT%TZ)"
+  echo "observing from ${start} for ${SPIKE_WATCH:-1500}s"
+
+  step "watch the schedules run"
+  end=$(( $(date +%s) + ${SPIKE_WATCH:-1500} ))
+  while (( $(date +%s) < end )); do
+    echo "--- $(date -u +%T)"
+    spoke_kube -n "${NAMESPACE}" get backups.backup.openeverest.io \
+      -o custom-columns='NAME:.metadata.name,SCHEDULE:.spec.scheduleName,INSTANCE:.spec.origin.instanceRef.name,STATE:.status.state,CREATED:.metadata.creationTimestamp,COMPLETED:.status.completedAt' 2>&1 || true
+    sleep 60
+  done
+
+  step "dump"
+  op_ns_deploy="$(spoke_kube get deploy -A --no-headers | awk '/mongodb-operator|psmdb-operator/ {print $1" "$2; exit}')"
+  prov="$(spoke_kube get deploy -A --no-headers | awk '/provider.*mongodb|mongodb.*provider/ {print $1" "$2; exit}')"
+  {
+    echo "=== window ${start} to $(date -u +%FT%TZ)"
+    for n in "${pds_name}" "${ctl_name}"; do
+      echo "=== Instance ${n}: annotations, spec.backup, phase"
+      spoke_kube -n "${NAMESPACE}" get "${LIFECYCLE_INSTANCE_GVK}" "${n}" -o json \
+        | python3 -c 'import json,sys; d=json.load(sys.stdin); print(json.dumps({"annotations":d["metadata"].get("annotations"),"backup":d["spec"].get("backup"),"phase":(d.get("status") or {}).get("phase")},indent=1))'
+      echo "=== PerconaServerMongoDB ${n} spec.backup.tasks"
+      spoke_kube -n "${NAMESPACE}" get perconaservermongodbs.psmdb.percona.com "${n}" -o jsonpath='{.spec.backup.tasks}'
+      echo
+    done
+    echo "=== OpenEverest Backups"
+    spoke_kube -n "${NAMESPACE}" get backups.backup.openeverest.io \
+      -o custom-columns='NAME:.metadata.name,SCHEDULE:.spec.scheduleName,INSTANCE:.spec.origin.instanceRef.name,STATE:.status.state,CREATED:.metadata.creationTimestamp,COMPLETED:.status.completedAt'
+    echo "=== operator backups"
+    spoke_kube -n "${NAMESPACE}" get perconaservermongodbbackups.psmdb.percona.com \
+      -o custom-columns='NAME:.metadata.name,CLUSTER:.spec.clusterName,ANCESTOR:.metadata.labels.percona\.com/backup-ancestor,TYPE:.metadata.labels.percona\.com/backup-type,STATE:.status.state,CREATED:.metadata.creationTimestamp,START:.status.start,COMPLETED:.status.completed,OWNER:.metadata.ownerReferences[0].kind'
+    for n in "${pds_name}" "${ctl_name}"; do
+      echo "=== pbm list on ${n}-rs0-0"
+      spoke_kube -n "${NAMESPACE}" exec "${n}-rs0-0" -c backup-agent -- pbm list 2>&1 || true
+      echo "=== pbm status on ${n}-rs0-0"
+      spoke_kube -n "${NAMESPACE}" exec "${n}-rs0-0" -c backup-agent -- pbm status 2>&1 || true
+    done
+    echo "=== operator ${op_ns_deploy}: backup lines"
+    spoke_kube -n "${op_ns_deploy%% *}" logs "deploy/${op_ns_deploy##* }" --since=2h 2>&1 \
+      | grep -E 'Starting backup|Sending backup command|deleteBackup|Backup deleted|delete backup|failed' | tail -n 400 || true
+    echo "=== operator: times each backup name was sent to PBM"
+    spoke_kube -n "${op_ns_deploy%% *}" logs "deploy/${op_ns_deploy##* }" --since=2h 2>&1 \
+      | grep 'Sending backup command' | grep -oE '(cron|bk|ct)-[a-z0-9-]+' | sort | uniq -c || true
+    echo "=== provider ${prov}: backup lines"
+    spoke_kube -n "${prov%% *}" logs "deploy/${prov##* }" --since=2h 2>&1 | grep -i -E 'backup|mirror' | tail -n 200 || true
+    echo "=== agent: backup lines"
+    spoke_kube -n "${HUB_NS}" logs deploy/pds-adapter --since=2h 2>&1 | grep -i -E 'backup|prune|retention' | tail -n 200 || true
+  } 2>&1 | redact | tee "${out}/dump.txt"
+  exit 0
+fi
+
 step "create a ${ENGINE_LABEL} Dev database"
 wait_environment_monitored "${SPOKE_CLUSTER}"
 stamp="$(date +%s)"
