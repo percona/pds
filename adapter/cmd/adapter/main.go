@@ -24,6 +24,7 @@ import (
 	"github.com/percona/pds/adapter/internal/client/everest"
 	"github.com/percona/pds/adapter/internal/client/github"
 	"github.com/percona/pds/adapter/internal/client/kube"
+	"github.com/percona/pds/adapter/internal/client/mongo"
 	"github.com/percona/pds/adapter/internal/client/pmm"
 	"github.com/percona/pds/adapter/internal/client/ses"
 	"github.com/percona/pds/adapter/internal/client/tailnet"
@@ -1189,6 +1190,7 @@ func environmentOptions(ctx context.Context, cfg config.Config, everestClient *e
 			logger.WarnContext(ctx, "volume size read failed", slog.String("cause", err.Error()))
 		}
 	}
+	opts.BackupAgents = mongodb.NewBackupAgentSweeper(environment, mongo.New()).Sweep
 	opts.Retain = backupRetention(cfg, everestClient, environment)
 	opts.Credentials = newUsersSecrets(environment)
 	opts.Rotate = newRotateUsers(everestClient, environment)

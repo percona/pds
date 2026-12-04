@@ -15,7 +15,7 @@ another module needs to import something. Tests sit next to the code.
 | `cmd/adapter` | The binary: configuration, wiring, roles, and the `adapter organization` command |
 | `internal/api` | HTTP: the chi router in `server.go`, handlers, `AppError` and `Respond`, the session guard, and the embedded join scripts and cloud connection template |
 | `internal/service` | Business logic. Services decide, call clients and return domain errors |
-| `internal/client/*` | One package per downstream: `everest`, `pmm`, `servicenow`, `github`, `claude`, `cursor`, `ses`, and `kube`, the only package that talks to the Kubernetes API, `clientmeta`, which fetches an OAuth client's metadata document, `aws`, which assumes a cloud connection's role and makes, reads, changes and sweeps what a managed environment owns, and `backupkey`, which the agent runs inside the environment to make its backup IAM user |
+| `internal/client/*` | One package per downstream: `everest`, `pmm`, `servicenow`, `github`, `claude`, `cursor`, `ses`, and `kube`, the only package that talks to the Kubernetes API, `clientmeta`, which fetches an OAuth client's metadata document, `aws`, which assumes a cloud connection's role and makes, reads, changes and sweeps what a managed environment owns, `backupkey`, which the agent runs inside the environment to make its backup IAM user, and `mongo`, the agent's one connection into a customer's MongoDB database, which deletes stale backup agent statuses and nothing else |
 | `internal/engine` | The engine plugin contract, the registry, and engine errors. `oe` is the shared OpenEverest implementation; `mysql`, `postgresql` and `mongodb` are its flavors |
 | `internal/hub` | Hub state: environment inventory, join tokens, the work queue, and the two Git stores (GitHub, or a local directory) |
 | `internal/agent` | The `agent` role: the heartbeat loop and the work it runs locally |
@@ -31,7 +31,8 @@ another module needs to import something. Tests sit next to the code.
 | `internal/platform` | Kubernetes event facts the heartbeat and timelines read |
 
 Libraries: chi, go-playground/validator, `log/slog`, GORM with the PostgreSQL
-driver, client-go, OpenFeature, `golang.org/x/crypto`, the MCP Go SDK, testify. Use them;
+driver, client-go, OpenFeature, `golang.org/x/crypto`, the MCP Go SDK, the MongoDB Go driver
+(`internal/client/mongo` only), testify. Use them;
 do not add a second library for the same job.
 
 ## Handlers stay thin
