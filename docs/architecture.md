@@ -549,6 +549,26 @@ nothing else. Scaling down leaves the volumes of the removed members until the
 database is deleted, and scaling up again reuses them, which the scale dialog
 says.
 
+Scaling a MongoDB database down can leave it Updating for good. Each member's
+backup agent keeps a status in `admin.pbmAgents`, and the agent of a removed
+member is stopped before it deletes its status. That status was written after
+the member left the replica set, so it carries an error. The operator keeps the
+database initializing while any status carries an error, stale or not, and
+starts no backup until it is ready, while the backup tool deletes stale statuses
+only when a backup runs. So each beat the agent looks at the MongoDB databases
+that read Updating or Provisioning and reads their `PerconaServerMongoDB`.
+`mongodb.BackupAgentSweeper` acts only on one the operator holds initializing
+while its replica set is the size asked for and every member is ready. For that
+database it signs in to the replica set as the database administrator, with
+the login the agent already reads from OpenEverest for the connection panel, so
+the agent gains no Kubernetes grant. It then deletes the statuses whose
+heartbeat is more than 35 seconds behind the replica set's cluster time. That
+is the backup tool's own garbage collection rule, and every running agent
+rewrites its status every five seconds, so a live agent's status is never
+deleted. Nothing else in the database is read or written. A database it tried
+waits a minute before the next try, doubling to fifteen minutes while it stays
+stuck. The agent logs how many statuses it deleted for each database.
+
 A MongoDB backup is logical only, and it is deleted with the database: deleting
 the database deletes its backups from the backup storage. The engine version is
 the provider's default, and the console shows what the provider reports. Each
