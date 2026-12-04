@@ -1,11 +1,20 @@
 import { StrictMode } from "react";
-import { createRoot } from "react-dom/client";
+import { createRoot, hydrateRoot } from "react-dom/client";
 // First, so the layer order in index.css is set before the demo stylesheets declare theirs.
 import "./index.css";
-import { App } from "./App";
+import { pageForPath } from "./lib/pages";
+import { Root } from "./root";
 
-createRoot(document.getElementById("root")!).render(
+const container = document.getElementById("root")!;
+const app = (
   <StrictMode>
-    <App />
-  </StrictMode>,
+    <Root page={pageForPath(window.location.pathname)?.id} />
+  </StrictMode>
 );
+
+// The build prerenders every page into its HTML; the dev server sends an empty root.
+if (container.hasChildNodes()) {
+  hydrateRoot(container, app);
+} else {
+  createRoot(container).render(app);
+}

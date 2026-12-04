@@ -127,11 +127,62 @@ describe("CreateDatabasePage", () => {
 
     renderWithProviders(<AppRoutes />, { route: "/environments/spoke-typo/new" });
 
-    expect(await screen.findByText("This environment is not on the list.")).toBeInTheDocument();
-    expect(
-      screen.getByText((_, node) => node?.textContent === "No environment named spoke-typo"),
-    ).toBeInTheDocument();
+    expect(await screen.findByText("No such environment")).toBeInTheDocument();
+    expect(screen.getByText("Nothing called spoke-typo is connected to PDS.")).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: "View environments" })).toHaveAttribute(
+      "href",
+      "/environments",
+    );
     expect(screen.queryByLabelText("Name")).not.toBeInTheDocument();
+  });
+
+  it("offers no form until a new environment has reported in", async () => {
+    stubApi((url) => {
+      if (url === "/api/environments") {
+        return jsonResponse({ environments: [{ name: "spoke-a", status: "pending" }] });
+      }
+
+      return jsonResponse(greenStatus);
+    });
+
+    renderWithProviders(<AppRoutes />, { route: "/environments/spoke-a/new" });
+
+    expect(await screen.findByText("Not available yet")).toBeInTheDocument();
+    expect(
+      screen.getByText("You can create databases once spoke-a has reported in."),
+    ).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: "Open environment" })).toHaveAttribute(
+      "href",
+      "/environments/spoke-a",
+    );
+    expect(screen.queryByLabelText("Name")).not.toBeInTheDocument();
+  });
+
+  it("keeps the form for an environment that stopped reporting, and says when it applies", async () => {
+    stubApi((url) => {
+      if (url === "/api/environments") {
+        return jsonResponse({
+          environments: [
+            {
+              name: "spoke-a",
+              status: "unreachable",
+              lastSeen: new Date(Date.now() - 3 * 3_600_000).toISOString(),
+            },
+          ],
+        });
+      }
+
+      return jsonResponse(greenStatus);
+    });
+
+    renderWithProviders(<AppRoutes />, { route: "/environments/spoke-a/new" });
+
+    const notice = await screen.findByRole("status");
+    expect(notice).toHaveTextContent("spoke-a is not reporting");
+    expect(notice).toHaveTextContent(
+      "Last seen 3 hours ago. A database you create now is applied when it reconnects.",
+    );
+    expect(screen.getByLabelText("Name")).toBeInTheDocument();
   });
 
   it("creates on a hub with no credential of its own, because the session is the cookie", async () => {
@@ -199,9 +250,7 @@ describe("CreateDatabasePage", () => {
     expect(await screen.findByLabelText("Name")).toBeInTheDocument();
     expect(screen.getByRole("radio", { name: "Dev" })).toBeInTheDocument();
     expect(
-      screen.getByText(
-        "A MySQL, PostgreSQL, or MongoDB database on this Kubernetes cluster. On spoke-a.",
-      ),
+      screen.getByText("A MySQL, PostgreSQL, or MongoDB database on spoke-a."),
     ).toBeInTheDocument();
     expect(
       screen.queryByText("Databases cannot be created until these checks pass."),
@@ -245,9 +294,13 @@ describe("CreateDatabasePage", () => {
     expect(await screen.findByText("Usually 6 to 12 minutes")).toBeInTheDocument();
     expect(screen.getByRole("heading", { level: 1 })).toHaveTextContent("Creating orders-dev");
     expect(screen.getByTestId("provisioning-step-volumes")).toHaveTextContent("Creating volumes");
+    expect(screen.getByTestId("provisioning-step-volumes")).toHaveTextContent("In progress");
+    expect(screen.getByTestId("provisioning-step-database")).toHaveTextContent("Starting database");
+    expect(screen.getByTestId("provisioning-step-app-user")).toHaveTextContent("Creating app user");
+    expect(screen.getByTestId("provisioning-step-app-user")).toHaveTextContent("Waiting");
   });
 
-  it("lands on connect once the connection is published", async () => {
+  it("opens the overview on connect once the connection is published", async () => {
     const ready = createMockDatabase({
       id: "spoke-a/pds.orders-dev",
       name: "orders-dev",
@@ -276,12 +329,12 @@ describe("CreateDatabasePage", () => {
 
     renderWithProviders(<AppRoutes />, { route: "/databases/spoke-a/pds.orders-dev" });
 
-    expect(
-      await screen.findByText("mysql://app:••••••••@orders-dev.pds.svc:3306/orders-dev"),
-    ).toBeInTheDocument();
-    // The header and the card both lead to the same dialog, which is where
-    // every copy happens.
-    expect(screen.getAllByRole("button", { name: "Connect" })).toHaveLength(2);
+    expect(await screen.findByRole("button", { name: "From your laptop" })).toHaveAttribute(
+      "aria-pressed",
+      "true",
+    );
+    expect(screen.getByRole("tab", { name: "Overview" })).toHaveAttribute("aria-selected", "true");
+    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
   });
 
   it("keeps the user on the form when the adapter rejects the name", async () => {
@@ -335,8 +388,12 @@ describe("DatabasesPage", () => {
 
     renderWithProviders(<AppRoutes />, { route: "/environments/spoke-a" });
 
-    const create = await screen.findByRole("link", { name: "Create database" });
-    expect(create).toHaveAttribute("href", "/environments/spoke-a/new");
+    // The environment page offers it in its header and in an empty list.
+    const links = await screen.findAllByRole("link", { name: "Create database" });
+    for (const link of links) {
+      expect(link).toHaveAttribute("href", "/environments/spoke-a/new");
+    }
+    const create = links[0]!;
 
     await userEvent.click(create);
 

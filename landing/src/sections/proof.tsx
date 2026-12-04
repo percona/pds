@@ -4,7 +4,7 @@ import { SectionHeading } from "@/components/section-heading";
 import { Badge } from "@/components/ui/badge";
 import { engineNames } from "@/lib/configurator";
 import { sectionIds } from "@/lib/site";
-import { cn } from "@/lib/utils";
+import { cn, textLink } from "@/lib/utils";
 import { AgentTerminal } from "./agent-terminal";
 
 // Every figure is rounded down and links to the public page it was read from. Stars count interest in the open source projects PDS is built on,
@@ -36,9 +36,6 @@ const facts = [
   "+3,000 consulting and support customers",
 ];
 
-const textLink =
-  "rounded-sm font-medium text-foreground underline underline-offset-4 hover:text-primary";
-
 export function Proof() {
   return (
     <section
@@ -63,7 +60,7 @@ export function Proof() {
               for monitoring.
             </li>
             <li>
-              <a href="http://openeverest.io" rel="noreferrer" className={textLink}>
+              <a href="https://openeverest.io" rel="noreferrer" className={textLink}>
                 OpenEverest
               </a>
               , the open-source database management platform that provides the underlying

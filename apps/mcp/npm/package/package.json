@@ -1,7 +1,18 @@
 {
   "name": "@gas-lab/pds-mcp",
   "version": "0.0.0-dev",
-  "description": "Lets AI agents use the Percona Database Service control plane",
+  "description": "Lets AI agents use the Percona Database Service control plane, by Percona",
+  "keywords": [
+    "mcp",
+    "model-context-protocol",
+    "mysql",
+    "postgresql",
+    "kubernetes",
+    "eks",
+    "dbaas",
+    "percona"
+  ],
+  "homepage": "https://pds.percona.com/ai-agents/",
   "mcpName": "io.github.percona/pds-mcp",
   "license": "Apache-2.0",
   "type": "module",

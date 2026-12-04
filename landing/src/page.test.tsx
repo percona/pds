@@ -93,6 +93,16 @@ describe("Landing page text and motion", () => {
     }
   });
 
+  it("offers the team's address for questions and feedback in the footer", () => {
+    const { container } = render(<App />);
+    const footer = container.querySelector("footer")!;
+
+    expect(within(footer).getByRole("link", { name: "Questions or feedback" })).toHaveAttribute(
+      "href",
+      "mailto:pds@percona.com",
+    );
+  });
+
   it("carries the experimental disclaimer in the footer", () => {
     const { container } = render(<App />);
     const footer = container.querySelector("footer")!;
@@ -120,7 +130,7 @@ describe("Landing page text and motion", () => {
     );
     expect(within(section).getByRole("link", { name: "OpenEverest" })).toHaveAttribute(
       "href",
-      "http://openeverest.io",
+      "https://openeverest.io",
     );
     expect(section).toHaveTextContent(
       "the open-source database management platform that provides the underlying Kubernetes-based database provisioning and management capabilities",

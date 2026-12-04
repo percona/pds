@@ -21,8 +21,10 @@ import (
 
 // Email is the message this adapter sends. Only the fields it uses exist.
 type Email struct {
-	From    string
-	To      []string
+	From string
+	To   []string
+	// ReplyTo is where an answer goes instead of From. Empty leaves it unset.
+	ReplyTo []string
 	Subject string
 	Text    string
 }
@@ -77,6 +79,7 @@ func (c *Client) Send(ctx context.Context, email Email) error {
 	_, err := c.api.SendEmail(ctx, &sesv2.SendEmailInput{
 		FromEmailAddress: aws.String(email.From),
 		Destination:      &types.Destination{ToAddresses: email.To},
+		ReplyToAddresses: email.ReplyTo,
 		Content: &types.EmailContent{Simple: &types.Message{
 			Subject: &types.Content{Data: aws.String(email.Subject), Charset: aws.String("UTF-8")},
 			Body:    &types.Body{Text: &types.Content{Data: aws.String(email.Text), Charset: aws.String("UTF-8")}},

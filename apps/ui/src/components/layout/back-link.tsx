@@ -27,10 +27,11 @@ export function BackLink() {
     <div className="mb-6">
       <Link
         to={parent.to}
+        aria-label={`Back to ${parent.label}`}
         className="-ml-1 inline-flex items-center gap-1 rounded-md px-1 text-sm text-muted-foreground hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
       >
         <ChevronLeft className="size-4" strokeWidth={1.5} aria-hidden="true" />
-        Back to {parent.label}
+        <span className={parent.mono ? "font-mono" : undefined}>{parent.label}</span>
       </Link>
     </div>
   );
