@@ -778,12 +778,14 @@ wait_monitored() {
   done
 }
 
-# Waits until Grafana in PMM lists all nine PDS rules with health ok. A rule
-# with a wrong series or syntax reads as no data, which the rules treat as
+# Waits until Grafana in PMM lists all thirteen PDS rules, four for each engine
+# and one for the nodes under them, with health ok. Every engine's rules load
+# on every environment, whatever engine the run creates. A rule with a wrong
+# series or syntax reads as no data, which the rules treat as
 # healthy, so only the rule list says Grafana loaded and evaluated them. The
 # admin password goes to curl on stdin, never on a command line.
 PMM_ADMIN_SECRET="${PMM_ADMIN_SECRET:-pmm-secret}"
-PDS_RULE_COUNT=9
+PDS_RULE_COUNT=13
 wait_alert_rules_healthy() {
   local deadline=$(( $(date +%s) + ALERT_TIMEOUT ))
   local pass body
