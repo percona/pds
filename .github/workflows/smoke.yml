@@ -10,6 +10,7 @@ name: smoke
 # one suite does not wait for or cancel the others:
 #   mysql        the MySQL lifecycle
 #   postgresql   the PostgreSQL lifecycle
+#   mongodb      the MongoDB lifecycle
 #   mcp          a lab with a connected environment and no database lifecycle,
 #                then the MCP binary's contract tests against its hub
 #   flux         a lab whose environment is bootstrapped the way the control
@@ -21,8 +22,8 @@ on:
   workflow_dispatch:
     inputs:
       suites:
-        description: "Suites to run, comma separated: mysql, postgresql, mcp, flux"
-        default: "mysql,postgresql,mcp,flux"
+        description: "Suites to run, comma separated: mysql, postgresql, mongodb, mcp, flux"
+        default: "mysql,postgresql,mongodb,mcp,flux"
         required: true
 
 jobs:
@@ -37,7 +38,7 @@ jobs:
       - name: choose the suites
         id: plan
         env:
-          REQUESTED: ${{ inputs.suites || 'mysql,postgresql,mcp,flux' }}
+          REQUESTED: ${{ inputs.suites || 'mysql,postgresql,mongodb,mcp,flux' }}
         run: |
           suites="$(scripts/smoke-suites.sh "${REQUESTED}")"
           echo "suites=${suites}" >> "${GITHUB_OUTPUT}"
@@ -135,8 +136,10 @@ jobs:
       - name: npm ci
         run: npm ci
 
-      # The suite name is the engine. PostgreSQL runs the lifecycle without the
-      # MySQL-only alert and unmodeled-field steps, and includes restore.
+      # The suite name is the engine. PostgreSQL and MongoDB run the lifecycle
+      # without the MySQL-only alert and unmodeled-field steps, and include
+      # restore. MongoDB also writes a document before the backup and reads it
+      # from the restore copy.
       - name: hub smoke, ${{ matrix.suite }}
         if: matrix.suite != 'mcp' && matrix.suite != 'flux'
         run: scripts/hub-smoke.sh --engine "${SUITE}"
