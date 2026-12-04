@@ -246,7 +246,7 @@ func TestCreateTakesAMongoDBNameOf22Characters(t *testing.T) {
 	require.NoError(t, err)
 }
 
-func TestCreateOfMongoDBWithNoAccessStaysInsideTheKubernetesCluster(t *testing.T) {
+func TestCreateOfMongoDBWithNoAccessStaysInCluster(t *testing.T) {
 	svc, store := newMongoHub(t)
 
 	got, err := createMongoDB(svc, engine.CreateInput{})
