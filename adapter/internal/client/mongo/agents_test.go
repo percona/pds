@@ -3,6 +3,7 @@ package mongo
 import (
 	"context"
 	"errors"
+	"fmt"
 	"testing"
 	"time"
 
@@ -179,4 +180,13 @@ func TestDialFailureIsBoundedAndCarriesNoPassword(t *testing.T) {
 	require.Error(t, err)
 	assert.Less(t, time.Since(start), 5*time.Second)
 	assert.NotContains(t, err.Error(), "s3cr3t-pass")
+}
+
+// A Login printed by mistake shows where it signs in and never the password.
+func TestLoginPrintsWithoutThePassword(t *testing.T) {
+	for _, format := range []string{"%v", "%+v", "%s", "%#v"} {
+		out := fmt.Sprintf(format, login)
+		assert.NotContains(t, out, login.Password, format)
+	}
+	assert.Contains(t, fmt.Sprintf("%v", login), "databaseAdmin")
 }

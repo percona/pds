@@ -8,6 +8,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"strings"
 	"time"
 
 	"go.mongodb.org/mongo-driver/v2/bson"
@@ -36,6 +37,14 @@ type Login struct {
 	Password   string
 	ReplicaSet string
 }
+
+// String names the user and the members, never the password.
+func (l Login) String() string {
+	return fmt.Sprintf("%s@%s/%s", l.Username, strings.Join(l.Members, ","), l.ReplicaSet)
+}
+
+// GoString keeps %#v from printing the password too.
+func (l Login) GoString() string { return "mongo.Login{" + l.String() + "}" }
 
 // session is one signed in connection to a replica set's primary.
 type session interface {
