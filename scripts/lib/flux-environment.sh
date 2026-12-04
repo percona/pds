@@ -48,6 +48,32 @@ flux_environment_push_chart() {
     "oci://127.0.0.1:${FLUX_CHART_REGISTRY_PORT}/charts" --plain-http
 }
 
+# Copies the rendered pds release into the lab's Git working tree. The hub
+# adapter container runs as UID 65532 and writes clusters/<spoke>/platform/pmm
+# with mode 0755 on token creation, so on Linux the host user cannot write a
+# sibling pds directory inside platform unless platform is writable. Fall back
+# to sudo chmod when the host user does not own those directories.
+flux_environment_copy_release() {
+  local release_dir="$1" git_dir="$2" spoke="$3"
+  if [[ -z "${spoke}" || "${spoke}" == */* || "${spoke}" == *..* || "${spoke}" == -* ]]; then
+    echo "invalid environment name: ${spoke}" >&2
+    return 1
+  fi
+  local spoke_dir="${git_dir}/clusters/${spoke}"
+  local platform_dir="${spoke_dir}/platform"
+  if [[ -d "${spoke_dir}" && ! -w "${spoke_dir}" ]]; then
+    chmod -- a+rwX "${spoke_dir}" 2>/dev/null || sudo chmod -- a+rwX "${spoke_dir}"
+  fi
+  if [[ -d "${platform_dir}" && ! -w "${platform_dir}" ]]; then
+    chmod -- a+rwX "${platform_dir}" 2>/dev/null || sudo chmod -- a+rwX "${platform_dir}"
+  fi
+  if [[ -d "${platform_dir}/pds" ]]; then
+    chmod -R -- a+rwX "${platform_dir}/pds" 2>/dev/null || sudo chmod -R -- a+rwX "${platform_dir}/pds"
+  fi
+  cp -R -- "${release_dir}/." "${git_dir}/"
+  chmod -R -- a+rwX "${platform_dir}/pds" 2>/dev/null || true
+}
+
 # flux_environment_connect SPOKE STATE GIT_DIR CHART_DIR JOIN_TOKEN HUB_URL UI_PORT
 # JOIN_TOKEN is the invitation the hub minted. HUB_URL is the control plane as
 # the environment reaches it, and UI_PORT is where this host reaches it.
@@ -87,7 +113,7 @@ flux_environment_connect() {
   # source is changed before the files are copied there.
   flux_environment_chart_source "${work}/release/clusters/${spoke}/platform/pds/helmrepository.yaml" \
     "oci://${FLUX_CHART_REGISTRY}:5000/charts"
-  cp -R "${work}/release/." "${git_dir}/"
+  flux_environment_copy_release "${work}/release" "${git_dir}" "${spoke}"
   rm -f "${work}/token"
 }
 
