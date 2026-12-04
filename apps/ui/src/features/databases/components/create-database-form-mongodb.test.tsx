@@ -12,24 +12,75 @@ function submitButton() {
 }
 
 describe("CreateDatabaseForm with MongoDB offered", () => {
-  it("hides the Access choice for MongoDB and shows it again for MySQL", async () => {
+  it("starts MongoDB inside the Kubernetes cluster and offers private and public", async () => {
     renderWithProviders(<CreateDatabaseForm environment="spoke-a" onSubmit={vi.fn()} />);
-    expect(screen.getByRole("radiogroup", { name: "Access" })).toBeInTheDocument();
 
     await userEvent.click(screen.getByRole("radio", { name: /MongoDB/ }));
-    expect(screen.queryByRole("radiogroup", { name: "Access" })).not.toBeInTheDocument();
-    expect(screen.queryByText("Allowed addresses")).not.toBeInTheDocument();
+    const group = screen.getByRole("radiogroup", { name: "Access" });
+    expect(group).toContainElement(screen.getByRole("radio", { name: "Kubernetes cluster" }));
+    expect(screen.getByRole("radio", { name: "Kubernetes cluster" })).toBeChecked();
+    expect(screen.getByRole("radio", { name: "Private" })).not.toBeChecked();
     expect(
-      screen.getByText(
-        "Access from outside the Kubernetes cluster is not available for MongoDB yet.",
-      ),
+      screen.getByText("Reachable only from inside the Kubernetes cluster."),
     ).toBeInTheDocument();
-
-    await userEvent.click(screen.getByRole("radio", { name: /MySQL/ }));
-    expect(screen.getByRole("radiogroup", { name: "Access" })).toBeInTheDocument();
+    expect(screen.queryByText(/load balancer/)).not.toBeInTheDocument();
   });
 
-  it("sends no access for MongoDB", async () => {
+  it("says how many load balancers private access adds for the profile", async () => {
+    renderWithProviders(<CreateDatabaseForm environment="spoke-a" onSubmit={vi.fn()} />);
+
+    await userEvent.click(screen.getByRole("radio", { name: /MongoDB/ }));
+    await userEvent.click(screen.getByRole("radio", { name: "Private" }));
+    expect(
+      screen.getByText(
+        "Adds one load balancer per member, 1 in all, in your cloud account, billed by your cloud provider.",
+      ),
+    ).toBeInTheDocument();
+    expect(screen.getByText(/does not follow a failover/)).toBeInTheDocument();
+
+    await userEvent.click(screen.getByRole("radio", { name: /Staging/ }));
+    expect(
+      screen.getByText(
+        "Adds one load balancer per member, 3 in all, in your cloud account, billed by your cloud provider.",
+      ),
+    ).toBeInTheDocument();
+  });
+
+  it("sends public access and the allowed addresses for MongoDB", async () => {
+    const onSubmit = vi.fn();
+    renderWithProviders(<CreateDatabaseForm environment="spoke-a" onSubmit={onSubmit} />);
+
+    await userEvent.click(screen.getByRole("radio", { name: /MongoDB/ }));
+    await userEvent.click(screen.getByRole("radio", { name: "Public" }));
+    await userEvent.clear(screen.getByLabelText("Allowed addresses"));
+    await userEvent.type(screen.getByLabelText("Allowed addresses"), "203.0.113.7/32");
+    await userEvent.type(screen.getByLabelText("Name"), "orders");
+    await waitFor(() => expect(submitButton()).toBeEnabled());
+    await userEvent.click(submitButton());
+
+    await waitFor(() =>
+      expect(onSubmit).toHaveBeenCalledWith({
+        name: "orders",
+        environment: "spoke-a",
+        engine: "mongodb",
+        profile: "dev",
+        access: "public",
+        sourceRanges: ["203.0.113.7/32"],
+      }),
+    );
+  });
+
+  it("goes back to private when another engine is picked", async () => {
+    renderWithProviders(<CreateDatabaseForm environment="spoke-a" onSubmit={vi.fn()} />);
+
+    await userEvent.click(screen.getByRole("radio", { name: /MongoDB/ }));
+    await userEvent.click(screen.getByRole("radio", { name: /MySQL/ }));
+
+    expect(screen.queryByRole("radio", { name: "Kubernetes cluster" })).not.toBeInTheDocument();
+    expect(screen.getByRole("radio", { name: "Private" })).toBeChecked();
+  });
+
+  it("sends no access for MongoDB inside the Kubernetes cluster", async () => {
     const onSubmit = vi.fn();
     renderWithProviders(<CreateDatabaseForm environment="spoke-a" onSubmit={onSubmit} />);
 
@@ -48,7 +99,7 @@ describe("CreateDatabaseForm with MongoDB offered", () => {
     );
   });
 
-  it("ignores a public choice made for another engine", async () => {
+  it("starts MongoDB inside the Kubernetes cluster after a public choice for another engine", async () => {
     const onSubmit = vi.fn();
     renderWithProviders(<CreateDatabaseForm environment="spoke-a" onSubmit={onSubmit} />);
 

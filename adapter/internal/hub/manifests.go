@@ -216,7 +216,11 @@ func buildInstanceYAML(
 		}
 		spec.Components[everest.ComponentMonitoring] = monitoring
 	}
-	if exposure.External {
+	if exposure.External && p.flavor.MemberLoadBalancers {
+		eng := spec.Components[everest.ComponentEngine]
+		eng.Service = oe.LoadBalancerServiceFor(exposure, targets.OwnershipID)
+		spec.Components[everest.ComponentEngine] = eng
+	} else if exposure.External {
 		proxy := spec.Components[everest.ComponentProxy]
 		proxy.Service = oe.LoadBalancerServiceFor(exposure, targets.OwnershipID)
 		spec.Components[everest.ComponentProxy] = proxy

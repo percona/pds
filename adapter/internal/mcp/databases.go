@@ -6,12 +6,13 @@ import (
 )
 
 type connection struct {
-	Host        string `json:"host"`
-	Port        int    `json:"port"`
-	Username    string `json:"username"`
-	MaskedURI   string `json:"maskedUri,omitempty" jsonschema:"The connection string with the password hidden. Absent when that password stays on the Kubernetes cluster."`
-	SecretName  string `json:"secretName,omitempty"`
-	ServiceName string `json:"serviceName,omitempty"`
+	Host        string   `json:"host"`
+	Port        int      `json:"port"`
+	Username    string   `json:"username"`
+	Members     []string `json:"members,omitempty" jsonschema:"Every member of a MongoDB replica set, as host:port. A string with directConnection=true reaches the first one."`
+	MaskedURI   string   `json:"maskedUri,omitempty" jsonschema:"The connection string with the password hidden. Absent when that password stays on the Kubernetes cluster."`
+	SecretName  string   `json:"secretName,omitempty"`
+	ServiceName string   `json:"serviceName,omitempty"`
 }
 
 type access struct {

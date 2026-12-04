@@ -4,7 +4,6 @@ import {
   createPageDescription,
   emptyListDescription,
   engines,
-  hasAccessChoice,
   visibleEngines,
 } from "./engines";
 
@@ -22,11 +21,8 @@ describe("engines", () => {
     expect(visibleEngines.map((engine) => engine.id)).toContain("mongodb");
   });
 
-  it("limits a MongoDB name to 22 characters and gives it no Access choice", () => {
+  it("limits a MongoDB name to 22 characters", () => {
     expect(createNameLimits.mongodb?.limit).toBe(22);
-    expect(hasAccessChoice("mongodb")).toBe(false);
-    expect(hasAccessChoice("mysql")).toBe(true);
-    expect(hasAccessChoice("postgresql")).toBe(true);
   });
 
   it("names the environment from the engines that are offered", () => {

@@ -119,6 +119,33 @@ func TestMongoDBServiceNameIsEmptyOutsideTheNamespace(t *testing.T) {
 	assert.Empty(t, out.ServiceName)
 }
 
+// A member load balancer's address is outside the Kubernetes cluster, and the
+// members advertise names only the cluster resolves, so the string goes to the
+// first member alone and the driver does not look for the others.
+func TestMongoDBConnectionToLoadBalancersIsDirect(t *testing.T) {
+	t.Parallel()
+
+	const lbs = "a1.elb.us-east-1.amazonaws.com:27017,b2.elb.us-east-1.amazonaws.com:27017"
+	for _, password := range []string{"s3cr3t", "p@ss:w/rd"} {
+		p := &Plugin{flavor: MongoDB}
+		out := p.toConnection(&everest.Connection{
+			Host: lbs, Port: 27017, Username: "databaseAdmin", Password: password,
+		}, "pds", "orders-conn")
+
+		require.NotNil(t, out)
+		assert.Equal(t, "a1.elb.us-east-1.amazonaws.com", out.Host)
+		assert.Equal(t, []string{"a1.elb.us-east-1.amazonaws.com:27017", "b2.elb.us-east-1.amazonaws.com:27017"}, out.Members)
+		parsed, err := url.Parse(out.URI)
+		require.NoError(t, err)
+		assert.Equal(t, "a1.elb.us-east-1.amazonaws.com:27017", parsed.Host)
+		got, _ := parsed.User.Password()
+		assert.Equal(t, password, got)
+		assert.Equal(t, "true", parsed.Query().Get("directConnection"))
+		assert.Empty(t, parsed.Query().Get("replicaSet"))
+		assert.Equal(t, "false", parsed.Query().Get("ssl"))
+	}
+}
+
 func TestMySQLAndPostgreSQLConnectionsCarryNoMembers(t *testing.T) {
 	t.Parallel()
 

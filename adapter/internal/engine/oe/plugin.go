@@ -110,6 +110,11 @@ type Flavor struct {
 	// change it makes, not only for the first start. A database it has
 	// reported Ready is then Updating while it reports Provisioning.
 	ProvisioningIsUpdating bool
+	// MemberLoadBalancers is a provider that puts each member behind its own
+	// load balancer when the engine component's Service asks for one, because
+	// clients reach the members directly. The Service goes on the engine
+	// component, and a create that names no access gets none.
+	MemberLoadBalancers bool
 	// FinishOnly is a provider whose Backup reports only when it finished.
 	// Its creation time can precede the real start by minutes, so the start
 	// is never shown and no duration is worked out.
@@ -153,6 +158,7 @@ var MongoDB = Flavor{
 	ReplicaSet:  "rs0",
 
 	EngineOnly:             true,
+	MemberLoadBalancers:    true,
 	ProvisioningIsUpdating: true,
 	FinishOnly:             true,
 }

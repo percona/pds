@@ -48,7 +48,11 @@ func TestTheEngineListOffersMongoDBOnlyWhenTheSwitchIsOn(t *testing.T) {
 		assert.Equal(t, "Lowercase letters, digits and dashes, starting with a letter, at most 63 characters, 37 for postgresql, 22 for mongodb.", name)
 		assert.Contains(t, tool.Description, "Create a MySQL, PostgreSQL or MongoDB database")
 		assert.Contains(t, tool.Description, "engine is mysql, postgresql or mongodb")
-		assert.Contains(t, tool.Description, "no access from outside the Kubernetes cluster")
+		assert.Contains(t, tool.Description, "A MongoDB database without access stays inside the Kubernetes cluster")
+		assert.Contains(t, tool.Description, "gives each member its own load balancer")
+		assert.Contains(t, tool.Description, "directConnection=true")
+		assert.NotContains(t, tool.Description, "no access from outside")
+		assert.Contains(t, properties["access"].(map[string]any)["description"], "MongoDB")
 	}
 }
 
@@ -79,11 +83,14 @@ func TestTheGuidanceSaysWhatDiffersForMongoDBOnlyWhenTheSwitchIsOn(t *testing.T)
 	assert.Contains(t, off, "runs MySQL and PostgreSQL databases")
 	assert.Contains(t, on, "runs MySQL, PostgreSQL and MongoDB databases")
 	for _, fact := range []string{
-		"no access from outside the Kubernetes cluster", "databaseAdmin", "command document", "ssl=false",
+		"stays inside the Kubernetes cluster", "a load balancer per member",
+		"directConnection=true", "does not follow a failover",
+		"databaseAdmin", "command document", "ssl=false",
 		"replicaSet=rs0", "22 characters", "Backups are logical",
 	} {
 		assert.Contains(t, on, fact)
 	}
+	assert.NotContains(t, on, "no access from outside")
 	assert.LessOrEqual(t, len(on), maxInstructionsLength, "Claude Code cuts the instructions here")
 	assert.NotContains(t, on, "{{")
 }
@@ -97,8 +104,9 @@ func TestThePromptTakesMongoDBOnlyWhenTheSwitchIsOn(t *testing.T) {
 	on := connectAt(t, nil, auth.AccessChange, mcp.WithMongoDB(true))
 	text := promptText(t, on, "new_database", args)
 	assert.Contains(t, text, "Use mongodb.")
-	assert.Contains(t, text, "no access from outside the Kubernetes cluster")
-	assert.NotContains(t, text, "VPC")
+	assert.Contains(t, text, "its own load balancer")
+	assert.Contains(t, text, "inside the Kubernetes cluster, leave access out")
+	assert.NotContains(t, text, "no access from outside")
 	assert.Contains(t, promptText(t, on, "new_database", nil), "MySQL, PostgreSQL or MongoDB")
 
 	for _, prompt := range listedPrompts(t, on) {
@@ -213,6 +221,11 @@ func TestAMongoDBDatabaseIsDescribedWithItsConnectionAndNoPassword(t *testing.T)
 	assert.Equal(t,
 		"mongodb://databaseAdmin:••••••••@"+strings.Join(mongoMembers, ",")+"/admin?replicaSet=rs0&ssl=false",
 		connection["maskedUri"])
+	members := make([]any, 0, len(mongoMembers))
+	for _, member := range mongoMembers {
+		members = append(members, member)
+	}
+	assert.Equal(t, members, connection["members"], "a client outside the Kubernetes cluster picks a member from these")
 	assert.NotContains(t, text(t, res), passwordSentinel)
 	assert.NotContains(t, logs.String(), passwordSentinel)
 }

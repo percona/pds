@@ -32,6 +32,18 @@ const inCluster = createMockDatabase({
   connection,
 });
 
+const behindLoadBalancers = createMockDatabase({
+  ...inCluster,
+  access: { external: true, visibility: "private", address: "a1.elb.example.com" },
+  connection: {
+    host: "a1.elb.example.com",
+    port: 27017,
+    members: ["a1.elb.example.com:27017", "b2.elb.example.com:27017"],
+    username: "databaseAdmin",
+    secretName: "orders-conn",
+  },
+});
+
 const accountLine = "This account reads and writes every database and can manage users.";
 const plainLine = "The connection inside the Kubernetes cluster is not encrypted.";
 
@@ -65,6 +77,31 @@ describe("ConnectSection for MongoDB", () => {
         "mongosh 'mongodb://databaseAdmin@127.0.0.1:27017/admin?directConnection=true&ssl=false'",
       ),
     ).toBeInTheDocument();
+  });
+
+  it("gives an app outside the Kubernetes cluster every member address", async () => {
+    const user = userEvent.setup();
+    renderWithProviders(<ConnectSection database={behindLoadBalancers} />);
+
+    await user.click(screen.getByRole("button", { name: "From your app" }));
+
+    expect(screen.getByText("b2.elb.example.com:27017")).toBeInTheDocument();
+    expect(screen.getByText(/does not follow a failover/)).toBeInTheDocument();
+    expect(screen.queryByText(/replicaSet=rs0/)).not.toBeInTheDocument();
+  });
+
+  it("says a database behind member load balancers is reached one member at a time", () => {
+    renderWithProviders(<ConnectSection database={behindLoadBalancers} />);
+
+    expect(
+      screen.getByText(
+        "mongosh 'mongodb://databaseAdmin@a1.elb.example.com:27017/admin?directConnection=true&ssl=false'",
+      ),
+    ).toBeInTheDocument();
+    expect(screen.getByText(/does not follow a failover/)).toBeInTheDocument();
+    expect(screen.getByText("b2.elb.example.com:27017")).toBeInTheDocument();
+    expect(screen.getByText(/The connection is not encrypted/)).toBeInTheDocument();
+    expect(screen.queryByText(/port-forward/)).not.toBeInTheDocument();
   });
 
   it("copies a public database's string with its password, which never renders", async () => {

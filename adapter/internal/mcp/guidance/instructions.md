@@ -20,8 +20,8 @@ Percona Database Service (PDS) runs {{.EngineList}} databases on Kubernetes clus
 
 ## MongoDB
 
-- A MongoDB database has no access from outside the Kubernetes cluster yet: leave access and sourceRanges out, and tell the user only apps inside it can connect.
-- Its connection string is plain (ssl=false), names every member and carries replicaSet=rs0. The account, databaseAdmin, reads and writes every database and manages users.
+- Without access, a MongoDB database stays inside the Kubernetes cluster. Private or public access adds a load balancer per member.
+- Its string is plain (ssl=false), with replicaSet=rs0 inside. From outside it uses directConnection=true to one member, which does not follow a failover. databaseAdmin can read, write and manage users.
 - A name is at most 22 characters. Backups are logical and are deleted with the database.
 - A data tool query is a MongoDB command document in JSON, not SQL.
 {{- end}}

@@ -14,6 +14,8 @@ import {
   forwardedCliCommand,
   maskedConnectionUri,
   mongodbAccountNote,
+  mongodbDirectNote,
+  mongodbNote,
   passwordFromUri,
   portForwardCommand,
   readSecretCommand,
@@ -183,7 +185,7 @@ function PublicLaptop({ database }: { database: Database }) {
         copyWhenEmpty
         note={
           database.engine === "mongodb"
-            ? `The password is hidden. Copy the string to get the real one. ${mongodbAccountNote}`
+            ? `The password is hidden. Copy the string to get the real one. ${mongodbNote(database)}`
             : "The password is hidden. Copy the string to get the real one."
         }
         copyLabel="Copy connection string"
@@ -222,6 +224,8 @@ function PublicLaptop({ database }: { database: Database }) {
           }
         />
       </div>
+      {/* The string's note above already says what the account can do. */}
+      <MemberAddresses database={database} withAccountNote={false} />
       {ranges.length > 0 ? (
         <p className="text-xs text-muted-foreground">
           Accepts connections from{" "}
@@ -328,6 +332,7 @@ function KubectlSteps({ database }: { database: Database }) {
         Step {steps.length} asks for the password from step 2. Your kubeconfig may call the context
         something other than <span className="font-mono">{environment}</span>.
       </p>
+      <MemberAddresses database={database} withAccountNote />
       {visibilityOf(database) === "cluster" ? (
         <div className="flex items-start gap-3 rounded-lg border border-border bg-card px-4 py-3">
           <Info
@@ -400,6 +405,7 @@ function FromApp({ database }: { database: Database }) {
           </p>
         </div>
       ) : null}
+      <MemberAddresses database={database} withAccountNote />
       <p className="text-xs text-muted-foreground">
         A Secret is read only in its own namespace. For an app in another namespace, copy the Secret
         there or use your secret manager.
@@ -456,6 +462,41 @@ function FromAgent({ database }: { database: Database }) {
         <Link to="/agents">Set up an agent</Link>
       </Button>
     </>
+  );
+}
+
+/**
+ * Every member of a MongoDB database behind its own load balancer, and why a
+ * string from outside reaches only the first. A client that needs the primary
+ * swaps the address in itself, so each one is shown in full. Nothing for any
+ * other database.
+ */
+function MemberAddresses({
+  database,
+  withAccountNote,
+}: {
+  database: Database;
+  withAccountNote: boolean;
+}) {
+  const members = database.connection?.members ?? [];
+  if (database.engine !== "mongodb" || reachabilityOf(database) !== "external") {
+    return null;
+  }
+
+  return (
+    <div className="space-y-1.5">
+      <p className="text-xs text-muted-foreground">{mongodbDirectNote}</p>
+      <ul className="space-y-1">
+        {members.map((member) => (
+          <li key={member} className="break-all font-mono text-xs">
+            {member}
+          </li>
+        ))}
+      </ul>
+      {withAccountNote ? (
+        <p className="text-xs text-muted-foreground">{mongodbNote(database)}</p>
+      ) : null}
+    </div>
   );
 }
 

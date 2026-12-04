@@ -30,10 +30,6 @@ var ErrNotSupported = errors.New("that action is not available in hub mode")
 // ErrEngineNotSupported means the hub cannot write a manifest for that engine.
 var ErrEngineNotSupported = errors.New("that engine is not available in hub mode")
 
-// ErrAccessNotAvailable means a create asked for access from outside the
-// Kubernetes cluster for an engine that has none yet.
-var ErrAccessNotAvailable = errors.New("access from outside is not available for that engine")
-
 // ErrEngineNotOnEnvironment means the environment has not reported a provider
 // for the engine, so it needs an update before it can run one.
 var ErrEngineNotOnEnvironment = errors.New("the environment does not run that engine")
@@ -499,18 +495,17 @@ func createNameLimit(flavor oe.Flavor) (field string, limit int) {
 	return "", 0
 }
 
-// accessFor is the exposure a create writes. A flavor that carries the engine
-// component alone has no load balancer to put it behind, so a request that
-// names an access or an allow list is refused rather than ignored.
+// accessFor is the exposure a create writes. A flavor whose members each get
+// a load balancer stays inside the Kubernetes cluster unless the create names
+// an access, so a create that says nothing does not add one load balancer per
+// member to the customer's bill. An allow list without public access is still
+// refused, the same as for the other engines.
 func accessFor(flavor oe.Flavor, in engine.CreateInput) (engine.Exposure, error) {
-	if !flavor.EngineOnly {
-		return engine.CheckAccess(in)
-	}
-	if in.Access != "" || len(in.SourceRanges) > 0 {
-		return engine.Exposure{}, fmt.Errorf("%w: %s", ErrAccessNotAvailable, flavor.ID)
+	if flavor.MemberLoadBalancers && in.Access == "" && len(in.SourceRanges) == 0 {
+		return engine.Exposure{}, nil
 	}
 
-	return engine.Exposure{}, nil
+	return engine.CheckAccess(in)
 }
 
 // requireEngine refuses an engine the environment's last beat did not name.
