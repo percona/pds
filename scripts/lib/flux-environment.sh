@@ -74,6 +74,17 @@ flux_environment_copy_release() {
   chmod -R -- a+rwX "${platform_dir}/pds" 2>/dev/null || true
 }
 
+# Seeds the placeholder S3 credential Secret the managed release's
+# pds-s3-backup post-install Job reads. On AWS the agent writes that Secret
+# from IAM; kind has no AWS and the flux suite never runs a backup against it.
+flux_environment_seed_backup_secret() {
+  local context="$1"
+  kubectl --context "${context}" -n everest-system create secret generic pds-s3 \
+    --from-literal=AWS_ACCESS_KEY_ID=smoke \
+    --from-literal=AWS_SECRET_ACCESS_KEY=smoke \
+    --dry-run=client -o yaml | kubectl --context "${context}" apply -f - >/dev/null
+}
+
 # flux_environment_connect SPOKE STATE GIT_DIR CHART_DIR JOIN_TOKEN HUB_URL UI_PORT
 # JOIN_TOKEN is the invitation the hub minted. HUB_URL is the control plane as
 # the environment reaches it, and UI_PORT is where this host reaches it.
@@ -108,6 +119,8 @@ flux_environment_connect() {
     --ca-file "${work}/ca.crt" --token-file "${work}/token" --enrollment "${work}/enrollment.json" \
     --git-dir "${work}/release" --hub-url "${hub_url}" \
     --image-repository "${ADAPTER_IMAGE}" --image-tag "${TAG}" --chart-version "${version}"
+
+  flux_environment_seed_backup_secret "${context}"
 
   # The sync loop publishes whatever it finds in the Git tree, so the chart
   # source is changed before the files are copied there.

@@ -127,4 +127,32 @@ if flux_environment_copy_release "${release_ok}" "${git_ok}" "../escape" 2>/dev/
 fi
 pass copy-release-refuses-unsafe-environment-name
 
+# The managed release enables the S3 BackupStorage hook, which requires Secret
+# pds-s3 in everest-system with AWS_ACCESS_KEY_ID and AWS_SECRET_ACCESS_KEY.
+if ! bash -c '
+set -euo pipefail
+# shellcheck source=flux-environment.sh
+source "$1"
+calls="$2/kubectl-calls"
+applied="$2/kubectl-applied"
+kubectl() {
+  printf "%s\n" "$*" >>"${calls}"
+  if [[ "$*" == *"create secret generic pds-s3"* ]]; then
+    printf "apiVersion: v1\nkind: Secret\nmetadata:\n  name: pds-s3\n"
+  elif [[ "$*" == *"apply -f -"* ]]; then
+    cat >"${applied}"
+  fi
+}
+flux_environment_seed_backup_secret "kind-spoke-a"
+grep -q -- "--context kind-spoke-a -n everest-system create secret generic pds-s3" "${calls}"
+grep -q -- "--from-literal=AWS_ACCESS_KEY_ID=" "${calls}"
+grep -q -- "--from-literal=AWS_SECRET_ACCESS_KEY=" "${calls}"
+grep -q -- "--dry-run=client -o yaml" "${calls}"
+grep -q -- "--context kind-spoke-a apply -f -" "${calls}"
+grep -qx "kind: Secret" "${applied}"
+' _ "${REPO_ROOT}/scripts/lib/flux-environment.sh" "${tmp}"; then
+  fail "seed backup secret did not apply pds-s3 in everest-system"
+fi
+pass seed-backup-secret-applies-pds-s3
+
 echo "flux-environment checks passed"
