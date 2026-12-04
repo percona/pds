@@ -100,6 +100,11 @@ type Options struct {
 	// them, and returns how many it deleted. Nil means this agent cannot, and
 	// leaves them.
 	Retain func(ctx context.Context, items []engine.Instance) (int, error)
+	// BackupAgents deletes the stale backup agent statuses that keep a
+	// MongoDB database from leaving Updating after its members went down,
+	// and returns how many it deleted for each database. Nil means this agent
+	// cannot, and leaves them.
+	BackupAgents func(ctx context.Context, items []engine.Instance) (map[string]int, error)
 	// Credentials writes a new MySQL database's users Secret before the
 	// operator generates one, so its passwords hold nothing the monitoring
 	// exporter misreads. Nil means this agent cannot, and says so: the hub
@@ -512,6 +517,7 @@ func beat(ctx context.Context, opts Options, pending []hub.WorkResult) ([]hub.Wo
 				opts.Volumes(ctx, instances)
 			}
 			retainBackups(ctx, opts, instances)
+			sweepBackupAgents(ctx, opts, instances)
 		}
 	}
 
