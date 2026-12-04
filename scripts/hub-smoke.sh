@@ -1192,10 +1192,51 @@ wait_scaled "${db_id}" "${db_name}" 1 3
 echo "Instance ${db_name} scaled: cpu 1, replicas 3"
 # A hosted runner cannot keep three members up beside the rest of the
 # lifecycle, so the database shrinks back to one before the next step.
+spike_agents() {
+  echo "  --- spike $1: admin.pbmAgents and operator state"
+  mongo_eval "${db_name}" 'const now = Math.floor(Date.now() / 1000);
+    conn.getDB("admin").getCollection("pbmAgents").find({}, {n: 1, rs: 1, hb: 1, e: 1, "pbms.ok": 1, "nodes.ok": 1, "nodes.e": 1, "stors.ok": 1, s: 1, str: 1}).forEach(function (a) {
+      print(JSON.stringify({n: a.n, rs: a.rs, hbAgeSec: a.hb ? now - a.hb.t : null, hbT: a.hb ? a.hb.t : null, e: a.e, pbms: a.pbms, nodes: a.nodes, stors: a.stors, state: a.str}));
+    });
+    print("members " + JSON.stringify(conn.getDB("admin").runCommand({replSetGetStatus: 1}).members.map(function (m) { return m.name + ":" + m.stateStr; })));' || true
+  spoke_kube -n "${NAMESPACE}" get perconaservermongodb "${db_name}" \
+    -o jsonpath='{.status.state} size={.status.size} ready={.status.ready}{"\n"}{range .status.conditions[*]}{.type}={.status} {.reason} {.message}{"\n"}{end}' 2>&1 || true
+  spoke_kube -n "${NAMESPACE}" get pods -l "app.kubernetes.io/instance=${db_name}" -o wide 2>&1 || true
+}
+spike_agents "before scale down"
+for spike_pod in "${db_name}-rs0-1" "${db_name}-rs0-2"; do
+  spoke_kube -n "${NAMESPACE}" logs -f "${spike_pod}" -c backup-agent --tail=20 \
+    > "${tmp}/${spike_pod}-backup-agent.log" 2>&1 &
+done
 api_call POST "/api/databases/${db_id}/scale" "$(lifecycle_scale_body 1 1)"
 code="${API_CODE}"
 require_code "${code}" 200 "POST scale down"
+spike_deadline=$(( $(date +%s) + 420 ))
+spike_stuck=true
+while (( $(date +%s) < spike_deadline )); do
+  sleep 30
+  spike_agents "after scale down"
+  api_call GET "/api/databases/${db_id}"
+  if [[ "$(json_field "$(api_json)" members 2>/dev/null || true)" == 1 && "$(json_field "$(api_json)" status 2>/dev/null || true)" == ready ]]; then
+    spike_stuck=false
+    break
+  fi
+done
+echo "  spike: stuck after 7 minutes: ${spike_stuck}"
+for spike_pod in "${db_name}-rs0-1" "${db_name}-rs0-2"; do
+  echo "  --- spike: last backup-agent log of ${spike_pod}"
+  tail -n 60 "${tmp}/${spike_pod}-backup-agent.log" | lifecycle_redact_stream || true
+done
+if [[ "${spike_stuck}" == true ]]; then
+  # The cleanup PBM's own AgentStatusGC does: delete agent statuses whose
+  # heartbeat is more than 35 s behind.
+  mongo_eval "${db_name}" 'const now = Math.floor(Date.now() / 1000);
+    const r = conn.getDB("admin").getCollection("pbmAgents").deleteMany({hb: {$lt: Timestamp({t: now - 35, i: 0})}});
+    print("spike gc deleted " + r.deletedCount);' || true
+  spike_agents "after gc"
+fi
 wait_scaled "${db_id}" "${db_name}" 1 1 false
+spike_agents "after ready"
 echo "Instance ${db_name} scaled: cpu 1, replicas 1"
 
 hand_id=""
