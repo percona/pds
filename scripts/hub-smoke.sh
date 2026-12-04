@@ -1197,6 +1197,8 @@ code="${API_CODE}"
 require_code "${code}" 200 "POST scale down"
 wait_scaled "${db_id}" "${db_name}" 1 1 false
 echo "Instance ${db_name} scaled: cpu 1, replicas 1"
+echo "  spike: the agent's backup agent sweep lines"
+redact_cmd spoke_kube -n "${HUB_NS}" logs deploy/pds-adapter --tail=5000 | grep -F "backup agent" || true
 
 hand_id=""
 hand_name=""
