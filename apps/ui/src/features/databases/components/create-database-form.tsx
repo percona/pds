@@ -16,12 +16,13 @@ import { createNameLimits, engineChoicePhrase, engines, visibleEngines } from ".
 import type { CreateDatabaseInput, DatabaseAccessChoice, DatabaseEngine } from "../types";
 import { EngineIcon } from "./engine-icon";
 
-// A DNS-1123 label: what Kubernetes accepts as a name and what apps resolve as
-// a hostname. The adapter checks it again; this only saves a round trip.
-const dns1123 = /^[a-z0-9]([-a-z0-9]*[a-z0-9])?$/;
+// A DNS-1035 label: the engine names a Kubernetes Service after the database,
+// and a Service name must start with a letter. The adapter checks it again;
+// this only saves a round trip.
+const databaseName = /^[a-z]([-a-z0-9]*[a-z0-9])?$/;
 
-const dns1123Message =
-  "Use lowercase letters, numbers, and dashes. Start and end with a letter or number.";
+const databaseNameMessage =
+  "Use lowercase letters, numbers, and dashes. Start with a letter and end with a letter or number.";
 
 /**
  * Where the form can put a database. Cluster is a create that sends no
@@ -55,7 +56,7 @@ const schema = z
       .trim()
       .min(1, "Enter a name.")
       .max(63, "Use 63 characters or fewer.")
-      .regex(dns1123, dns1123Message),
+      .regex(databaseName, databaseNameMessage),
     cpu: boundedInteger("CPU", "cores", resourceBounds.cpu.min, resourceBounds.cpu.max),
     memory: boundedInteger("Memory", "GB", resourceBounds.memory.min, resourceBounds.memory.max),
     storage: boundedInteger(
@@ -90,6 +91,14 @@ const schema = z
   });
 
 type CreateDatabaseFormValues = z.infer<typeof schema>;
+
+// The limit is stated before anything is typed, so a shorter engine limit is
+// not first learned from an error.
+function nameLimitHelp(engine: DatabaseEngine): string {
+  const limit = createNameLimits[engine];
+
+  return limit ? `Up to ${limit.limit} characters for ${limit.label}.` : "Up to 63 characters.";
+}
 
 // Overrides arrive as text. An empty field means "keep the profile value", so
 // it passes; anything else has to be a whole number inside the bounds.
@@ -253,7 +262,7 @@ export function CreateDatabaseForm({
         <Field
           id="database-name"
           label="Name"
-          help="Apps resolve this as the hostname. It cannot be changed later."
+          help={`Apps resolve this as the hostname. It cannot be changed later. ${nameLimitHelp(engine)}`}
           error={errors.name?.message}
         >
           {(props) => (

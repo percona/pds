@@ -133,12 +133,12 @@ test("create a MongoDB database and land on its connect steps", async ({ page })
     },
   ]);
 
-  await expect(page.getByRole("heading", { level: 1, includeHidden: true })).toContainText(
-    "orders is ready",
+  await expect(page.getByRole("button", { name: "From your laptop" })).toHaveAttribute(
+    "aria-pressed",
+    "true",
     { timeout: 15_000 },
   );
-
-  await expect(page.getByRole("dialog").getByText(mongoshCommand)).toBeVisible();
+  await expect(page.getByText(mongoshCommand)).toBeVisible();
   await expect(page.getByText(uri)).toHaveCount(0);
 });
 
@@ -149,14 +149,14 @@ test("connect shows the masked string and four commands that never print the pas
 
   await page.goto(detailRoute);
   await expect(page.getByRole("heading", { level: 1, name: "orders" })).toBeVisible();
-  await expect(page.getByText(maskedUri).first()).toBeVisible();
 
-  await page.getByTestId("database-actions").getByRole("button", { name: "Connect" }).click();
+  await expect(page.getByText(/get secret 'orders-conn'/)).toBeVisible();
+  await expect(page.getByText(/port-forward 'svc\/orders-rs0-0' '27017:27017'/)).toBeVisible();
+  await expect(page.getByText(mongoshCommand)).toBeVisible();
+  await expect(page.getByText(uri)).toHaveCount(0);
 
-  const dialog = page.getByRole("dialog");
-  await expect(dialog.getByText(/get secret 'orders-conn'/)).toBeVisible();
-  await expect(dialog.getByText(/port-forward 'svc\/orders-rs0-0' '27017:27017'/)).toBeVisible();
-  await expect(dialog.getByText(mongoshCommand)).toBeVisible();
+  await page.getByRole("button", { name: "From your app" }).click();
+  await expect(page.getByText(maskedUri)).toBeVisible();
   await expect(page.getByText(uri)).toHaveCount(0);
 });
 
@@ -220,13 +220,14 @@ test("connect to a MongoDB database behind member load balancers goes to one mem
   await stubMongoDB(page, [external]);
 
   await page.goto(detailRoute);
-  await page.getByTestId("database-actions").getByRole("button", { name: "Connect" }).click();
+  const connect = page.getByRole("region", { name: "Connect" });
+  await expect(connect.getByText(directMongosh)).toBeVisible();
+  await expect(connect.getByText(/does not follow a failover/)).toBeVisible();
+  await expect(connect.getByText(lbMembers[2] ?? "")).toBeVisible();
+  await expect(connect.getByText(/port-forward/)).toHaveCount(0);
 
-  const dialog = page.getByRole("dialog");
-  await expect(dialog.getByText(directMongosh)).toBeVisible();
-  await expect(dialog.getByText(/does not follow a failover/)).toBeVisible();
-  await expect(dialog.getByText(lbMembers[2] ?? "")).toBeVisible();
-  await expect(dialog.getByText(/port-forward/)).toHaveCount(0);
+  await connect.getByRole("button", { name: "From your app" }).click();
+  await expect(connect.getByText(lbMembers[1] ?? "")).toBeVisible();
   await expect(page.getByText(uri)).toHaveCount(0);
 });
 
@@ -273,9 +274,7 @@ for (const theme of ["light", "dark"] as const) {
     await page.screenshot({ path: `test-results/mongodb-create-${theme}.png`, fullPage: true });
 
     await page.goto(detailRoute);
-    await page.screenshot({ path: `test-results/mongodb-database-${theme}.png`, fullPage: true });
-    await page.getByTestId("database-actions").getByRole("button", { name: "Connect" }).click();
-    await expect(page.getByRole("dialog").getByText(mongoshCommand)).toBeVisible();
+    await expect(page.getByText(mongoshCommand)).toBeVisible();
     await page.screenshot({ path: `test-results/mongodb-connect-${theme}.png`, fullPage: true });
   });
 
@@ -298,8 +297,7 @@ for (const theme of ["light", "dark"] as const) {
     });
 
     await page.goto(detailRoute);
-    await page.getByTestId("database-actions").getByRole("button", { name: "Connect" }).click();
-    await expect(page.getByRole("dialog").getByText(directMongosh)).toBeVisible();
+    await expect(page.getByText(directMongosh)).toBeVisible();
     await page.screenshot({
       path: `test-results/mongodb-connect-external-${theme}.png`,
       fullPage: true,

@@ -3,9 +3,6 @@ export const allMetricKinds = ["cpu", "memory", "connections", "replication-lag"
 
 export type MetricKind = (typeof allMetricKinds)[number];
 
-/** The three minis on Overview. */
-export const overviewMetricKinds = ["cpu", "memory", "connections"] as const satisfies MetricKind[];
-
 /** The window toggle on the Metrics tab. */
 export type MetricWindow = "1h" | "24h";
 

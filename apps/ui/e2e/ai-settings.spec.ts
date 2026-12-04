@@ -38,9 +38,9 @@ for (const theme of ["light", "dark"] as const) {
 
     await page.goto("agents");
 
-    const summary = page.getByRole("region", { name: "What your organization allows" });
-    await expect(summary).toContainText("Read and change");
-    await expect(summary.getByRole("checkbox")).toHaveCount(0);
+    const summary = page.getByRole("note").filter({ hasText: "lets agents" });
+    await expect(summary).toContainText("lets agents read and change databases");
+    await expect(summary.getByRole("link", { name: "Organization settings" })).toHaveCount(0);
     await page.screenshot({ path: `test-results/ai-agents-member-${theme}.png`, fullPage: true });
   });
 }

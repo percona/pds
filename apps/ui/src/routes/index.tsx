@@ -8,9 +8,10 @@ import { ActivityPage } from "@/pages/activity";
 import { ActivityDetailPage } from "@/pages/activity-detail";
 import { AlertsPage } from "@/pages/alerts";
 import { AwsCleanupPage } from "@/pages/aws-cleanup";
-import { ChatPageRoute } from "@/pages/chat";
+import { ConnectorsPage } from "@/pages/connectors";
 import { EnvironmentsPage } from "@/pages/environments";
-import { ConnectEnvironmentPage } from "@/pages/connect-environment";
+import { ConnectAwsAccountPage } from "@/pages/connect-aws-account";
+import { CreateEnvironmentPage } from "@/pages/create-environment";
 import { CreateDatabasePage } from "@/pages/create-database";
 import { DatabaseDetailPage } from "@/pages/database-detail";
 import { DatabasesPage } from "@/pages/databases";
@@ -21,6 +22,7 @@ import { UpdateEnvironmentPage } from "@/pages/update-environment";
 import { SupportPage } from "@/pages/support";
 import { SupportTicketPage } from "@/pages/support-ticket";
 import { SettingsPage } from "@/pages/settings";
+import { TeamPage } from "@/pages/team";
 import { TeamsPage } from "@/pages/teams";
 import { UsersPage } from "@/pages/users";
 
@@ -75,7 +77,15 @@ export function AppRoutes() {
           path="environments/new"
           element={
             <Surface name="clusters">
-              <ConnectEnvironmentPage />
+              <CreateEnvironmentPage />
+            </Surface>
+          }
+        />
+        <Route
+          path="environments/aws-accounts/new"
+          element={
+            <Surface name="clusters">
+              <ConnectAwsAccountPage />
             </Surface>
           }
         />
@@ -153,6 +163,14 @@ export function AppRoutes() {
         />
         <Route path="alerts" element={<AlertsPage />} />
         <Route
+          path="connectors"
+          element={
+            <Surface name="connections">
+              <ConnectorsPage />
+            </Surface>
+          }
+        />
+        <Route
           path="support"
           element={
             <Surface name="support">
@@ -177,6 +195,14 @@ export function AppRoutes() {
           }
         />
         <Route
+          path="teams/:name"
+          element={
+            <AdminOnly>
+              <TeamPage />
+            </AdminOnly>
+          }
+        />
+        <Route
           path="users"
           element={
             <AdminOnly>
@@ -190,14 +216,6 @@ export function AppRoutes() {
             <AdminOnly>
               <SettingsPage />
             </AdminOnly>
-          }
-        />
-        <Route
-          path="chat"
-          element={
-            <Surface name="chat">
-              <ChatPageRoute />
-            </Surface>
           }
         />
         <Route

@@ -60,7 +60,10 @@ export const createNameLimits: Partial<
   mongodb: { limit: mongodbNameLimit, label: "MongoDB", reason: mongodbNameReason },
 };
 
-export const createPageDescription = `A ${joinLabels(visibleEngines, "or")} database on this Kubernetes cluster.`;
+/** What the create page says it makes, and where. */
+export function createPageDescription(environment: string): string {
+  return `A ${joinLabels(visibleEngines, "or")} database on ${environment}.`;
+}
 
 export const emptyListDescription = `Create a ${joinLabels(visibleEngines, "or")} database on this Kubernetes cluster.`;
 

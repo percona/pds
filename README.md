@@ -1,4 +1,34 @@
-# Percona Database Service
+<p align="center">
+  <img src="apps/ui/public/percona-mark.svg" width="96" alt="Percona">
+</p>
+
+<h1 align="center">Percona Database Service</h1>
+
+<h3 align="center">One control plane for MySQL and PostgreSQL on your own Kubernetes clusters.</h3>
+
+<p align="center">
+  Create, connect, scale, back up, restore and monitor databases from one UI.<br>
+  The data stays in your clusters and your backup buckets.
+</p>
+
+<p align="center">
+  <a href="LICENSE"><img src="https://img.shields.io/github/license/percona/pds" alt="License: Apache-2.0"></a>
+  <img src="https://img.shields.io/badge/status-alpha-orange" alt="Status: alpha">
+  <a href="adapter/go.mod"><img src="https://img.shields.io/github/go-mod/go-version/percona/pds?filename=adapter%2Fgo.mod" alt="Go version"></a>
+  <a href="https://github.com/percona/pds/actions/workflows/adapter.yml"><img src="https://github.com/percona/pds/actions/workflows/adapter.yml/badge.svg?branch=main" alt="adapter workflow"></a>
+  <a href="https://github.com/percona/pds/actions/workflows/ui.yml"><img src="https://github.com/percona/pds/actions/workflows/ui.yml/badge.svg?branch=main" alt="ui workflow"></a>
+  <a href="https://github.com/percona/pds/actions/workflows/chart.yml"><img src="https://github.com/percona/pds/actions/workflows/chart.yml/badge.svg?branch=main" alt="chart workflow"></a>
+  <a href="https://forums.percona.com"><img src="https://img.shields.io/badge/forum-Percona-653df4" alt="Percona Forum"></a>
+  <a href="https://github.com/percona/pds"><img src="https://img.shields.io/github/stars/percona/pds?style=social" alt="GitHub stars"></a>
+</p>
+
+<p align="center">
+  <a href="#quick-start-on-local-kubernetes">Quick start</a> ·
+  <a href="docs/architecture.md">Architecture</a> ·
+  <a href="docs/deployment.md">Deployment</a> ·
+  <a href="https://forums.percona.com">Forum</a> ·
+  <a href="CONTRIBUTING.md">Contributing</a>
+</p>
 
 Percona Database Service (PDS) is a control plane for running MySQL, PostgreSQL and MongoDB on your
 own Kubernetes clusters. Platform engineers create, connect, scale, back up,
@@ -31,6 +61,10 @@ MongoDB, a replica set with no proxy).
   schedule, **restore** into a new database, **delete** with a typed
   confirmation.
 - **Monitor** metrics through PMM.
+- **Create an environment** in your AWS account: PDS builds the network and
+  an EKS cluster and connects it as an environment (see
+  [Managed environments](#managed-environments-on-aws)), or **Connect** one you
+  run yourself.
 - **Get help**: open and follow Percona support cases (ServiceNow), and chat
   with an assistant using your own Claude or Cursor key.
 
@@ -58,6 +92,13 @@ MongoDB differs from the other two engines in these ways:
 A hub and the environments connected to it. The hub does not run databases.
 Each connected environment does. They do not share a Kubernetes cluster.
 
+<p align="center">
+  <img src="docs/assets/pds-architecture.gif" width="900" alt="Hub and its connected environments. The browser calls /api on the hub UI, which reaches the hub adapter. The adapter uses its own database, Git, and the ServiceNow and AI provider APIs. In the connected environment, the agent sends a heartbeat to the hub adapter every 15 seconds, and the hub never calls in. Flux clones from Git and applies Instances in the pds namespace, which OpenEverest reconciles. The agent calls OpenEverest and reads metrics from PMM.">
+</p>
+
+<details>
+<summary>Text version of the diagram</summary>
+
 ```text
 Hub and its connected environments
 
@@ -71,6 +112,8 @@ Hub and its connected environments
                                                                          OpenEverest ◀── Instances in pds
                                                                          PMM
 ```
+
+</details>
 
 | Component | Role |
 |-----------|------|
@@ -88,7 +131,8 @@ connected environment, and the hub never dials them.
 Creating a database commits an Instance file. Flux on the connected environment
 applies it. The agent dials the hub every 15 seconds with what it sees and
 takes back work that is not desired state, such as a backup. The hub never
-connects into a customer Kubernetes cluster.
+connects into a Kubernetes cluster you connected. It reaches the Kubernetes API of
+a managed environment only while it creates or deletes it.
 
 [docs/architecture.md](docs/architecture.md) covers the routes, credentials,
 state and design decisions in depth.
@@ -260,6 +304,7 @@ On `pds.percona.com` it is served at `/` and the console at `/app/`.
 cd landing
 npm install
 npm run dev           # http://localhost:5174
+npm run build         # prerenders every page into dist/
 ```
 
 Sign in on that page goes to the console at `/app/`.
@@ -268,7 +313,7 @@ Sign in on that page goes to the console at `/app/`.
 
 A self-hosted hub is a customer install. It is the UI and the adapter, from
 the chart or on one host with Docker Compose. Environments join with the command
-the console's Create an environment page prints. See
+the console's Connect command prints. See
 [Hub on one host](docs/deployment.md#hub-on-one-host).
 
 ```bash
@@ -297,9 +342,38 @@ The packages are private for now, so log in to `ghcr.io` first.
 [docs/deployment.md](docs/deployment.md#hub-on-kubernetes) has the Secret and
 the GitHub org.
 
-Create an environment from the hub UI (Environments, then Create an environment), or mint
-the command with `POST /api/connect/tokens`. The command itself is in
-[Create an environment](docs/deployment.md#create-an-environment).
+Connect an environment you run from the hub UI (Environments, Create an environment,
+then Run a command yourself instead), or mint the command with
+`POST /api/connect/tokens`. The command itself is in
+[Connect an environment](docs/deployment.md#connect-an-environment).
+
+### Managed environments on AWS
+
+A managed environment is an environment the control plane builds for you in
+your own AWS account. Connect leaves the Kubernetes cluster to you; a managed
+environment has the control plane make it: a dedicated VPC, an EKS cluster with
+a node group, a backup bucket, and the same agent a connected environment
+runs. Both appear on the Environments page.
+
+1. **Connect an AWS account.** Under Environments, in Create an environment,
+   choose Connect an AWS account. The console prints one command. Run it in AWS
+   CloudShell, or in any shell where `aws` is signed in as someone who can create
+   IAM roles. It creates one CloudFormation stack, and the account is Ready once
+   the control plane's check passes. Running the command again is always safe and
+   is how an account moves to a newer template.
+2. **Create the environment.** Pick the AWS account, a Region and a name. The
+   page shows four phases and Retry on a failed step. Delete asks for the typed
+   name, and shows Delete blocked with what remains if AWS still holds
+   resources.
+3. **Create a database** on it as on any environment.
+
+The control plane needs settings before it accepts a create:
+`HUB_CLOUD_PRINCIPAL_ARN`, `HUB_MANAGED_OUTGOING_CIDRS` and
+`HUB_MANAGED_CHART_VERSION`, listed in
+[Managed environments](docs/deployment.md#managed-environments). How it works,
+what it creates and the routes are in
+[docs/architecture.md](docs/architecture.md#managed-environments). The hub's Git
+write credentials act as cluster-admin on every managed environment it serves.
 
 ## Install the plugin
 
@@ -381,6 +455,10 @@ sign in again unless the Organization's limits now refuse what it asks for.
   [docs/compatibility.md](docs/compatibility.md).
 - Images are linux/amd64 only, and so is the PMM server.
 - A hub runs one adapter replica.
+- Managed environments are AWS only. Support access windows, Git credentials
+  per environment, and mirrors or air-gapped control planes that cannot reach
+  the published chart registry are not built for them; see
+  [docs/architecture.md](docs/architecture.md#managed-environments).
 
 ## Contributing
 

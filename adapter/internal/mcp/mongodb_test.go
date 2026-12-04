@@ -39,13 +39,13 @@ func TestTheEngineListOffersMongoDBOnlyWhenTheSwitchIsOn(t *testing.T) {
 		name := properties["name"].(map[string]any)["description"].(string)
 		if !on {
 			assert.Equal(t, []any{"mysql", "postgresql"}, enum)
-			assert.Equal(t, "Lowercase letters, digits and dashes, at most 63 characters, 37 for postgresql.", name)
+			assert.Equal(t, "Lowercase letters, digits and dashes, starting with a letter, at most 63 characters, 37 for postgresql.", name)
 			assert.NotContains(t, strings.ToLower(tool.Description), "mongodb")
 
 			continue
 		}
 		assert.Equal(t, []any{"mysql", "postgresql", "mongodb"}, enum)
-		assert.Equal(t, "Lowercase letters, digits and dashes, at most 63 characters, 37 for postgresql, 22 for mongodb.", name)
+		assert.Equal(t, "Lowercase letters, digits and dashes, starting with a letter, at most 63 characters, 37 for postgresql, 22 for mongodb.", name)
 		assert.Contains(t, tool.Description, "Create a MySQL, PostgreSQL or MongoDB database")
 		assert.Contains(t, tool.Description, "engine is mysql, postgresql or mongodb")
 		assert.Contains(t, tool.Description, "A MongoDB database without access stays inside the Kubernetes cluster")
@@ -83,7 +83,7 @@ func TestTheGuidanceSaysWhatDiffersForMongoDBOnlyWhenTheSwitchIsOn(t *testing.T)
 	assert.Contains(t, off, "runs MySQL and PostgreSQL databases")
 	assert.Contains(t, on, "runs MySQL, PostgreSQL and MongoDB databases")
 	for _, fact := range []string{
-		"stays inside the Kubernetes cluster unless you pass access", "its own load balancer",
+		"stays inside the Kubernetes cluster", "a load balancer per member",
 		"directConnection=true", "does not follow a failover",
 		"databaseAdmin", "command document", "ssl=false",
 		"replicaSet=rs0", "22 characters", "Backups are logical",

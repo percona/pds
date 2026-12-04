@@ -21,7 +21,7 @@ func exposedMongo(exposure engine.Exposure) everest.Instance {
 		ConnectionSecretRef: &everest.ObjectRef{Name: "orders-conn"},
 	})
 	eng := in.EngineComponent()
-	eng.Service = oe.LoadBalancerServiceFor(exposure)
+	eng.Service = oe.LoadBalancerServiceFor(exposure, "")
 	in.SetEngineComponent(eng)
 
 	return in

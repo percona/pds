@@ -1,4 +1,7 @@
 export {
+  createManagedEnvironment,
+  deleteManagedEnvironment,
+  retryRun,
   disconnectEnvironment,
   fetchEnvironments,
   fetchEnvironmentSnapshot,
@@ -15,6 +18,18 @@ export {
 } from "./environment-context";
 export { UnreachableBanner, UnreachableEmpty } from "./unreachable";
 export { CommandBlock } from "./command-block";
+export { RunScreen, showsRunScreen } from "./run-screen";
+export { LifecyclePanel } from "./lifecycle-panel";
+export { LostPanel } from "./lost-panel";
+export { ManagedDeleteDialog } from "./managed-delete-dialog";
+export { DisconnectDialog } from "./disconnect-dialog";
+export {
+  environmentPill,
+  joiningEnvironment,
+  lifecycleNotes,
+  managedPill,
+  operableEnvironment,
+} from "./managed-state";
 export { MonitoringPanel } from "./monitoring-panel";
 export { awsCleanupPath, joinDatabaseNamespace, joinOwnershipTag } from "./aws-cleanup";
 export { GuideRefusal, Mono, Step, useGuideTarget } from "./guide";
@@ -27,9 +42,17 @@ export {
   reservedEnvironmentName,
 } from "./connect-commands";
 export type {
+  Drift,
   Environment,
   EnvironmentSnapshot,
+  Lifecycle,
+  MaintenanceWindow,
+  Remains,
+  UpdatePreview,
   EnvironmentStatus,
+  EnvironmentState,
+  Provisioning,
+  ManagedCreated,
   ConnectGuide,
   JoinToken,
   Monitoring,
