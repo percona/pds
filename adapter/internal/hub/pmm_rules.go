@@ -169,9 +169,10 @@ var pmmRuleCatalog = []pmmRule{
 	},
 	{
 		// A replica set of one member has no lag series, so the rule reads no
-		// data there and stays quiet.
+		// data there and stays quiet. Each member reports only its own lag, so
+		// the alert names the member that is behind.
 		group: pmmMongoDBGroup, id: "replication_lag", title: "MongoDB replication is behind", severity: "warning", hold: "5m",
-		expr:      `max by (cluster, namespace, service_name) (` + byDatabase(MongoDBReplicationLagMetric) + `)`,
+		expr:      `max by (cluster, namespace, service_name) (` + byDatabase(MongoDBReplicationLagOwn) + `)`,
 		op:        "gt",
 		threshold: 30,
 		summary:   "{{ $labels.service_name }} is more than 30 seconds behind.",

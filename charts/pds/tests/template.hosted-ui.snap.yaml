@@ -137,10 +137,22 @@ data:
       add_header Referrer-Policy "strict-origin-when-cross-origin" always;
       add_header Strict-Transport-Security $pds_hsts always;
 
+      # Scripts, styles and text shrink to a fraction of their size. Requests
+      # reach nginx through a TLS proxy or an ingress, so proxied ones are
+      # compressed too. Event streams are not in the list, so chat and MCP
+      # replies are never held back to be compressed.
+      gzip on;
+      gzip_proxied any;
+      gzip_vary on;
+      gzip_min_length 1024;
+      gzip_types text/css application/javascript text/javascript image/svg+xml text/plain application/xml text/xml;
+
       # The image holds two builds: the public landing page in landing/ and the
       # console in app/. The root serves the landing page and the console
       # lives under /app/.
       root /usr/share/nginx/html/landing;
+      # Any file nginx cannot find answers with the landing page's 404 page.
+      error_page 404 /404.html;
       index index.html;
 
       # Probe target that does not depend on the SPA build output.
@@ -253,8 +265,11 @@ data:
         return 301 /app$request_uri;
       }
 
-      # The landing page's shell, for the same reason as the console's.
-      location = /index.html {
+      # Every page of the landing page is prerendered to its own file: / is
+      # index.html and /byoc/ is byoc/index.html. Each names the hashed
+      # scripts of the current build, for the same reason as the console's
+      # shell.
+      location ~ ^/(([a-z0-9-]+/)?index|404)\.html$ {
         add_header Cache-Control "no-cache";
         add_header X-Frame-Options "DENY" always;
         add_header Content-Security-Policy "frame-ancestors 'none'" always;
@@ -263,8 +278,20 @@ data:
         add_header Strict-Transport-Security $pds_hsts always;
       }
 
+      # The build hashes every file under assets/, so one never changes.
+      location /assets/ {
+        add_header Cache-Control "public, max-age=31536000, immutable";
+        add_header X-Frame-Options "DENY" always;
+        add_header Content-Security-Policy "frame-ancestors 'none'" always;
+        add_header X-Content-Type-Options "nosniff" always;
+        add_header Referrer-Policy "strict-origin-when-cross-origin" always;
+        add_header Strict-Transport-Security $pds_hsts always;
+      }
+
+      # A path with no file is a real 404, so search engines never index the
+      # home page under an address it does not have.
       location / {
-        try_files $uri $uri/ /index.html;
+        try_files $uri $uri/ =404;
       }
     }
 ---
@@ -730,7 +757,7 @@ spec:
         app.kubernetes.io/part-of: pds
         app.kubernetes.io/component: ui
       annotations:
-        checksum/nginx-config: ed7677d0433031b3c6712c09b065a2309b9f6d4a9b172a7bf4f78aa7acf89ae3
+        checksum/nginx-config: 11d2c2d18121f6f4ab60d1667618db7a1ad4eb7cbdaee37fd2633bbd8a8e136f
     spec:
       serviceAccountName: pds
       priorityClassName: pds-bulk

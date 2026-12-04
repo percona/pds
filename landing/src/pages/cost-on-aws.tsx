@@ -1,0 +1,136 @@
+import { Article, ArticleSection, DataTable } from "@/components/article";
+import { textLink } from "@/lib/utils";
+
+// Prices are on-demand, us-east-1, read from the AWS pricing pages on the date
+// below. A month is 730 hours.
+const pricesChecked = "2026-12-01";
+
+const baseRows = [
+  ["EKS control plane", "$0.10 an hour", "1", "$73.00"],
+  ["t3.2xlarge nodes (8 vCPU, 32 GiB)", "$0.3328 an hour each", "4", "$971.78"],
+  ["NAT gateway", "$0.045 an hour, plus $0.045 per GB through it", "1", "$32.85 before traffic"],
+  ["Public IPv4 address for the NAT gateway", "$0.005 an hour", "1", "$3.65"],
+  ["Node volumes (gp3)", "$0.08 per GB a month", "4 × 80 GB", "$25.60"],
+  ["S3 bucket for backups", "$0.023 per GB a month", "1", "Grows with your backups"],
+] as const;
+
+const perDatabaseRows = [
+  ["Load balancer", "$0.025 an hour, plus $0.008 per GB through it", "$18.25 before traffic"],
+  [
+    "Public IPv4 addresses of a public load balancer",
+    "$0.005 an hour each, one for each zone it spans",
+    "$7.30 for two zones",
+  ],
+  ["Storage for each member (gp3)", "$0.08 per GB a month", "$8.00 for 100 GB"],
+  ["Backups in S3", "$0.023 per GB a month", "$2.30 for 100 GB"],
+] as const;
+
+export function CostOnAwsPage() {
+  return (
+    <Article
+      eyebrow="Cost on AWS"
+      title="What Percona Database Service costs on AWS"
+      lead={
+        <>
+          PDS itself is $0 on the Yourself plan. What you pay is the AWS bill for the resources the
+          setup command creates in your own account. With the defaults in us-east-1, that is about
+          $1,100 a month before your first database, at on-demand prices checked {pricesChecked}.
+        </>
+      }
+    >
+      <ArticleSection title="What the command creates">
+        <p>
+          The command creates an EKS cluster with four t3.2xlarge nodes, so a Dev, a Staging and a
+          Prod database fit together. It adds a NAT gateway so the nodes stay on private subnets, an
+          S3 bucket for backups, an IAM user for those backups and the role the EBS driver needs.
+          What it creates carries the tag <code className="font-mono">percona.com/pds</code> with
+          your environment name. Activate that tag as a cost allocation tag in AWS Billing to see
+          the environment on its own in Cost Explorer.
+        </p>
+        <DataTable
+          caption="Monthly cost of an environment before any database, us-east-1, on demand"
+          columns={["Resource", "AWS price", "How many", "A month"]}
+          rows={baseRows}
+        />
+        <p>
+          <strong>Total before databases: about $1,107 a month</strong>, plus NAT gateway traffic
+          and backup storage. Other regions cost a little more or less. The{" "}
+          <a href="https://aws.amazon.com/ec2/pricing/on-demand/" className={textLink}>
+            EC2
+          </a>
+          ,{" "}
+          <a href="https://aws.amazon.com/eks/pricing/" className={textLink}>
+            EKS
+          </a>
+          ,{" "}
+          <a href="https://aws.amazon.com/vpc/pricing/" className={textLink}>
+            VPC
+          </a>
+          ,{" "}
+          <a href="https://aws.amazon.com/ebs/pricing/" className={textLink}>
+            EBS
+          </a>{" "}
+          and{" "}
+          <a href="https://aws.amazon.com/s3/pricing/" className={textLink}>
+            S3
+          </a>{" "}
+          pricing pages have the rate for your region.
+        </p>
+      </ArticleSection>
+
+      <ArticleSection title="What each database adds">
+        <p>
+          Each database gets its own load balancer, a volume for each member, and backups in the
+          bucket. A three member database has three volumes.
+        </p>
+        <DataTable
+          caption="Monthly cost each database adds, us-east-1, on demand"
+          columns={["Resource", "AWS price", "Example"]}
+          rows={perDatabaseRows}
+        />
+      </ArticleSection>
+
+      <ArticleSection title="How to bring it down">
+        <ul className="list-disc space-y-2 pl-5">
+          <li>
+            <strong>Run without the NAT gateway.</strong> Pass{" "}
+            <code className="font-mono">--public-nodes</code> to put the nodes on public subnets. It
+            saves the NAT gateway and its address, and each node gets a public IPv4 address at the
+            same hourly rate instead.
+          </li>
+          <li>
+            <strong>Use fewer or smaller nodes.</strong> The command reads{" "}
+            <code className="font-mono">NODES</code> and{" "}
+            <code className="font-mono">NODE_TYPE</code> from the environment. Fewer nodes fit fewer
+            databases, and a Staging or Prod database needs room for each member.
+          </li>
+          <li>
+            <strong>Use your AWS discounts.</strong> The nodes are ordinary EC2 instances in your
+            account, so Savings Plans, Reserved Instances and any discount you have with AWS apply.
+          </li>
+          <li>
+            <strong>See the plan first.</strong> <code className="font-mono">--dry-run</code> prints
+            what a run would create and creates nothing.
+          </li>
+          <li>
+            <strong>Delete what you no longer use.</strong>{" "}
+            <code className="font-mono">--delete --name NAME --region REGION</code> removes the EKS
+            cluster, the bucket and the roles the command created, found by their tag.
+          </li>
+        </ul>
+      </ArticleSection>
+
+      <ArticleSection title="Compared with a managed database">
+        <p>
+          The environment is a fixed cost that many databases share, while a managed database
+          service bills each database on its own. For one small database, a managed service is
+          usually cheaper. The comparison with{" "}
+          <a href="/pds-vs-amazon-rds/" className={textLink}>
+            Amazon RDS
+          </a>{" "}
+          goes through where each one fits.
+        </p>
+      </ArticleSection>
+    </Article>
+  );
+}

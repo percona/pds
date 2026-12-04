@@ -46,7 +46,7 @@ describe("ConnectEnvironmentPage", () => {
       }),
     );
 
-    renderWithProviders(<AppRoutes />, { route: "/environments/new" });
+    renderWithProviders(<AppRoutes />, { route: "/environments/new?mode=command" });
 
     expect(
       await screen.findByRole("heading", { level: 1, name: "Create an environment" }),
@@ -90,10 +90,12 @@ describe("ConnectEnvironmentPage", () => {
       }),
     );
 
-    renderWithProviders(<AppRoutes />, { route: "/environments/new?name=test" });
+    renderWithProviders(<AppRoutes />, { route: "/environments/new?mode=command&name=test" });
 
     expect(await screen.findByLabelText("Environment name")).toHaveValue("test");
-    expect(await screen.findByText(/test is already connected/)).toBeInTheDocument();
+    expect(await screen.findByText(/is already connected/)).toHaveTextContent(
+      "test is already connected",
+    );
     expect(screen.getByRole("link", { name: "update it in place" })).toHaveAttribute(
       "href",
       "/environments/test/update",
@@ -154,7 +156,7 @@ describe("ConnectEnvironmentPage", () => {
       }),
     );
 
-    renderWithProviders(<AppRoutes />, { route: "/environments/new" });
+    renderWithProviders(<AppRoutes />, { route: "/environments/new?mode=command" });
 
     expect(
       await screen.findByRole("heading", { level: 1, name: "Create an environment" }),
@@ -177,7 +179,10 @@ describe("ConnectEnvironmentPage", () => {
       ),
     ).toBeInTheDocument();
     expect(screen.queryByText(/create-environment\.sh/)).not.toBeInTheDocument();
-    expect(screen.getByText(/already runs Percona Database Service/)).toBeInTheDocument();
+    expect(screen.getByText(/AWS bills you for it/)).toBeInTheDocument();
+    // Amazon EKS in the customer's AWS account is the only place an environment runs.
+    expect(screen.queryByText(/--local/)).not.toBeInTheDocument();
+    expect(screen.queryByText(/already run/)).not.toBeInTheDocument();
     expect(screen.getByText(/asks which AWS region/)).toBeInTheDocument();
     expect(screen.getByText("us-west-2")).toBeInTheDocument();
     expect(screen.getByText(/join secret/)).toBeInTheDocument();
@@ -233,7 +238,7 @@ describe("ConnectEnvironmentPage", () => {
       }),
     );
 
-    renderWithProviders(<AppRoutes />, { route: "/environments/new" });
+    renderWithProviders(<AppRoutes />, { route: "/environments/new?mode=command" });
 
     expect(
       await screen.findByRole("heading", { level: 1, name: "Create an environment" }),
@@ -284,7 +289,7 @@ describe("ConnectEnvironmentPage", () => {
       }),
     );
 
-    renderWithProviders(<AppRoutes />, { route: "/environments/new" });
+    renderWithProviders(<AppRoutes />, { route: "/environments/new?mode=command" });
 
     await userEvent.type(await screen.findByLabelText("Environment name"), "eks-testing");
 
@@ -297,7 +302,13 @@ describe("ConnectEnvironmentPage", () => {
       "href",
       "/environments/eks-testing",
     );
-    expect(screen.getByText("eks-testing is connected.")).toBeInTheDocument();
+    expect(screen.getByText(/is connected\./).parentElement).toHaveTextContent(
+      "eks-testing is connected.",
+    );
+    expect(screen.getByRole("link", { name: "Create database" })).toHaveAttribute(
+      "href",
+      "/environments/eks-testing/new",
+    );
   });
 
   it("says an environment cannot join when there is no public address", async () => {
@@ -328,7 +339,7 @@ describe("ConnectEnvironmentPage", () => {
       }),
     );
 
-    renderWithProviders(<AppRoutes />, { route: "/environments/new" });
+    renderWithProviders(<AppRoutes />, { route: "/environments/new?mode=command" });
 
     expect(
       await screen.findByText(
@@ -368,7 +379,7 @@ describe("ConnectEnvironmentPage", () => {
       }),
     );
 
-    renderWithProviders(<AppRoutes />, { route: "/environments/new" });
+    renderWithProviders(<AppRoutes />, { route: "/environments/new?mode=command" });
 
     expect(
       await screen.findByText(
@@ -435,7 +446,7 @@ describe("ConnectEnvironmentPage", () => {
       }),
     );
 
-    renderWithProviders(<AppRoutes />, { route: "/environments/new" });
+    renderWithProviders(<AppRoutes />, { route: "/environments/new?mode=command" });
 
     // The org backing this control plane is ours. The page offers the command
     // without saying where the configuration for that environment is kept.

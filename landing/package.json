@@ -5,7 +5,7 @@
   "type": "module",
   "scripts": {
     "dev": "vite --port 5174",
-    "build": "npm run typecheck && vite build",
+    "build": "npm run typecheck && node scripts/build.mjs",
     "preview": "vite preview --port 5174",
     "lint": "npm run lint:oxlint && npm run lint:prettier",
     "lint:oxlint": "oxlint -c ../.oxlintrc.json --ignore-pattern src/vendor .",

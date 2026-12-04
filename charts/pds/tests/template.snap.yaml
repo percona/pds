@@ -137,6 +137,16 @@ data:
       add_header Referrer-Policy "strict-origin-when-cross-origin" always;
       add_header Strict-Transport-Security $pds_hsts always;
 
+      # Scripts, styles and text shrink to a fraction of their size. Requests
+      # reach nginx through a TLS proxy or an ingress, so proxied ones are
+      # compressed too. Event streams are not in the list, so chat and MCP
+      # replies are never held back to be compressed.
+      gzip on;
+      gzip_proxied any;
+      gzip_vary on;
+      gzip_min_length 1024;
+      gzip_types text/css application/javascript text/javascript image/svg+xml text/plain application/xml text/xml;
+
       # The console is built under /app/. The public landing page is only
       # served by the hosted deployment, so the root sends people to the
       # console here.
@@ -724,7 +734,7 @@ spec:
         app.kubernetes.io/part-of: pds
         app.kubernetes.io/component: ui
       annotations:
-        checksum/nginx-config: ad22e22e40a63b38c0eb534e8a10e854fa128676e0f5c2a8700fd4ef917e762b
+        checksum/nginx-config: bc4c2259152f8d6500175c009c4730adab413b6f545724d1816629177f9d4bd5
     spec:
       serviceAccountName: pds
       priorityClassName: pds-bulk

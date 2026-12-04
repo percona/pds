@@ -1,7 +1,6 @@
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { screen, waitFor, within } from "@testing-library/react";
-import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { AppShell } from "@/components/layout/app-shell";
 import { DatabaseTabs } from "@/features/databases";
@@ -163,8 +162,8 @@ describe("navigation", () => {
     expect(
       within(nav)
         .getAllByRole("link")
-        .map((link) => link.textContent?.trim()),
-    ).toEqual(["Environments", "Alerts", "Chats", "AI agents", "Activity", "Support"]);
+        .map((link) => link.textContent?.replace(/New$/, "").trim()),
+    ).toEqual(["Home", "Environments", "Alerts", "AI agents", "Activity", "Connectors", "Support"]);
   });
 });
 
@@ -178,14 +177,14 @@ describe("chat", () => {
     );
 
     await waitFor(() => expect(screen.getByRole("main")).toHaveTextContent("page body"));
-    expect(screen.queryByRole("button", { name: "Open chat" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Ask PDS" })).not.toBeInTheDocument();
     expect(screen.queryByRole("link", { name: "Chats" })).not.toBeInTheDocument();
   });
 
   it("renders the chat widget when the surface is on", () => {
     renderShell();
 
-    expect(screen.getByRole("button", { name: "Open chat" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Ask PDS" })).toBeInTheDocument();
   });
 });
 
@@ -199,12 +198,11 @@ describe("hub overlay", () => {
   it("offers chat with the Claude and Cursor keys", async () => {
     stubAdapter({ "/api/environments": { hub: true, environments: [] } });
 
-    renderWithProviders(<AppRoutes />, { route: "/environments", flags });
+    renderWithProviders(<AppRoutes />, { route: "/connectors", flags });
 
-    await userEvent.click(await screen.findByRole("button", { name: "Connections" }));
-    expect(screen.getByTestId("connection-assistant")).toBeInTheDocument();
+    expect(await screen.findByTestId("connection-assistant")).toBeInTheDocument();
     expect(screen.getByTestId("connection-cursor")).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: "Open chat" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Ask PDS" })).toBeInTheDocument();
   });
 
   it("shows activity and keeps environments and support", async () => {
@@ -223,24 +221,10 @@ describe("hub overlay", () => {
     expect(
       within(nav)
         .getAllByRole("link")
-        .map((link) => link.textContent?.trim()),
-    ).toEqual(["Environments", "Alerts", "Chats", "AI agents", "Activity", "Support"]);
+        .map((link) => link.textContent?.replace(/New$/, "").trim()),
+    ).toEqual(["Home", "Environments", "Alerts", "AI agents", "Activity", "Connectors", "Support"]);
     expect(screen.queryByRole("link", { name: "Databases" })).not.toBeInTheDocument();
-    expect(screen.getByRole("button", { name: "Open chat" })).toBeInTheDocument();
-  });
-
-  it("opens chat from the chat route", async () => {
-    renderWithProviders(
-      <AppShell>
-        <AppRoutes />
-      </AppShell>,
-      { route: "/chat", flags },
-    );
-
-    expect(await screen.findAllByRole("region", { name: "Chat" })).not.toHaveLength(0);
-    expect(
-      screen.queryByRole("heading", { level: 1, name: "Page not found" }),
-    ).not.toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Ask PDS" })).toBeInTheDocument();
   });
 
   it("serves activity on the hub", async () => {
@@ -283,7 +267,6 @@ describe("routes", () => {
     { name: "one change", route: "/activity/000042", flags: { activity: false } },
     { name: "support", route: "/support", flags: { support: false } },
     { name: "one ticket", route: "/support/CS0001", flags: { support: false } },
-    { name: "chat", route: "/chat", flags: { chat: false } },
     { name: "AI agents", route: "/agents", flags: { mcp: false } },
   ];
 
@@ -385,8 +368,6 @@ describe("database detail", () => {
         database={database as never}
         tab="activity"
         onTabChange={onTabChange}
-        connectionCopied={false}
-        onConnect={() => {}}
         onBackUpNow={() => {}}
         backingUp={false}
         onRestore={() => {}}
@@ -405,8 +386,6 @@ describe("database detail", () => {
         database={database as never}
         tab="metrics"
         onTabChange={onTabChange}
-        connectionCopied={false}
-        onConnect={() => {}}
         onBackUpNow={() => {}}
         backingUp={false}
         onRestore={() => {}}
@@ -418,13 +397,14 @@ describe("database detail", () => {
     expect(onTabChange).not.toHaveBeenCalled();
   });
 
-  it("leaves the overview metrics out when metrics are off", async () => {
+  it("leaves the metric tiles out when metrics are off", async () => {
     renderDetail({ metrics: false });
 
-    const blocks = await screen.findByTestId("overview-blocks");
+    const health = await screen.findByRole("region", { name: "Health" });
 
-    expect(blocks.querySelector('[data-block="metrics"]')).toBeNull();
-    expect(blocks.querySelector('[data-block="details"]')).not.toBeNull();
+    expect(within(health).queryByText("Open connections")).not.toBeInTheDocument();
+    expect(within(health).queryByText("CPU, last hour")).not.toBeInTheDocument();
+    expect(within(health).getByText("Last backup")).toBeInTheDocument();
   });
 
   it("keeps backups and metrics on the hub overlay", async () => {
@@ -441,10 +421,12 @@ describe("database detail", () => {
     ]);
 
     const blocks = await screen.findByTestId("overview-blocks");
-    expect(blocks.querySelector('[data-block="metrics"]')).not.toBeNull();
-    expect(blocks.querySelector('[data-block="alerts"]')).toBeNull();
-    expect(blocks.querySelector('[data-block="recommendations"]')).toBeNull();
-    expect(blocks.querySelector('[data-block="details"]')).not.toBeNull();
+    expect(Array.from(blocks.children).map((block) => block.getAttribute("data-block"))).toEqual([
+      "connect",
+      "health",
+    ]);
+    expect(within(blocks).getByText("CPU, last hour")).toBeInTheDocument();
+    expect(within(blocks).getByText("Last backup")).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Back up now" })).toBeInTheDocument();
   });
 });

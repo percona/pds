@@ -42,7 +42,7 @@ type provisionedRules struct {
 
 func readRules(t *testing.T) provisionedRules {
 	t.Helper()
-	files, err := pmmFiles("spoke-a", DefaultPMMSettings(), "1.9.1", true)
+	files, err := pmmFiles("spoke-a", DefaultPMMSettings(), "1.9.1", "", true)
 	require.NoError(t, err)
 
 	var cm struct {
@@ -76,7 +76,7 @@ func allRules(t *testing.T) map[string]provisionedRule {
 }
 
 func TestPMMFilesIncludeTheAlertRulesInTheKustomization(t *testing.T) {
-	files, err := pmmFiles("spoke-a", DefaultPMMSettings(), "1.9.1", true)
+	files, err := pmmFiles("spoke-a", DefaultPMMSettings(), "1.9.1", "", true)
 	require.NoError(t, err)
 
 	var index struct {
@@ -261,7 +261,7 @@ func TestAlertRuleThresholdsMatchTheCatalog(t *testing.T) {
 }
 
 func TestPMMHelmReleaseMountsTheRulesBesideTheChartConfigVolume(t *testing.T) {
-	files, err := pmmFiles("spoke-a", DefaultPMMSettings(), "1.9.1", true)
+	files, err := pmmFiles("spoke-a", DefaultPMMSettings(), "1.9.1", "", true)
 	require.NoError(t, err)
 
 	var doc struct {
@@ -311,7 +311,7 @@ func TestPMMHelmReleaseMountsTheRulesBesideTheChartConfigVolume(t *testing.T) {
 func TestPMMSettingsStillReadBackWithTheRulesMounted(t *testing.T) {
 	s := DefaultPMMSettings()
 	s.StorageGi = 20
-	files, err := pmmFiles("spoke-a", s, "1.9.1", true)
+	files, err := pmmFiles("spoke-a", s, "1.9.1", "", true)
 	require.NoError(t, err)
 
 	got, err := parsePMMSettings(files[pmmDir("spoke-a")+"/helmrelease.yaml"])
@@ -459,6 +459,9 @@ func TestByDatabaseLeavesNonMembersAlone(t *testing.T) {
 // MongoDB's expressions are pinned whole for the same reason as PostgreSQL's:
 // a mistyped series reads as no data, which reads as healthy. The replication
 // rule has no series on a replica set of one member, so it stays quiet there.
+// Every member's exporter reports the lag of every secondary, under its own
+// service_name, so the rule keeps only the series a member reports about
+// itself: one alert per lagging member, naming that member.
 func TestMongoDBRuleExpressionsArePinned(t *testing.T) {
 	rules := allRules(t)
 	expr := func(id string) string { return rules[id].Data[0].Model["expr"].(string) }
@@ -471,7 +474,7 @@ func TestMongoDBRuleExpressionsArePinned(t *testing.T) {
 	assert.Equal(t, `min by (cluster, namespace, service_name) (`+derive(`mongodb_up`)+`)`,
 		expr("MongoDB/service_down"))
 	assert.Equal(t, `max by (cluster, namespace, service_name) (`+
-		derive(`mongodb_mongod_replset_member_replication_lag`)+`)`,
+		derive(`mongodb_mongod_replset_member_replication_lag{self="1"}`)+`)`,
 		expr("MongoDB/replication_lag"))
 	assert.Equal(t, `max by (cluster, namespace, service_name) (100 * `+
 		`sum by (cluster, namespace, service_name) (`+derive(`mongodb_connections{state="current"}`)+`) / `+
