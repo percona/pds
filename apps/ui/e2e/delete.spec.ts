@@ -87,7 +87,8 @@ async function openDetail(page: Page) {
 }
 
 async function openDelete(page: Page) {
-  await page.getByTestId("database-actions").getByRole("button", { name: "Delete" }).click();
+  await page.getByRole("tab", { name: "Settings" }).click();
+  await page.getByTestId("danger-zone").getByRole("button", { name: "Delete" }).click();
 
   return page.getByRole("dialog");
 }
@@ -127,7 +128,7 @@ test("a confirmed delete takes the database off the list the page lands on", asy
   await dialog.getByRole("button", { name: "Delete" }).click();
 
   await expect(page.getByText("Database deleted")).toBeVisible();
-  await expect(page.getByRole("heading", { level: 1, name: "Databases" })).toBeVisible();
+  await expect(page.getByRole("heading", { level: 1, name: "spoke-a" })).toBeVisible();
   await expect(page.getByText("No databases yet")).toBeVisible();
   await expect(page.getByText("orders-prod")).toBeHidden();
 });

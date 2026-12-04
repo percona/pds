@@ -12,42 +12,35 @@ function jsonResponse(body: unknown, status = 200) {
   });
 }
 
+const nothing = {
+  servicenow: { configured: false },
+  assistant: { configured: false },
+  cursor: { configured: false },
+};
+
 function stubConnections(
-  status = {
-    servicenow: { configured: false },
-    assistant: { configured: false },
-    cursor: { configured: false },
-  },
+  status: Record<string, { configured: boolean }> = nothing,
+  role = "admin",
 ) {
   const fetchMock = vi.fn((input: string, init?: RequestInit) => {
     const path = String(input);
     const method = init?.method ?? "GET";
 
+    if (path === "/api/auth/session") {
+      return Promise.resolve(
+        jsonResponse({ username: "ada", user: "Ada", organization: "Acme", team: "default", role }),
+      );
+    }
     if (path === "/api/connections" && method === "GET") {
       return Promise.resolve(jsonResponse(status));
     }
-    if (path === "/api/connections/servicenow" && method === "PUT") {
-      status = { ...status, servicenow: { configured: true } };
+    const kind = path.replace("/api/connections/", "");
+    if (method === "PUT") {
+      status = { ...status, [kind]: { configured: true } };
       return Promise.resolve(jsonResponse(undefined, 204));
     }
-    if (path === "/api/connections/assistant" && method === "PUT") {
-      status = { ...status, assistant: { configured: true } };
-      return Promise.resolve(jsonResponse(undefined, 204));
-    }
-    if (path === "/api/connections/cursor" && method === "PUT") {
-      status = { ...status, cursor: { configured: true } };
-      return Promise.resolve(jsonResponse(undefined, 204));
-    }
-    if (path === "/api/connections/servicenow" && method === "DELETE") {
-      status = { ...status, servicenow: { configured: false } };
-      return Promise.resolve(jsonResponse(undefined, 204));
-    }
-    if (path === "/api/connections/assistant" && method === "DELETE") {
-      status = { ...status, assistant: { configured: false } };
-      return Promise.resolve(jsonResponse(undefined, 204));
-    }
-    if (path === "/api/connections/cursor" && method === "DELETE") {
-      status = { ...status, cursor: { configured: false } };
+    if (method === "DELETE") {
+      status = { ...status, [kind]: { configured: false } };
       return Promise.resolve(jsonResponse(undefined, 204));
     }
     if (path === "/api/support/tickets") {
@@ -69,79 +62,161 @@ afterEach(() => {
   vi.mocked(toast.error).mockClear();
 });
 
-async function openConnections() {
-  const toggle = await screen.findByRole("button", { name: "Connections" });
-  if (toggle.getAttribute("aria-expanded") !== "true") {
-    await userEvent.click(toggle);
-  }
-}
-
 describe("ConnectionsPanel", () => {
-  it("starts closed and toggles the forms from the heading", async () => {
-    stubConnections();
+  it("shows a card per connector with what it does and whether it is connected", async () => {
+    stubConnections({ ...nothing, cursor: { configured: true } });
 
     renderWithProviders(<ConnectionsPanel />);
 
-    const toggle = await screen.findByRole("button", { name: "Connections" });
-    expect(toggle).toHaveAttribute("aria-expanded", "false");
+    const anthropic = await screen.findByRole("region", { name: "Anthropic" });
+    expect(within(anthropic).getByText("Not connected")).toBeInTheDocument();
     expect(
-      screen.queryByText(/Tokens and keys are stored by the control plane/),
-    ).not.toBeInTheDocument();
-    expect(screen.queryByTestId("connection-servicenow")).not.toBeInTheDocument();
-
-    await userEvent.click(toggle);
-    expect(toggle).toHaveAttribute("aria-expanded", "true");
-    expect(screen.getByText(/Tokens and keys are stored by the control plane/)).toBeInTheDocument();
-    expect(screen.getByTestId("connection-servicenow")).toBeInTheDocument();
-
-    await userEvent.click(toggle);
-    expect(toggle).toHaveAttribute("aria-expanded", "false");
-    expect(screen.queryByTestId("connection-servicenow")).not.toBeInTheDocument();
+      await within(anthropic).findByText("Chat calls Claude models for everyone in Acme"),
+    ).toBeInTheDocument();
+    const cursor = screen.getByRole("region", { name: "Cursor" });
+    expect(within(cursor).getByText("Connected")).toBeInTheDocument();
+    const serviceNow = screen.getByRole("region", { name: "ServiceNow" });
+    expect(
+      within(serviceNow).getByText("Support opens tickets with Percona in ServiceNow"),
+    ).toBeInTheDocument();
+    expect(screen.getByText(/connected\./)).toHaveTextContent(
+      "1 of 3 connected. Only admins see the Connect and Disconnect buttons.",
+    );
+    expect(screen.getByRole("link", { name: "AI agents" })).toHaveAttribute("href", "/agents");
   });
 
-  it("keeps a failed read closed until the heading is opened", async () => {
-    vi.stubGlobal(
-      "fetch",
-      vi.fn(() =>
-        Promise.resolve(
-          jsonResponse({ code: "ErrDownstream", message: "Connections could not be read." }, 502),
-        ),
-      ),
+  it("offers an admin Connect, and Replace and Disconnect once connected", async () => {
+    stubConnections({ ...nothing, cursor: { configured: true } });
+
+    renderWithProviders(<ConnectionsPanel />);
+
+    const anthropic = await screen.findByRole("region", { name: "Anthropic" });
+    expect(await within(anthropic).findByRole("button", { name: "Connect" })).toBeInTheDocument();
+    expect(within(anthropic).queryByRole("button", { name: "Disconnect" })).toBeNull();
+    const cursor = screen.getByRole("region", { name: "Cursor" });
+    expect(within(cursor).getByRole("button", { name: "Replace" })).toBeInTheDocument();
+    expect(within(cursor).getByRole("button", { name: "Disconnect" })).toBeInTheDocument();
+  });
+
+  it("offers a member who is not an admin no way to change a key", async () => {
+    stubConnections({ ...nothing, cursor: { configured: true } }, "user");
+
+    renderWithProviders(<ConnectionsPanel />);
+
+    const cursor = await screen.findByRole("region", { name: "Cursor" });
+    expect(within(cursor).getByText("Connected")).toBeInTheDocument();
+    await waitFor(() => expect(screen.queryAllByRole("button")).toHaveLength(0));
+  });
+
+  it("connects ServiceNow from its dialog and sends only the client token", async () => {
+    const fetchMock = stubConnections();
+    const user = userEvent.setup();
+
+    renderWithProviders(<ConnectionsPanel />);
+
+    const card = await screen.findByRole("region", { name: "ServiceNow" });
+    await user.click(await within(card).findByRole("button", { name: "Connect" }));
+    const dialog = await screen.findByRole("dialog", { name: "Connect ServiceNow" });
+    expect(dialog).toHaveTextContent(
+      "Support opens tickets with Percona in ServiceNow. PDS stores it for the organization, and it never comes back on screen.",
+    );
+    const save = within(dialog).getByRole("button", { name: "Save" });
+    expect(save).toBeDisabled();
+    await user.type(within(dialog).getByLabelText("Client token"), "client-token");
+    await user.click(save);
+
+    await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
+    expect(toast.success).toHaveBeenCalledWith("ServiceNow connected");
+    expect(await within(card).findByText("Connected")).toBeInTheDocument();
+    const put = fetchMock.mock.calls.find(
+      ([path, init]) => String(path) === "/api/connections/servicenow" && init?.method === "PUT",
+    );
+    expect(put?.[1]?.body).toBe(JSON.stringify({ clientToken: "client-token" }));
+  });
+
+  it("connects Anthropic with an optional base URL left out", async () => {
+    const fetchMock = stubConnections();
+    const user = userEvent.setup();
+
+    renderWithProviders(<ConnectionsPanel />);
+
+    const card = await screen.findByRole("region", { name: "Anthropic" });
+    await user.click(await within(card).findByRole("button", { name: "Connect" }));
+    const dialog = await screen.findByRole("dialog", { name: "Connect Anthropic" });
+    expect(within(dialog).getByLabelText("Base URL (optional)")).toBeInTheDocument();
+    await user.type(within(dialog).getByLabelText("API key"), "sk-ant-test");
+    await user.click(within(dialog).getByRole("button", { name: "Save" }));
+
+    await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
+    const put = fetchMock.mock.calls.find(
+      ([path, init]) => String(path) === "/api/connections/assistant" && init?.method === "PUT",
+    );
+    expect(put?.[1]?.body).toBe(JSON.stringify({ apiKey: "sk-ant-test" }));
+  });
+
+  it("keeps the dialog open with the control plane's sentence when a save fails", async () => {
+    const fetchMock = stubConnections();
+    const user = userEvent.setup();
+    const answer = fetchMock.getMockImplementation()!;
+    fetchMock.mockImplementation((input: string, init?: RequestInit) =>
+      String(input) === "/api/connections/cursor"
+        ? Promise.resolve(
+            jsonResponse({ code: "ErrDownstream", message: "The key could not be stored." }, 502),
+          )
+        : answer(input, init),
     );
 
     renderWithProviders(<ConnectionsPanel />);
 
-    const toggle = await screen.findByRole("button", { name: "Connections" });
-    expect(screen.queryByTestId("connections-error")).not.toBeInTheDocument();
-    await userEvent.click(toggle);
-    expect(await screen.findByTestId("connections-error")).toHaveTextContent(
-      "Connections could not be read.",
+    const card = await screen.findByRole("region", { name: "Cursor" });
+    await user.click(await within(card).findByRole("button", { name: "Connect" }));
+    const dialog = await screen.findByRole("dialog", { name: "Connect Cursor" });
+    await user.type(within(dialog).getByLabelText("API key"), "sk-cursor-secret");
+    await user.click(within(dialog).getByRole("button", { name: "Save" }));
+
+    expect(await within(dialog).findByRole("alert")).toHaveTextContent(
+      "The key could not be stored.",
     );
+    expect(JSON.stringify(fetchMock.mock.results)).not.toContain("sk-cursor-secret");
   });
 
-  it("replaces the cards when a later read fails", async () => {
+  it("disconnects after confirming and says what stops", async () => {
+    stubConnections({ ...nothing, assistant: { configured: true } });
+    const user = userEvent.setup();
+
+    renderWithProviders(<ConnectionsPanel />);
+
+    const card = await screen.findByRole("region", { name: "Anthropic" });
+    await user.click(await within(card).findByRole("button", { name: "Disconnect" }));
+    const dialog = await screen.findByRole("dialog", { name: "Disconnect Anthropic" });
+    expect(dialog).toHaveTextContent(
+      "PDS forgets the Anthropic key for everyone in Acme. Chat stops using it until an admin connects it again.",
+    );
+    await user.click(within(dialog).getByRole("button", { name: "Disconnect" }));
+
+    expect(await within(card).findByText("Not connected")).toBeInTheDocument();
+    expect(toast.success).toHaveBeenCalledWith("Anthropic disconnected");
+  });
+
+  it("replaces the cards with the error when a later read fails", async () => {
     let fail = false;
+    const answer = stubConnections().getMockImplementation()!;
     vi.stubGlobal(
       "fetch",
-      vi.fn(() =>
-        Promise.resolve(
-          fail
-            ? jsonResponse(
+      vi.fn((input: string, init?: RequestInit) =>
+        fail && String(input) === "/api/connections"
+          ? Promise.resolve(
+              jsonResponse(
                 { code: "ErrDownstream", message: "Connections could not be read." },
                 502,
-              )
-            : jsonResponse({
-                servicenow: { configured: false },
-                assistant: { configured: false },
-                cursor: { configured: false },
-              }),
-        ),
+              ),
+            )
+          : answer(input, init),
       ),
     );
 
     const { queryClient } = renderWithProviders(<ConnectionsPanel />);
-    await openConnections();
-    expect(await screen.findByTestId("connection-servicenow")).toBeInTheDocument();
+    expect(await screen.findByRole("region", { name: "ServiceNow" })).toBeInTheDocument();
 
     fail = true;
     await queryClient.invalidateQueries({ queryKey: connectionsKey });
@@ -149,159 +224,7 @@ describe("ConnectionsPanel", () => {
     expect(await screen.findByTestId("connections-error")).toHaveTextContent(
       "Connections could not be read.",
     );
-    expect(screen.queryByTestId("connection-servicenow")).not.toBeInTheDocument();
-  });
-
-  it("shows paste forms when nothing is configured", async () => {
-    stubConnections();
-
-    renderWithProviders(<ConnectionsPanel />);
-    await openConnections();
-
-    const support = await screen.findByTestId("connection-servicenow");
-    expect(within(support).getByRole("button", { name: "Save token" })).toBeDisabled();
-    expect(within(support).queryByLabelText("API key")).not.toBeInTheDocument();
-    expect(within(support).queryByLabelText("Instance URL")).not.toBeInTheDocument();
-    expect(
-      within(screen.getByTestId("connection-assistant")).getByRole("button", { name: "Save key" }),
-    ).toBeDisabled();
-    expect(
-      within(screen.getByTestId("connection-cursor")).getByRole("button", { name: "Save key" }),
-    ).toBeDisabled();
-  });
-
-  it("saves a ServiceNow client token and then shows connected", async () => {
-    const fetchMock = stubConnections();
-
-    renderWithProviders(<ConnectionsPanel />);
-    await openConnections();
-
-    const support = await screen.findByTestId("connection-servicenow");
-    await userEvent.type(within(support).getByLabelText("Client token"), "client-token");
-    await userEvent.click(within(support).getByRole("button", { name: "Save token" }));
-
-    expect(await screen.findByText("Connected")).toBeInTheDocument();
-    expect(toast.success).toHaveBeenCalledWith("Support token saved");
-
-    const put = fetchMock.mock.calls.find(
-      ([path, init]) => String(path) === "/api/connections/servicenow" && init?.method === "PUT",
-    );
-    expect(put).toBeDefined();
-    expect(put?.[1]?.body).toBe(JSON.stringify({ clientToken: "client-token" }));
-  });
-
-  it("clears the ServiceNow token after confirming", async () => {
-    stubConnections({
-      servicenow: { configured: true },
-      assistant: { configured: false },
-      cursor: { configured: false },
-    });
-
-    renderWithProviders(<ConnectionsPanel />);
-    await openConnections();
-
-    const support = await screen.findByTestId("connection-servicenow");
-    await userEvent.click(within(support).getByRole("button", { name: "Clear token" }));
-    expect(
-      screen.getByText("The control plane will not open tickets until you paste a new token."),
-    ).toBeInTheDocument();
-    await userEvent.click(screen.getByRole("button", { name: "Clear" }));
-
-    await waitFor(() => {
-      expect(within(support).getByRole("button", { name: "Save token" })).toBeInTheDocument();
-    });
-    expect(within(support).getByLabelText("Client token")).toBeInTheDocument();
-  });
-
-  it("shows an adapter error under the assistant form", async () => {
-    const fetchMock = stubConnections();
-    fetchMock.mockImplementation((input: string, init?: RequestInit) => {
-      const path = String(input);
-      if (path === "/api/connections" && (init?.method ?? "GET") === "GET") {
-        return Promise.resolve(
-          jsonResponse({
-            servicenow: { configured: false },
-            assistant: { configured: false },
-            cursor: { configured: false },
-          }),
-        );
-      }
-      if (path === "/api/connections/assistant") {
-        return Promise.resolve(
-          jsonResponse(
-            {
-              code: "ErrDownstream",
-              message: "Grant the adapter secrets write. See chart rbac.",
-            },
-            502,
-          ),
-        );
-      }
-
-      return Promise.resolve(jsonResponse({ tickets: [] }));
-    });
-
-    renderWithProviders(<ConnectionsPanel />);
-    await openConnections();
-
-    const assistant = await screen.findByTestId("connection-assistant");
-    await userEvent.type(assistant.querySelector("input")!, "sk-ant-test");
-    await userEvent.click(within(assistant).getByRole("button", { name: "Save key" }));
-
-    expect(
-      await screen.findByText("Grant the adapter secrets write. See chart rbac."),
-    ).toBeInTheDocument();
-  });
-
-  it("clears the assistant key after confirming", async () => {
-    stubConnections({
-      servicenow: { configured: false },
-      assistant: { configured: true },
-      cursor: { configured: false },
-    });
-
-    renderWithProviders(<ConnectionsPanel />);
-    await openConnections();
-
-    await userEvent.click(await screen.findByRole("button", { name: "Clear key" }));
-    expect(
-      screen.getByText("The control plane will not use Claude in Chat until you paste a new key."),
-    ).toBeInTheDocument();
-    await userEvent.click(screen.getByRole("button", { name: "Clear" }));
-
-    await waitFor(() => {
-      expect(
-        within(screen.getByTestId("connection-assistant")).getByRole("button", {
-          name: "Save key",
-        }),
-      ).toBeInTheDocument();
-    });
-  });
-
-  it("saves a Cursor key and never sends the value back on GET", async () => {
-    const fetchMock = stubConnections();
-
-    renderWithProviders(<ConnectionsPanel />);
-    await openConnections();
-
-    const cursor = await screen.findByTestId("connection-cursor");
-    await userEvent.type(cursor.querySelector("input")!, "sk-cursor-secret");
-    await userEvent.click(within(cursor).getByRole("button", { name: "Save key" }));
-
-    expect(within(cursor).getByText("Connected")).toBeInTheDocument();
-    expect(toast.success).toHaveBeenCalledWith("Cursor key saved");
-
-    const getCalls = fetchMock.mock.calls.filter(
-      ([path, init]) => String(path) === "/api/connections" && (init?.method ?? "GET") === "GET",
-    );
-    expect(getCalls.length).toBeGreaterThan(0);
-    for (const [, init] of getCalls) {
-      const body = init?.body;
-      if (typeof body === "string") {
-        expect(body).not.toContain("sk-cursor-secret");
-      }
-    }
-    expect(JSON.stringify(fetchMock.mock.results)).not.toContain("sk-cursor-secret");
+    expect(screen.queryByRole("region", { name: "ServiceNow" })).not.toBeInTheDocument();
   });
 });
 
@@ -310,35 +233,27 @@ describe("ConnectionsPanel with the assistant off", () => {
     stubConnections();
 
     renderWithProviders(<ConnectionsPanel />, { flags: { assistant: false } });
-    await openConnections();
 
-    expect(await screen.findByText("Support")).toBeInTheDocument();
-    expect(screen.queryByText("Assistant")).not.toBeInTheDocument();
-    expect(screen.queryByText("Cursor")).not.toBeInTheDocument();
+    expect(await screen.findByRole("region", { name: "ServiceNow" })).toBeInTheDocument();
+    expect(screen.queryByRole("region", { name: "Anthropic" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("region", { name: "Cursor" })).not.toBeInTheDocument();
+    expect(screen.getByText(/connected\./)).toHaveTextContent("0 of 1 connected.");
   });
 });
 
 describe("ConnectionsPanel with a stored key for a removed provider", () => {
-  it("offers only the Support, Assistant and Cursor cards", async () => {
+  it("offers only the Anthropic, Cursor and ServiceNow cards", async () => {
     // A control plane that has not restarted yet may still report the old keys.
-    const stale = {
-      servicenow: { configured: false },
-      assistant: { configured: false },
-      cursor: { configured: false },
+    stubConnections({
+      ...nothing,
       openai: { configured: true },
       gemini: { configured: true },
-      openrouter: { configured: true },
-    };
-    stubConnections(stale);
+    });
 
     renderWithProviders(<ConnectionsPanel />);
-    await openConnections();
 
-    expect(await screen.findByTestId("connection-assistant")).toBeInTheDocument();
-    expect(screen.getByTestId("connection-cursor")).toBeInTheDocument();
-    expect(screen.getByTestId("connection-servicenow")).toBeInTheDocument();
-    expect(screen.queryByTestId("connection-openai")).not.toBeInTheDocument();
-    expect(screen.queryByTestId("connection-gemini")).not.toBeInTheDocument();
-    expect(screen.queryByTestId("connection-openrouter")).not.toBeInTheDocument();
+    expect(await screen.findByRole("region", { name: "Anthropic" })).toBeInTheDocument();
+    expect(screen.getAllByRole("region")).toHaveLength(3);
+    expect(screen.getByText(/connected\./)).toHaveTextContent("0 of 3 connected.");
   });
 });

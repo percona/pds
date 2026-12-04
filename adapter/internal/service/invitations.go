@@ -70,19 +70,6 @@ type InvitationStore interface {
 	ClaimInvitation(ctx context.Context, claim store.Claim, now time.Time) (store.Placement, error)
 }
 
-// InvitationEmail is the message an invitation sends.
-type InvitationEmail struct {
-	From    string
-	To      []string
-	Subject string
-	Text    string
-}
-
-// InvitationMailer sends one email.
-type InvitationMailer interface {
-	Send(ctx context.Context, email InvitationEmail) error
-}
-
 // InvitationRecorder takes the activity an invitation leaves. *Activity is one.
 type InvitationRecorder interface {
 	Record(ctx context.Context, e ActivityEvent)
@@ -98,7 +85,7 @@ func WithInvitationLinks(publicURL string) InvitationOption {
 
 // WithInvitationMailer emails invitations from an address. Without it the link
 // is shown to the admin and nothing is sent.
-func WithInvitationMailer(mailer InvitationMailer, from string) InvitationOption {
+func WithInvitationMailer(mailer Mailer, from string) InvitationOption {
 	return func(i *Invitations) { i.mailer, i.from = mailer, from }
 }
 
@@ -136,7 +123,7 @@ type Invitations struct {
 	now       func() time.Time
 	ttl       time.Duration
 	publicURL string
-	mailer    InvitationMailer
+	mailer    Mailer
 	from      string
 	recorder  InvitationRecorder
 	cost      int
@@ -405,7 +392,7 @@ func (i *Invitations) deliver(ctx context.Context, view store.InvitationView, to
 		return out
 	}
 
-	err := i.mailer.Send(ctx, InvitationEmail{
+	err := i.mailer.Send(ctx, Email{
 		From:    i.from,
 		To:      []string{view.Email},
 		Subject: "You are invited to " + view.OrganizationName + " on Percona Database Service",

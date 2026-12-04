@@ -106,13 +106,14 @@ test.describe("the Users screen", () => {
     await stubDirectory(page);
 
     await page.goto("");
-    await page
-      .getByRole("group", { name: "Organization" })
-      .getByRole("link", { name: "Users" })
-      .click();
+    await page.getByRole("button", { name: "Organization" }).click();
+    await page.getByRole("link", { name: "Users" }).click();
 
     await expect(page.getByRole("heading", { level: 1, name: "Users" })).toBeVisible();
-    await expect(page.getByRole("cell", { name: "Ada Lovelace" })).toBeVisible();
+    // The signed in admin's own row also says You, so the name is read from the list.
+    await expect(
+      page.getByTestId("member-list").getByText("Ada Lovelace", { exact: true }),
+    ).toBeVisible();
     await expect(page.getByRole("cell", { name: "grace@example.com", exact: true })).toBeVisible();
   });
 
@@ -120,11 +121,12 @@ test.describe("the Users screen", () => {
     await stubDirectory(page);
     await page.goto("users");
 
-    await page.getByLabel("Email").fill("linus@example.com");
+    await page.getByRole("button", { name: "Invite people" }).click();
+    await page.getByLabel("Email addresses").fill("linus@example.com");
     await page.getByLabel("Team", { exact: true }).selectOption("payments");
     await page.getByRole("button", { name: "Send invite" }).click();
 
-    const notice = page.getByRole("status");
+    const notice = page.getByRole("status", { name: /^Invite links?$/ });
     await expect(notice).toContainText("Invite sent to linus@example.com");
     await expect(notice).toContainText("https://pds.example/claim?token=fresh-token");
     await expect(page.getByRole("cell", { name: "linus@example.com", exact: true })).toBeVisible();
@@ -141,19 +143,40 @@ test.describe("the Users screen", () => {
     await expect(page.getByRole("cell", { name: "grace@example.com", exact: true })).toBeVisible();
   });
 
+  test("invites several addresses and opens the claim screen of one link", async ({ page }) => {
+    await stubDirectory(page);
+    await page.goto("users");
+
+    await page.getByRole("button", { name: "Invite people" }).click();
+    await page.getByLabel("Email addresses").fill("linus@example.com, ken@example.com");
+    await page.getByRole("button", { name: "Send 2 invites" }).click();
+
+    const links = page.getByRole("status", { name: /^Invite links?$/ });
+    await expect(links).toContainText("Invite sent to linus@example.com");
+    await expect(links).toContainText("Invite sent to ken@example.com");
+
+    const opened = page.context().waitForEvent("page");
+    await links.getByRole("link", { name: "Open as the invited person" }).first().click();
+    const claim = await opened;
+    await expect(claim).toHaveURL(/\/claim\?token=fresh-token$/);
+  });
+
   test("invites anyone with the link as a user", async ({ page }) => {
     await stubDirectory(page);
     await page.goto("users");
 
-    await page.getByLabel("Role").selectOption("admin");
-    await page.getByLabel("Anyone with the link can join").check();
+    await page.getByRole("button", { name: "Invite people" }).click();
+    await page.getByLabel("Role", { exact: true }).selectOption("admin");
+    await page.getByRole("checkbox", { name: "Anyone with the link can join" }).check();
 
-    await expect(page.getByLabel("Email")).toBeDisabled();
-    await expect(page.getByLabel("Role")).toBeDisabled();
-    await expect(page.getByLabel("Role")).toHaveValue("user");
-    await page.getByRole("button", { name: "Send invite" }).click();
+    await expect(page.getByLabel("Email addresses")).toBeDisabled();
+    await expect(page.getByLabel("Role", { exact: true })).toBeDisabled();
+    await expect(page.getByLabel("Role", { exact: true })).toHaveValue("user");
+    await page.getByRole("button", { name: "Create link" }).click();
 
-    await expect(page.getByRole("status")).toContainText("Invite created for anyone");
+    await expect(page.getByRole("status", { name: /^Invite links?$/ })).toContainText(
+      "Invite created for anyone",
+    );
   });
 
   for (const theme of ["light", "dark"] as const) {
@@ -164,10 +187,11 @@ test.describe("the Users screen", () => {
       await page.setViewportSize({ width: 1440, height: 900 });
 
       await page.goto("users");
-      await page.getByLabel("Email").fill("linus@example.com");
-      await page.getByRole("button", { name: "Send invite" }).click();
+      await page.getByRole("button", { name: "Invite people" }).click();
+      await page.getByLabel("Email addresses").fill("linus@example.com ken@example.com");
+      await page.getByRole("button", { name: "Send 2 invites" }).click();
 
-      await expect(page.getByRole("status")).toBeVisible();
+      await expect(page.getByRole("status", { name: /^Invite links?$/ })).toBeVisible();
       await expect(page.locator("html")).toHaveClass(theme === "dark" ? /dark/ : /^(?!.*dark).*$/);
       await page.screenshot({ path: `test-results/users-${theme}.png`, fullPage: true });
     });

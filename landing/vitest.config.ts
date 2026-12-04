@@ -3,6 +3,9 @@ import react from "@vitejs/plugin-react";
 import { defineConfig } from "vitest/config";
 
 export default defineConfig({
+  // The prerendered footer and the hydrating client must print the same year,
+  // so it is fixed when the build runs rather than read in the browser.
+  define: { __BUILD_YEAR__: JSON.stringify(new Date().getFullYear()) },
   plugins: [react()],
   resolve: {
     alias: {

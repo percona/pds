@@ -32,37 +32,29 @@ test("the environment list tells joining apart from gone quiet", async ({ page }
   await expect(page.getByText("Joining", { exact: true })).toBeVisible();
 });
 
-// The environment list is the page that offers the connection forms.
-test("the hub pastes its tokens from the environment list", async ({ page }) => {
+// Connectors has its own page, so the list holds environments and AWS accounts only.
+test("the environment list leaves connections to Connectors", async ({ page }) => {
   await stubEnvironments(page);
 
   await page.goto("environments");
 
-  await expect(page.getByRole("heading", { level: 2, name: "Connections" })).toBeVisible();
-  await expect(page.getByRole("heading", { level: 3, name: "Support" })).toHaveCount(0);
-  await page.getByRole("button", { name: "Connections" }).click();
-  await expect(page.getByRole("heading", { level: 3, name: "Support" })).toBeVisible();
-  await expect(page.getByRole("button", { name: "Save token" })).toBeVisible();
+  await expect(page.getByRole("heading", { level: 1, name: "Environments" })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Connections" })).toHaveCount(0);
 });
 
-for (const theme of ["light", "dark"] as const) {
-  test(`the connections panel offers three keys in ${theme} mode`, async ({ page }) => {
-    await useTheme(page, theme);
-    await stubEnvironments(page);
-    await page.emulateMedia({ reducedMotion: "reduce" });
-    await page.setViewportSize({ width: 1440, height: 900 });
+test("an environment page keeps its tab in the address", async ({ page }) => {
+  await stubEnvironments(page);
 
-    await page.goto("environments");
-    await page.getByRole("button", { name: "Connections" }).click();
+  await page.goto("environments/spoke-a");
+  await page.getByRole("tab", { name: "Settings" }).click();
+  await expect(page).toHaveURL(/\/environments\/spoke-a\?tab=settings$/);
 
-    await expect(page.getByTestId("connection-servicenow")).toBeVisible();
-    await expect(page.getByTestId("connection-assistant")).toBeVisible();
-    await expect(page.getByTestId("connection-cursor")).toBeVisible();
-    await expect(page.locator("[data-testid^='connection-']")).toHaveCount(3);
-    await expect(page.locator("html")).toHaveClass(theme === "dark" ? /dark/ : /^(?!.*dark).*$/);
-    await page.screenshot({ path: `test-results/connections-${theme}.png`, fullPage: true });
-  });
-}
+  await page.reload();
+  await expect(page.getByRole("tab", { name: "Settings" })).toHaveAttribute(
+    "aria-selected",
+    "true",
+  );
+});
 
 test("an unscoped databases url is not a page", async ({ page }) => {
   const crashes: string[] = [];
@@ -89,13 +81,13 @@ test("connect says where it builds and what it costs before printing the command
 }) => {
   await stubEnvironments(page);
 
-  await page.goto("environments/new");
+  await page.goto("environments/new?mode=command");
 
   await page.getByLabel("Environment name").fill("spoke-new");
   // The hub mints its own operator token, so there is nothing here to paste.
   await expect(page.getByLabel("Hub operator token")).toHaveCount(0);
   await expect(page.getByText("eu-west-1")).toBeVisible();
-  await expect(page.getByText(/cost money/)).toBeVisible();
+  await expect(page.getByText(/AWS bills you for it/)).toBeVisible();
 
   await page.getByRole("button", { name: "Create command" }).click();
 
@@ -125,7 +117,7 @@ test("the delete guide gives one command that asks for the region and deletes by
 test("an invalid environment name says why", async ({ page }) => {
   await stubEnvironments(page);
 
-  await page.goto("environments/new");
+  await page.goto("environments/new?mode=command");
 
   await page.getByLabel("Environment name").fill("Spoke New");
   await page.getByLabel("Environment name").blur();
@@ -161,11 +153,10 @@ for (const theme of ["light", "dark"] as const) {
 
     await page.goto("environments");
     await expect(page.getByRole("heading", { level: 1, name: "Environments" })).toBeVisible();
-    await expect(page.getByRole("heading", { level: 2, name: "Connections" })).toBeVisible();
     await expect(page.locator("html")).toHaveClass(theme === "dark" ? /dark/ : /^(?!.*dark).*$/);
     await page.screenshot({ path: `test-results/environments-${theme}.png`, fullPage: true });
 
-    await page.goto("environments/new");
+    await page.goto("environments/new?mode=command");
     await expect(
       page.getByRole("heading", { level: 1, name: "Create an environment" }),
     ).toBeVisible();
@@ -176,14 +167,14 @@ for (const theme of ["light", "dark"] as const) {
     await page.screenshot({ path: `test-results/environments-new-${theme}.png`, fullPage: true });
 
     await page.goto("environments/spoke-a");
-    await expect(page.getByRole("heading", { level: 1, name: "Databases" })).toBeVisible();
+    await expect(page.getByRole("heading", { level: 1, name: "spoke-a" })).toBeVisible();
     await page.screenshot({
       path: `test-results/environment-databases-${theme}.png`,
       fullPage: true,
     });
 
     await page.goto("environments/spoke-quiet");
-    await expect(page.getByText("This environment is unreachable")).toBeVisible();
+    await expect(page.getByText("spoke-quiet is not reporting")).toBeVisible();
     await page.screenshot({
       path: `test-results/environment-unreachable-${theme}.png`,
       fullPage: true,
@@ -204,11 +195,10 @@ for (const theme of ["light", "dark"] as const) {
     await page.emulateMedia({ reducedMotion: "reduce" });
     await page.setViewportSize({ width: 1440, height: 900 });
 
-    await page.goto("environments");
-    // A joining environment has nothing to update, so only the other two offer it.
-    await expect(page.getByRole("link", { name: "Update" })).toHaveCount(2);
+    await page.goto("environments/spoke-a");
+    await page.getByRole("tab", { name: "Settings" }).click();
     await page.screenshot({ path: `test-results/environments-update-row-${theme}.png` });
-    await page.getByRole("link", { name: "Update" }).first().click();
+    await page.getByRole("link", { name: "Update" }).click();
 
     await expect(page.getByRole("heading", { level: 1, name: "Update spoke-a" })).toBeVisible();
     await expect(page.getByText(/not a tested upgrade path/)).toBeVisible();
@@ -227,8 +217,9 @@ for (const theme of ["light", "dark"] as const) {
     await page.emulateMedia({ reducedMotion: "reduce" });
     await page.setViewportSize({ width: 1440, height: 900 });
 
-    await page.goto("environments");
-    await page.getByRole("button", { name: "Disconnect" }).first().click();
+    await page.goto("environments/spoke-a");
+    await page.getByRole("tab", { name: "Settings" }).click();
+    await page.getByRole("button", { name: "Disconnect" }).click();
 
     await expect(page.getByRole("link", { name: "View delete command" })).toBeVisible();
     await expect(page.getByRole("link", { name: "Continue with OpenEverest" })).toBeVisible();
@@ -240,9 +231,10 @@ for (const theme of ["light", "dark"] as const) {
 test("the disconnect panel offers the hand-over beside the delete command", async ({ page }) => {
   await stubEnvironments(page);
 
-  await page.goto("environments");
+  await page.goto("environments/spoke-a");
+  await page.getByRole("tab", { name: "Settings" }).click();
   await expect(page.getByRole("link", { name: "Continue with OpenEverest" })).toHaveCount(0);
-  await page.getByRole("button", { name: "Disconnect" }).first().click();
+  await page.getByRole("button", { name: "Disconnect" }).click();
 
   await expect(page.getByRole("link", { name: "View delete command" })).toBeVisible();
   await page.getByRole("link", { name: "Continue with OpenEverest" }).click();

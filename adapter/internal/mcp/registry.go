@@ -105,6 +105,7 @@ func newTools(mongodb bool) []tool {
 	tools = append(tools, databaseReads()...)
 	tools = append(tools, observabilityReads()...)
 	tools = append(tools, environmentReads()...)
+	tools = append(tools, cloudReads()...)
 	tools = append(tools, historyReads()...)
 	tools = append(tools, alertReads()...)
 	tools = append(tools, supportReads()...)
@@ -112,6 +113,7 @@ func newTools(mongodb bool) []tool {
 	tools = append(tools, databaseChanges(mongodb)...)
 	tools = append(tools, supportChanges()...)
 	tools = append(tools, environmentChanges()...)
+	tools = append(tools, cloudChanges()...)
 
 	return tools
 }

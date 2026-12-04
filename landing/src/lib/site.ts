@@ -7,6 +7,9 @@ export const productName = "Percona Database Service";
  */
 export const consoleUrl = import.meta.env.VITE_CONSOLE_URL || "/app/";
 
+/** Where people write to the PDS team with questions or feedback. */
+export const feedbackEmail = "pds@percona.com";
+
 /** The public repository. */
 export const githubUrl = "https://github.com/percona/pds";
 

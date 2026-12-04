@@ -1,0 +1,22 @@
+# Percona Database Service
+
+> Percona Database Service (PDS) creates an Amazon EKS cluster in your AWS account and runs MySQL, PostgreSQL and MongoDB there from one command. It is open source and in alpha: run development and staging workloads, not data you cannot restore.
+
+- Your data stays in your AWS account. Backups go to an S3 bucket in that account.
+- It is built on the Percona Operators for MySQL, PostgreSQL and MongoDB and on OpenEverest.
+- The Yourself plan is $0 a month with community support. AWS bills the EKS cluster, nodes, storage and load balancers to your account. A plan operated by Percona is coming soon.
+- MySQL, PostgreSQL and MongoDB are available. A MongoDB database is a replica set, reachable only from inside its Kubernetes cluster for now.
+- AI agents such as Claude Code and Cursor can create, scale, back up and restore databases through the PDS MCP server, limited to what you allow.
+
+## Pages
+
+- [Home](https://pds.percona.com/): what PDS is, the setup command, pricing and FAQ
+- [Cost on AWS](https://pds.percona.com/cost-on-aws/): every AWS resource PDS creates and what it costs
+- [PDS vs Amazon RDS](https://pds.percona.com/pds-vs-amazon-rds/): where each one fits, and when RDS is the better choice
+- [Bring your own cloud](https://pds.percona.com/byoc/): what runs in your account and what the control plane holds
+- [Alternatives](https://pds.percona.com/alternatives/): PDS compared with Aiven BYOC, PlanetScale Managed and Crunchy Bridge
+- [AI agents](https://pds.percona.com/ai-agents/): the MCP server and the Claude Code plugin
+
+## Source
+
+- [Source code](https://github.com/percona/pds): README, architecture and deployment docs

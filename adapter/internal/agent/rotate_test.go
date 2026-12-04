@@ -20,7 +20,7 @@ func TestARotationRunsOnTheNamedDatabase(t *testing.T) {
 		return nil
 	}
 
-	results := applyWork(context.Background(), quietLogger(), &fakeDatabases{}, nil, nil, rotate, []hub.Work{
+	results := applyWork(context.Background(), quietLogger(), &fakeDatabases{}, nil, rotate, []hub.Work{
 		{ID: "w1", Kind: hub.WorkRotate, Database: "pds.orders-copy"},
 	})
 
@@ -36,7 +36,7 @@ func TestARotationRunsOnTheNamedDatabase(t *testing.T) {
 func TestARotationBeforeTheRestoreFinishesIsLeftUnreported(t *testing.T) {
 	rotate := func(context.Context, string, string) error { return engine.ErrRestoreInProgress }
 
-	results := applyWork(context.Background(), quietLogger(), &fakeDatabases{}, nil, nil, rotate, []hub.Work{
+	results := applyWork(context.Background(), quietLogger(), &fakeDatabases{}, nil, rotate, []hub.Work{
 		{ID: "w1", Kind: hub.WorkRotate, Database: "pds.orders-copy"},
 	})
 
@@ -46,7 +46,7 @@ func TestARotationBeforeTheRestoreFinishesIsLeftUnreported(t *testing.T) {
 func TestAFailedRotationIsReported(t *testing.T) {
 	rotate := func(context.Context, string, string) error { return errors.New("forbidden") }
 
-	results := applyWork(context.Background(), quietLogger(), &fakeDatabases{}, nil, nil, rotate, []hub.Work{
+	results := applyWork(context.Background(), quietLogger(), &fakeDatabases{}, nil, rotate, []hub.Work{
 		{ID: "w1", Kind: hub.WorkRotate, Database: "pds.orders-copy"},
 	})
 
@@ -55,7 +55,7 @@ func TestAFailedRotationIsReported(t *testing.T) {
 }
 
 func TestARotationWithNoRotatorIsReported(t *testing.T) {
-	results := applyWork(context.Background(), quietLogger(), &fakeDatabases{}, nil, nil, nil, []hub.Work{
+	results := applyWork(context.Background(), quietLogger(), &fakeDatabases{}, nil, nil, []hub.Work{
 		{ID: "w1", Kind: hub.WorkRotate, Database: "pds.orders-copy"},
 	})
 
@@ -66,7 +66,7 @@ func TestARotationWithNoRotatorIsReported(t *testing.T) {
 func TestARotationWithoutANamespacedDatabaseIsReported(t *testing.T) {
 	rotate := func(context.Context, string, string) error { return nil }
 
-	results := applyWork(context.Background(), quietLogger(), &fakeDatabases{}, nil, nil, rotate, []hub.Work{
+	results := applyWork(context.Background(), quietLogger(), &fakeDatabases{}, nil, rotate, []hub.Work{
 		{ID: "w1", Kind: hub.WorkRotate, Database: "orders-copy"},
 	})
 

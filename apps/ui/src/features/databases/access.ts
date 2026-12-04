@@ -125,3 +125,36 @@ function isIPv6(address: string): boolean {
     return false;
   }
 }
+
+/** Where a database takes connections from, as one phrase and the tone it is shown in. */
+export type AccessSummary = {
+  visibility: DatabaseVisibility;
+  text: string;
+  tone: "muted" | "warning" | "success";
+};
+
+/**
+ * Access is chosen at create and cannot change, so the header and the Connect
+ * card state it the same way. No allow list from a public database is what an
+ * adapter older than allow lists sends, and its load balancer took any address.
+ */
+export function accessSummary(database: Database): AccessSummary {
+  const visibility = visibilityOf(database);
+  if (visibility === "cluster") {
+    return { visibility, text: "Inside the Kubernetes cluster only", tone: "muted" };
+  }
+  if (visibility === "private") {
+    return { visibility, text: "Your VPC, through a private load balancer", tone: "muted" };
+  }
+
+  const ranges = database.access?.sourceRanges ?? [];
+  if (ranges.length === 0 || allowsAnyAddress(ranges)) {
+    return { visibility, text: "Public, from any address", tone: "warning" };
+  }
+
+  return {
+    visibility,
+    text: `Public, from ${ranges.length} ${ranges.length === 1 ? "address range" : "address ranges"}`,
+    tone: "success",
+  };
+}

@@ -13,7 +13,7 @@ import { CloudOff, Unplug } from "lucide-react";
  * built, nothing has ever pulled from its tree, so nothing can be saved for it
  * either.
  */
-export function UnreachableBanner({ lastSeen }: { lastSeen?: string }) {
+export function UnreachableBanner({ lastSeen, name }: { lastSeen?: string; name?: string }) {
   return (
     <div
       role="status"
@@ -21,12 +21,16 @@ export function UnreachableBanner({ lastSeen }: { lastSeen?: string }) {
     >
       <CloudOff className="mt-0.5 size-4 text-muted-foreground" strokeWidth={1.5} aria-hidden />
       <div className="space-y-1">
-        <p className="text-sm font-medium">This environment is unreachable</p>
+        <p className="text-sm font-medium">
+          {name ? `${name} is not reporting` : "This environment is unreachable"}
+        </p>
         {lastSeen ? (
           <p className="text-sm text-muted-foreground">
-            Last heartbeat {lastSeen}. Creates, scale changes, backup schedules and deletes are
-            saved now and applied when it reconnects. Backups and restores need the environment, so
-            they cannot run until it does.
+            {name
+              ? `Last seen ${lastSeen}. What you see is the last report. `
+              : `Last heartbeat ${lastSeen}. `}
+            Creates, scale changes, backup schedules and deletes are saved now and applied when it
+            reconnects. Backups and restores need the environment, so they cannot run until it does.
           </p>
         ) : (
           <p className="text-sm text-muted-foreground">

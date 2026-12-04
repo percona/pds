@@ -1,4 +1,5 @@
-import { consoleUrl, githubUrl, productName } from "@/lib/site";
+import { pages } from "@/lib/pages";
+import { consoleUrl, feedbackEmail, githubUrl, productName } from "@/lib/site";
 
 export function SiteFooter() {
   return (
@@ -12,11 +13,22 @@ export function SiteFooter() {
       </div>
       <div className="mx-auto flex max-w-6xl flex-col gap-6 px-6 py-10 md:flex-row md:items-center md:justify-between">
         <div className="flex items-center gap-3">
-          <img src="/percona-mark.svg" alt="" className="size-5" />
+          <img src="/percona-mark.svg" alt="" width={20} height={20} className="size-5" />
           <p className="text-xs text-muted-foreground">
-            © {new Date().getFullYear()} Percona. {productName} is in alpha.
+            © {__BUILD_YEAR__} Percona. {productName} is in alpha.
           </p>
         </div>
+        <nav aria-label="Pages" className="flex flex-wrap gap-x-6 gap-y-2 text-xs">
+          {pages.map((page) => (
+            <a
+              key={page.id}
+              href={page.path}
+              className="text-muted-foreground hover:text-foreground"
+            >
+              {page.label}
+            </a>
+          ))}
+        </nav>
         <nav aria-label="Footer" className="flex flex-wrap gap-x-6 gap-y-2 text-xs">
           <a href={consoleUrl} className="text-muted-foreground hover:text-foreground">
             Sign in
@@ -27,6 +39,12 @@ export function SiteFooter() {
             className="text-muted-foreground hover:text-foreground"
           >
             GitHub
+          </a>
+          <a
+            href={`mailto:${feedbackEmail}`}
+            className="text-muted-foreground hover:text-foreground"
+          >
+            Questions or feedback
           </a>
           <a href="https://www.percona.com" className="text-muted-foreground hover:text-foreground">
             percona.com
