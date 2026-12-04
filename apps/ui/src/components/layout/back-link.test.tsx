@@ -78,15 +78,16 @@ describe("parentPage", () => {
   });
 
   it.each([
-    ["/databases/spoke%20a/pds.orders", "/environments/spoke%20a", "databases"],
-    ["/environments/spoke-a", "/environments", "environments"],
-    ["/environments/spoke-a/aws-cleanup", "/environments", "environments"],
-    ["/environments/spoke-a/openeverest", "/environments", "environments"],
-    ["/environments/spoke-a/update", "/environments", "environments"],
-    ["/environments/spoke-a/new", "/environments/spoke-a", "databases"],
-    ["/environments/new", "/environments", "environments"],
-    ["/activity/42", "/activity", "activity"],
-    ["/support/CS0001", "/support", "support"],
+    ["/databases/spoke%20a/pds.orders", "/environments/spoke%20a", "spoke a"],
+    ["/environments/spoke-a", "/environments", "Environments"],
+    ["/environments/spoke-a/aws-cleanup", "/environments", "Environments"],
+    ["/environments/spoke-a/openeverest", "/environments", "Environments"],
+    ["/environments/spoke-a/update", "/environments", "Environments"],
+    ["/environments/spoke-a/new", "/environments/spoke-a", "spoke-a"],
+    ["/environments/new", "/environments", "Environments"],
+    ["/environments/aws-accounts/new", "/environments", "Environments"],
+    ["/activity/42", "/activity", "Activity"],
+    ["/support/CS0001", "/support", "Support"],
   ])("sends %s to %s", (pathname, to, label) => {
     expect(parentPage(pathname, { enabled: allOn })).toMatchObject({ to, label });
   });
@@ -112,15 +113,16 @@ describe("parentPage", () => {
 
 describe("BackLink", () => {
   it.each([
-    ["/databases/spoke-a/pds.orders", "Back to databases", "/environments/spoke-a"],
-    ["/environments/spoke-a/new", "Back to databases", "/environments/spoke-a"],
-    ["/environments/spoke-a", "Back to environments", "/environments"],
-    ["/environments/new", "Back to environments", "/environments"],
-    ["/environments/spoke-a/aws-cleanup", "Back to environments", "/environments"],
-    ["/environments/spoke-a/openeverest", "Back to environments", "/environments"],
-    ["/environments/spoke-a/update", "Back to environments", "/environments"],
-    ["/activity/42", "Back to activity", "/activity"],
-    ["/support/CS0001", "Back to support", "/support"],
+    ["/databases/spoke-a/pds.orders", "Back to spoke-a", "/environments/spoke-a"],
+    ["/environments/spoke-a/new", "Back to spoke-a", "/environments/spoke-a"],
+    ["/environments/spoke-a", "Back to Environments", "/environments"],
+    ["/environments/new", "Back to Environments", "/environments"],
+    ["/environments/aws-accounts/new", "Back to Environments", "/environments"],
+    ["/environments/spoke-a/aws-cleanup", "Back to Environments", "/environments"],
+    ["/environments/spoke-a/openeverest", "Back to Environments", "/environments"],
+    ["/environments/spoke-a/update", "Back to Environments", "/environments"],
+    ["/activity/42", "Back to Activity", "/activity"],
+    ["/support/CS0001", "Back to Support", "/support"],
   ])("on %s links %s to %s", async (route, name, href) => {
     stubApi(true);
     renderWithProviders(<AppRoutes />, { route });
@@ -132,7 +134,7 @@ describe("BackLink", () => {
     stubApi(false);
     renderWithProviders(<AppRoutes />, { route: "/activity/42?tab=events" });
 
-    expect(await screen.findByRole("link", { name: "Back to activity" })).toHaveAttribute(
+    expect(await screen.findByRole("link", { name: "Back to Activity" })).toHaveAttribute(
       "href",
       "/activity",
     );
@@ -151,7 +153,7 @@ describe("BackLink", () => {
     );
     renderWithProviders(<AppRoutes />, { route: "/support/CS0001" });
 
-    expect(await screen.findByRole("link", { name: "Back to support" })).toHaveAttribute(
+    expect(await screen.findByRole("link", { name: "Back to Support" })).toHaveAttribute(
       "href",
       "/support",
     );

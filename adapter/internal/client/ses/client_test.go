@@ -70,6 +70,30 @@ func TestSendPostsOnePlainTextEmailSignedForTheRegion(t *testing.T) {
 	assert.Equal(t, "Open the link", simple["Body"].(map[string]any)["Text"].(map[string]any)["Data"])
 }
 
+func TestSendSetsReplyToOnlyWhenGiven(t *testing.T) {
+	tests := []struct {
+		name    string
+		replyTo []string
+		want    any
+	}{
+		{name: "a reply address", replyTo: []string{"ada@example.com"}, want: []any{"ada@example.com"}},
+		{name: "none", replyTo: nil, want: nil},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			client, got := newFake(t, http.StatusOK, `{"MessageId":"abc"}`)
+
+			err := client.Send(t.Context(), ses.Email{
+				From: "noreply@percona.com", To: []string{"pds@percona.com"}, ReplyTo: tt.replyTo,
+				Subject: "Feedback", Text: "Hello",
+			})
+			require.NoError(t, err)
+
+			assert.Equal(t, tt.want, got.Body["ReplyToAddresses"])
+		})
+	}
+}
+
 func TestSendReturnsTheRefusalWithoutTheMessage(t *testing.T) {
 	client, _ := newFake(t, http.StatusForbidden,
 		`{"message":"User is not authorized to perform ses:SendEmail"}`)

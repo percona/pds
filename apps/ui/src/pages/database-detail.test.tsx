@@ -2,7 +2,7 @@ import { act, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { failureSettleMs } from "@/features/databases";
-import { allMetricKinds, overviewMetricKinds } from "@/features/monitoring";
+import { allMetricKinds } from "@/features/monitoring";
 import { AppRoutes } from "@/routes";
 import {
   createMockBackup,
@@ -135,7 +135,7 @@ afterEach(() => {
 });
 
 describe("DatabaseDetailPage", () => {
-  it("heads the page with the engine, name, status, and profile", async () => {
+  it("heads the page with the name, status, engine, members and access", async () => {
     stubDatabase(ready);
 
     renderWithProviders(<AppRoutes />, { route: detailRoute });
@@ -148,10 +148,14 @@ describe("DatabaseDetailPage", () => {
 
     expect(header.getByText("MySQL 8.4.3")).toBeInTheDocument();
     expect(header.getByText("Ready")).toBeInTheDocument();
-    expect(header.getByText("Prod")).toBeInTheDocument();
+    expect(header.getByText(/Members:/)).toHaveTextContent("Members: 3");
+    expect(header.getByText("3")).toHaveClass("font-mono");
+    expect(header.getByTestId("access-summary")).toHaveTextContent(
+      "Inside the Kubernetes cluster only",
+    );
   });
 
-  it("offers connect, scale, back up, support, and delete in that order", async () => {
+  it("offers scale and back up in the header, and delete only in settings", async () => {
     stubDatabase(ready);
 
     renderWithProviders(<AppRoutes />, { route: detailRoute });
@@ -162,40 +166,7 @@ describe("DatabaseDetailPage", () => {
       .getAllByRole("button")
       .map((button) => button.textContent);
 
-    expect(actions).toEqual(["Connect", "Scale", "Back up now", "Contact support", "Delete"]);
-  });
-
-  it("opens the support dialog from the header", async () => {
-    stubDatabase(ready);
-
-    renderWithProviders(<AppRoutes />, { route: detailRoute });
-
-    await userEvent.click(await screen.findByRole("button", { name: "Contact support" }));
-
-    expect(await screen.findByRole("dialog", { name: "Contact support" })).toBeInTheDocument();
-  });
-
-  it("hides contact support in the header when support is not connected", async () => {
-    const fetchMock = stubDatabase(ready);
-    const originalFetch = fetchMock.getMockImplementation();
-    fetchMock.mockImplementation((input: string, init?: RequestInit) => {
-      if (String(input).startsWith("/api/support/tickets")) {
-        return Promise.resolve(
-          jsonResponse(
-            { code: "ErrNotImplemented", message: "Support tickets are not configured." },
-            501,
-          ),
-        );
-      }
-
-      return originalFetch?.(input, init) ?? Promise.resolve(jsonResponse({}));
-    });
-
-    renderWithProviders(<AppRoutes />, { route: detailRoute });
-
-    await screen.findByTestId("database-header");
-
-    expect(screen.queryByRole("button", { name: "Contact support" })).not.toBeInTheDocument();
+    expect(actions).toEqual(["Scale", "Back up now"]);
   });
 
   it("opens the scale dialog from the header", async () => {
@@ -257,50 +228,38 @@ describe("DatabaseDetailPage", () => {
     ]);
   });
 
-  // A create ends with a developer who wants to run something, so the landing
-  // screen opens the dialog on the command rather than on the string.
-  it("opens the connect dialog on the client command after a create", async () => {
+  // Reaching a new database is the first thing anyone does with it, so the
+  // Overview opens on Connect from a laptop, with the commands on screen.
+  it("leads the overview with connect, then the health tiles", async () => {
     stubDatabase(ready);
-
-    renderWithProviders(<AppRoutes />, { route: detailRoute, state: { created: true } });
-
-    const dialog = await screen.findByRole("dialog");
-    expect(within(dialog).getByText(/This database runs on spoke-a/)).toBeInTheDocument();
-    expect(
-      within(dialog).getByText("1. Point kubectl at the Kubernetes cluster"),
-    ).toBeInTheDocument();
-    expect(
-      within(dialog).getByText("mysql -h 127.0.0.1 -P '3306' -u 'app' -p"),
-    ).toBeInTheDocument();
-  });
-
-  it("keeps the connection card above metrics until the string is copied", async () => {
-    const writeText = vi.fn().mockResolvedValue(undefined);
-    stubDatabase(ready);
-    vi.stubGlobal("navigator", { ...navigator, clipboard: { writeText } });
 
     renderWithProviders(<AppRoutes />, { route: detailRoute });
 
-    expect(await screen.findByText(maskedUri)).toBeInTheDocument();
-
-    const before = screen.getByTestId("overview-blocks");
-    expect(Array.from(before.children).map((block) => block.getAttribute("data-block"))).toEqual([
+    expect(await screen.findByRole("button", { name: "From your laptop" })).toHaveAttribute(
+      "aria-pressed",
+      "true",
+    );
+    const blocks = screen.getByTestId("overview-blocks");
+    expect(Array.from(blocks.children).map((block) => block.getAttribute("data-block"))).toEqual([
       "connect",
-      "details",
-      "metrics",
+      "health",
     ]);
+    expect(screen.getByText(/Run these in a terminal where kubectl reaches/)).toBeInTheDocument();
+    expect(screen.getByText("mysql -h 127.0.0.1 -P '3306' -u 'app' -p")).toBeInTheDocument();
+    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+  });
 
-    await userEvent.click(screen.getByTestId("database-actions").querySelector("button")!);
-    await userEvent.click(await screen.findByRole("button", { name: "Copy step 4" }));
+  it("gives an app the host and the Secret, and never the password", async () => {
+    stubDatabase(ready);
 
-    await waitFor(() => {
-      const after = screen.getByTestId("overview-blocks");
-      expect(Array.from(after.children).map((block) => block.getAttribute("data-block"))).toEqual([
-        "metrics",
-        "connect",
-        "details",
-      ]);
-    });
+    const { container } = renderWithProviders(<AppRoutes />, { route: detailRoute });
+
+    await userEvent.click(await screen.findByRole("button", { name: "From your app" }));
+
+    expect(screen.getByText("orders-dev.pds.svc")).toBeInTheDocument();
+    expect(screen.getByText("orders-dev-app-credentials")).toHaveClass("font-mono");
+    expect(container.textContent).not.toContain(realUri);
+    expect(container.textContent).not.toContain("secret@");
   });
 
   it("sends ticket context with environment type from the support dialog", async () => {
@@ -328,9 +287,12 @@ describe("DatabaseDetailPage", () => {
       return originalFetch?.(input, init) ?? Promise.resolve(jsonResponse({}));
     });
 
-    renderWithProviders(<AppRoutes />, { route: detailRoute });
+    renderWithProviders(<AppRoutes />, {
+      route: detailRoute,
+      state: { chatIntent: { kind: "support" } },
+    });
 
-    await userEvent.click(await screen.findByRole("button", { name: "Contact support" }));
+    await screen.findByRole("dialog", { name: "Contact support" });
     await userEvent.click(screen.getByRole("button", { name: "Send ticket" }));
 
     await waitFor(() =>
@@ -360,27 +322,30 @@ describe("DatabaseDetailPage", () => {
     });
   });
 
-  it("says metrics are pending rather than drawing an empty chart", async () => {
+  it("says there is no recent data rather than showing zero while metrics are pending", async () => {
     stubDatabase(ready);
 
     renderWithProviders(<AppRoutes />, { route: detailRoute });
 
-    await screen.findByTestId("database-header");
+    const health = await screen.findByRole("region", { name: "Health" });
 
-    expect(await screen.findAllByText("Metrics pending")).toHaveLength(3);
+    await waitFor(() => expect(within(health).getAllByText("No recent data")).toHaveLength(2));
+    expect(within(health).getAllByText("--")).toHaveLength(3);
+    expect(within(health).getByText("None yet")).toBeInTheDocument();
+    expect(within(health).getByText(/of/)).toHaveTextContent("of 250 GB");
   });
 
-  it("draws the overview minis once PMM reports the database", async () => {
-    stubDatabase(ready, createMockMetrics(overviewMetricKinds));
+  it("fills the health tiles once monitoring reports the database", async () => {
+    stubDatabase(ready, createMockMetrics(["connections", "cpu", "disk"]));
 
     renderWithProviders(<AppRoutes />, { route: detailRoute });
 
-    await waitFor(() =>
-      expect(screen.getByTestId("metric-mini-cpu")).toHaveAttribute("data-state", "data"),
-    );
+    const health = await screen.findByRole("region", { name: "Health" });
 
-    expect(screen.getByTestId("metric-mini-memory")).toBeInTheDocument();
-    expect(screen.getByTestId("metric-mini-connections")).toBeInTheDocument();
+    await waitFor(() => expect(within(health).getByText("Right now")).toBeInTheDocument());
+    expect(within(health).getByRole("img")).toBeInTheDocument();
+    expect(within(health).getByRole("progressbar", { name: "Storage used" })).toBeInTheDocument();
+    expect(within(health).queryByText("--")).not.toBeInTheDocument();
   });
 
   it("opens the five charts on the metrics tab", async () => {
@@ -394,21 +359,6 @@ describe("DatabaseDetailPage", () => {
     expect(await screen.findByTestId("metric-panel-cpu")).toBeInTheDocument();
     expect(screen.getAllByTestId(/^metric-panel-/)).toHaveLength(5);
     expect(screen.getByRole("group", { name: "Time window" })).toBeInTheDocument();
-  });
-
-  it("sends the connect action to the connection card", async () => {
-    stubDatabase(ready);
-
-    renderWithProviders(<AppRoutes />, { route: detailRoute });
-
-    await screen.findByTestId("database-header");
-    await userEvent.click(screen.getByRole("tab", { name: "Backups" }));
-
-    expect(screen.queryByText(maskedUri)).not.toBeInTheDocument();
-
-    await userEvent.click(screen.getByRole("button", { name: "Connect" }));
-
-    expect(await screen.findByText(/This database runs on spoke-a/)).toBeInTheDocument();
   });
 
   it("opens the backup list and the schedule on the backups tab", async () => {
@@ -513,14 +463,15 @@ describe("DatabaseDetailPage", () => {
     expect(screen.getByTestId("settings-not-editable")).toBeInTheDocument();
   });
 
-  it("deletes from the header once the name is typed, and leaves for the list", async () => {
+  it("deletes from settings once the name is typed, and leaves for the list", async () => {
     const fetchMock = stubDatabase(ready);
 
     renderWithProviders(<AppRoutes />, { route: detailRoute });
 
     await screen.findByTestId("database-header");
+    await userEvent.click(screen.getByRole("tab", { name: "Settings" }));
     await userEvent.click(
-      within(screen.getByTestId("database-actions")).getByRole("button", { name: "Delete" }),
+      within(screen.getByTestId("danger-zone")).getByRole("button", { name: "Delete" }),
     );
 
     const dialog = within(await screen.findByRole("dialog"));
@@ -654,24 +605,5 @@ describe("DatabaseDetailPage", () => {
     } finally {
       vi.useRealTimers();
     }
-  });
-
-  it("keeps the connect landing for the create that just finished", async () => {
-    stubDatabase(ready);
-
-    renderWithProviders(<AppRoutes />, { route: detailRoute, state: { created: true } });
-
-    // The connect dialog opens itself here, so the landing behind it is
-    // aria-hidden, which is what a modal is supposed to do to its background.
-    expect(
-      await screen.findByRole("heading", { level: 1, name: "orders-dev is ready", hidden: true }),
-    ).toBeInTheDocument();
-    expect(screen.getByText(maskedUri, { ignore: "[role=dialog] *" })).toBeInTheDocument();
-    expect(screen.queryByRole("tab", { name: "Backups" })).not.toBeInTheDocument();
-
-    await userEvent.click(screen.getByRole("button", { name: "Close" }));
-    await userEvent.click(await screen.findByRole("button", { name: "Open database" }));
-
-    expect(screen.getAllByRole("tab")).toHaveLength(7);
   });
 });

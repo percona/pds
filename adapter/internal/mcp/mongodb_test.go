@@ -39,13 +39,13 @@ func TestTheEngineListOffersMongoDBOnlyWhenTheSwitchIsOn(t *testing.T) {
 		name := properties["name"].(map[string]any)["description"].(string)
 		if !on {
 			assert.Equal(t, []any{"mysql", "postgresql"}, enum)
-			assert.Equal(t, "Lowercase letters, digits and dashes, at most 63 characters, 37 for postgresql.", name)
+			assert.Equal(t, "Lowercase letters, digits and dashes, starting with a letter, at most 63 characters, 37 for postgresql.", name)
 			assert.NotContains(t, strings.ToLower(tool.Description), "mongodb")
 
 			continue
 		}
 		assert.Equal(t, []any{"mysql", "postgresql", "mongodb"}, enum)
-		assert.Equal(t, "Lowercase letters, digits and dashes, at most 63 characters, 37 for postgresql, 22 for mongodb.", name)
+		assert.Equal(t, "Lowercase letters, digits and dashes, starting with a letter, at most 63 characters, 37 for postgresql, 22 for mongodb.", name)
 		assert.Contains(t, tool.Description, "Create a MySQL, PostgreSQL or MongoDB database")
 		assert.Contains(t, tool.Description, "engine is mysql, postgresql or mongodb")
 		assert.Contains(t, tool.Description, "no access from outside the Kubernetes cluster")

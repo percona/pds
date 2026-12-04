@@ -173,7 +173,7 @@ async function stubChat(page: Page) {
 
 async function openChat(page: Page) {
   await page.goto("environments/spoke-a");
-  await page.getByRole("button", { name: "Open chat" }).click();
+  await page.getByRole("button", { name: "Ask PDS" }).click();
   await expect(page.getByRole("region", { name: "Chat" })).toBeVisible();
 }
 
@@ -197,11 +197,14 @@ test("anthropic configured sends one turn with assistant text and an action", as
 
   await openChat(page);
 
-  await expect(page.getByRole("button", { name: "Open chat" })).toHaveCount(0);
-  await expect(page.getByRole("button", { name: "Hide chat" })).toBeVisible();
+  await expect(page.getByRole("button", { name: "Ask PDS" })).toHaveAttribute(
+    "aria-expanded",
+    "true",
+  );
+  await expect(page.getByRole("button", { name: "Close chat" })).toBeVisible();
 
   await page.getByLabel("Message").fill("what databases exist?");
-  await page.getByRole("button", { name: "Send" }).click();
+  await page.getByRole("button", { name: "Send", exact: true }).click();
 
   await expect(page.getByText("orders-dev is ready.")).toBeVisible();
   await expect(page.getByRole("button", { name: "View status" })).toBeVisible();
@@ -216,7 +219,7 @@ test("cursor only chat works", async ({ page }) => {
   await openChat(page);
 
   await page.getByLabel("Message").fill("what databases exist?");
-  await page.getByRole("button", { name: "Send" }).click();
+  await page.getByRole("button", { name: "Send", exact: true }).click();
 
   await expect(page.getByText("orders-dev is ready.")).toBeVisible();
   await expect(page.getByRole("button", { name: "View status" })).toBeVisible();
@@ -274,7 +277,7 @@ test("the model picker stays inside the window and narrows by search", async ({ 
   await expect(picker).toHaveText("Vendor: Model 117");
 
   await page.getByLabel("Message").fill("what databases exist?");
-  await page.getByRole("button", { name: "Send" }).click();
+  await page.getByRole("button", { name: "Send", exact: true }).click();
   await expect(page.getByText("orders-dev is ready.")).toBeVisible();
 });
 
@@ -304,7 +307,7 @@ for (const theme of ["light", "dark"] as const) {
 
     await openChat(page);
     await page.getByLabel("Message").fill("what databases exist?");
-    await page.getByRole("button", { name: "Send" }).click();
+    await page.getByRole("button", { name: "Send", exact: true }).click();
 
     await expect(page.getByText("orders-dev is ready.")).toBeVisible();
     await expect(page.getByRole("button", { name: "View status" })).toBeVisible();
@@ -355,7 +358,7 @@ for (const theme of ["light", "dark"] as const) {
 
     await openChat(page);
     await page.getByLabel("Message").fill("how is orders-dev?");
-    await page.getByRole("button", { name: "Send" }).click();
+    await page.getByRole("button", { name: "Send", exact: true }).click();
 
     const push = (chunk: string) =>
       page.evaluate(
@@ -399,7 +402,7 @@ for (const theme of ["light", "dark"] as const) {
 
     await openChat(page);
     await page.getByLabel("Message").fill("scale orders-dev to 2 CPUs");
-    await page.getByRole("button", { name: "Send" }).click();
+    await page.getByRole("button", { name: "Send", exact: true }).click();
 
     const push = (chunk: string) =>
       page.evaluate(
@@ -448,7 +451,7 @@ for (const theme of ["light", "dark"] as const) {
 
     await openChat(page);
     await page.getByLabel("Message").fill("delete orders-dev");
-    await page.getByRole("button", { name: "Send" }).click();
+    await page.getByRole("button", { name: "Send", exact: true }).click();
 
     await page.evaluate(
       (value) => {
@@ -528,7 +531,10 @@ for (const theme of ["light", "dark"] as const) {
     await stubChat(page);
 
     await openChat(page);
-    await page.getByRole("button", { name: "Show chats" }).click();
+    const history = page.getByRole("button", { name: "Chat history" });
+    await history.click();
+    await expect(history).toHaveAttribute("aria-expanded", "true");
+    await expect(page).not.toHaveURL(/\/chat$/);
     const list = page.getByRole("list", { name: "Saved chats" });
     await expect(list).toContainText("what databases exist?");
 
@@ -537,5 +543,27 @@ for (const theme of ["light", "dark"] as const) {
     await expect(page.getByRole("button", { name: "View status" })).toBeVisible();
     await expect(page.getByText("Changing the provider or model starts a new chat.")).toBeVisible();
     await expect(page.getByText(/not saved/)).toHaveCount(0);
+    await page.screenshot({ path: `test-results/chat-history-${theme}.png`, fullPage: true });
+  });
+
+  test(`the expanded chat fits a phone in ${theme} mode`, async ({ page }) => {
+    await useTheme(page, theme);
+    await page.setViewportSize({ width: 390, height: 844 });
+    await stubConnections(page, { assistant: true });
+    await stubChatModels(page, "anthropic");
+    await stubChat(page);
+
+    await openChat(page);
+    await page.getByRole("button", { name: "Chat history" }).click();
+
+    const panel = page.getByRole("region", { name: "Chat" });
+    await expect(panel.getByRole("complementary", { name: "Chat history" })).toBeVisible();
+    await expect(panel.getByLabel("Message")).toBeVisible();
+    const box = await panel.boundingBox();
+    expect(box && box.x >= 0 && box.x + box.width <= 390).toBe(true);
+    expect(
+      await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth),
+    ).toBe(true);
+    await page.screenshot({ path: `test-results/chat-history-phone-${theme}.png` });
   });
 }

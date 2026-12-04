@@ -35,6 +35,10 @@ services:
       # the same default the chart uses. Set here rather than in pds.env,
       # which no deploy rewrites, so it follows every release and rollback.
       HUB_AGENT_IMAGE: ghcr.io/percona/percona-services-adapter:${PDS_IMAGE_TAG:?set PDS_IMAGE_TAG, normally by passing --env-file version.env}
+      # A release publishes its chart under the same version as its images,
+      # so a new managed environment installs the chart that matches the agent
+      # above.
+      HUB_MANAGED_CHART_VERSION: ${PDS_IMAGE_TAG:?set PDS_IMAGE_TAG, normally by passing --env-file version.env}
     logging: *logging
     # Docker stops a container after 10s by default. The adapter spends up to
     # ADAPTER_SHUTDOWN_TIMEOUT (15s unless overridden) draining HTTP, so a
