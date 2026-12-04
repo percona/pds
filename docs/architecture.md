@@ -514,7 +514,9 @@ MongoDB database has service down (`mongodb_up`), data volume, replication lag
 and connections, with the ids, severities and hold times of the other engines,
 and the shared node down rule covers its member pods. A replica set of one
 member has no lag series, so replication behind reads no data there and stays
-quiet. The heartbeat names the engines the agent serves (`engines`), and the hub refuses a
+quiet. Every member's exporter reports the lag of every secondary, so the rule
+reads only the series a member reports about itself (`self="1"`) and names
+the member that is behind. The heartbeat names the engines the agent serves (`engines`), and the hub refuses a
 MongoDB create on an environment whose last beat does not name it, because that
 environment needs an update to get the provider. MySQL and PostgreSQL need no
 such mark. The hub also refuses, before it writes anything, a MongoDB name over

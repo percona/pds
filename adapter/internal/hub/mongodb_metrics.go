@@ -21,4 +21,10 @@ const (
 	// exporter emits one sample per secondary, so a replica set of one member
 	// has no series.
 	MongoDBReplicationLagMetric = "mongodb_mongod_replset_member_replication_lag"
+	// MongoDBReplicationLagOwn selects the lag a member reports about itself.
+	// Every member's exporter reports the lag of every secondary under its own
+	// service_name, with self="1" only on the series about that member, so
+	// without it a lagging secondary reads as lag on the primary and on every
+	// other member too.
+	MongoDBReplicationLagOwn = MongoDBReplicationLagMetric + `{self="1"}`
 )
