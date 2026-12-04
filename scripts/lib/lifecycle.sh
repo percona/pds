@@ -14,6 +14,7 @@ LIFECYCLE_UNMODELED_PARAM="${LIFECYCLE_UNMODELED_PARAM:-restoreWaitTimeout}"
 LIFECYCLE_UNMODELED_VALUE="${LIFECYCLE_UNMODELED_VALUE:-13m}"
 
 LIFECYCLE_POSTGRESQL_PROVIDER="${LIFECYCLE_POSTGRESQL_PROVIDER:-provider-percona-postgresql}"
+LIFECYCLE_MONGODB_PROVIDER="${LIFECYCLE_MONGODB_PROVIDER:-percona-server-mongodb}"
 
 # The engines the lifecycle runs. Each function that takes an engine fails on
 # any other name rather than guessing.
@@ -21,8 +22,9 @@ lifecycle_provider() {
   case "$1" in
     mysql) printf '%s' "${LIFECYCLE_MYSQL_PROVIDER}" ;;
     postgresql) printf '%s' "${LIFECYCLE_POSTGRESQL_PROVIDER}" ;;
+    mongodb) printf '%s' "${LIFECYCLE_MONGODB_PROVIDER}" ;;
     *)
-      echo "Unknown engine '$1', want mysql or postgresql" >&2
+      echo "Unknown engine '$1', want mysql, postgresql or mongodb" >&2
       return 1
       ;;
   esac
@@ -37,8 +39,9 @@ lifecycle_engine_label() {
   case "$1" in
     mysql) printf 'MySQL' ;;
     postgresql) printf 'PostgreSQL' ;;
+    mongodb) printf 'MongoDB' ;;
     *)
-      echo "Unknown engine '$1', want mysql or postgresql" >&2
+      echo "Unknown engine '$1', want mysql, postgresql or mongodb" >&2
       return 1
       ;;
   esac
@@ -54,6 +57,34 @@ lifecycle_has_alert_step() {
 # across a scale runs for MySQL only.
 lifecycle_has_unmodeled_step() {
   [[ "$1" == mysql ]]
+}
+
+# The data step writes a document to the source before the backup and reads it
+# from the restore copy. Only MongoDB has it: the copy is a new replica set
+# seeded by a logical restore, so Ready alone does not say the data arrived.
+lifecycle_has_data_step() {
+  [[ "$1" == mongodb ]]
+}
+
+# The Secrets the MongoDB provider and operator make for a database. A delete
+# removes them with the database, so none may be left once it is gone.
+lifecycle_mongodb_secrets() {
+  local name="$1"
+  printf '%s\n' \
+    "${name}-conn" \
+    "everest-secrets-${name}" \
+    "internal-${name}-users" \
+    "${name}-ssl" \
+    "${name}-ssl-internal" \
+    "${name}-mongodb-keyfile" \
+    "${name}-mongodb-encryption-key"
+}
+
+# Every member of a MongoDB database's replica set rs0 has a volume claim named
+# with this prefix and its ordinal. Claims of members removed by a scale down
+# stay until the database is deleted.
+lifecycle_mongodb_claim_prefix() {
+  printf 'mongod-data-%s-rs0-' "$1"
 }
 
 lifecycle_create_body() {
@@ -502,6 +533,7 @@ def scrub(value):
         value=re.sub(assign, r"\1[redacted]", value)
         value=re.sub(r"mysql://[^\s\"'\'']+", "mysql://[redacted]", value)
         value=re.sub(r"postgres(?:ql)?://[^\s\"'\'']+", "postgres://[redacted]", value)
+        value=re.sub(r"mongodb(?:\+srv)?://[^\s\"'\'']+", "mongodb://[redacted]", value)
         return value
     return value
 try:
@@ -512,6 +544,7 @@ except Exception:
     out=re.sub(assign, r"\1[redacted]", out)
     out=re.sub(r"mysql://[^\s\"'\'']+", "mysql://[redacted]", out)
     out=re.sub(r"postgres(?:ql)?://[^\s\"'\'']+", "postgres://[redacted]", out)
+    out=re.sub(r"mongodb(?:\+srv)?://[^\s\"'\'']+", "mongodb://[redacted]", out)
     sys.stdout.write(out)
 ' "$1"
 }
@@ -544,6 +577,7 @@ text=re.sub(r"(?i)(bearer\s+)[A-Za-z0-9._\-+=/]+", r"\1[redacted]", text)
 text=re.sub(assign, r"\1[redacted]", text)
 text=re.sub(r"mysql://[^\s\"'\'']+", "mysql://[redacted]", text)
 text=re.sub(r"postgres(?:ql)?://[^\s\"'\'']+", "postgres://[redacted]", text)
+text=re.sub(r"mongodb(?:\+srv)?://[^\s\"'\'']+", "mongodb://[redacted]", text)
 sys.stdout.write(text)
 '
 }
@@ -595,7 +629,7 @@ lifecycle_dump() {
   while IFS= read -r deploy; do
     [[ -z "${deploy}" ]] && continue
     case "${deploy}" in
-      *pxc*|*xtradb*|*postgresql*|*pg-operator*)
+      *pxc*|*xtradb*|*postgresql*|*pg-operator*|*mongodb*|*psmdb*)
         lifecycle_dump_cmd logs -n "${everest_ns}" "deployment/${deploy}" --tail=200
         ;;
     esac

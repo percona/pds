@@ -28,7 +28,7 @@ const maxRequestBody = 1 << 20
 // belong to the engine plugin, which is the only place that knows them.
 type createDatabaseRequest struct {
 	Name        string `json:"name" validate:"required"`
-	Engine      string `json:"engine" validate:"omitempty,oneof=mysql postgresql"`
+	Engine      string `json:"engine" validate:"omitempty,oneof=mysql postgresql mongodb"`
 	Profile     string `json:"profile" validate:"required"`
 	Namespace   string `json:"namespace"`
 	Environment string `json:"environment"`
@@ -192,6 +192,9 @@ type connectionResponse struct {
 	Host     string `json:"host"`
 	Port     int    `json:"port"`
 	Username string `json:"username"`
+	// Members is every address of a replica set, as host:port. Absent for an
+	// engine with one address.
+	Members []string `json:"members,omitempty"`
 	// MaskedURI is the connection string with the password replaced. It is
 	// what the card renders, so the shape is visible and the credential is not.
 	MaskedURI string `json:"maskedUri,omitempty"`
@@ -608,7 +611,11 @@ func databaseError(err error, subject string) *AppError {
 			WithCause(err)
 
 	case errors.Is(err, hub.ErrEngineNotSupported):
-		return NotImplemented("Only MySQL and PostgreSQL databases can be created here. Pick one of them.").
+		return NotImplemented("Only MySQL, PostgreSQL and MongoDB databases can be created here. Pick one of them.").
+			WithCause(err)
+
+	case errors.Is(err, hub.ErrEngineNotOnEnvironment):
+		return Conflict("This environment does not run MongoDB yet. Update the environment, then try again.").
 			WithCause(err)
 
 	case errors.Is(err, hub.ErrNotSupported):
@@ -741,6 +748,7 @@ func toDatabaseResponse(in engine.Instance) databaseResponse {
 			Host:        in.Connection.Host,
 			Port:        in.Connection.Port,
 			Username:    in.Connection.Username,
+			Members:     in.Connection.Members,
 			MaskedURI:   maskURI(in.Connection.URI),
 			SecretName:  in.Connection.SecretName,
 			ServiceName: in.Connection.ServiceName,
@@ -786,7 +794,7 @@ func toBackupResponse(in engine.Backup) backupResponse {
 		Scheduled: in.Scheduled,
 		Message:   in.Message,
 	}
-	if !in.CreatedAt.IsZero() {
+	if !in.CreatedAt.IsZero() && !in.FinishOnly {
 		created := in.CreatedAt
 		out.CreatedAt = &created
 	}

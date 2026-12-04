@@ -119,7 +119,7 @@ describe("EnvironmentsPage", () => {
     expect(await screen.findByText("No environments yet")).toBeInTheDocument();
     expect(screen.getByRole("heading", { level: 1, name: "Environments" })).toBeInTheDocument();
     expect(
-      screen.getByText(/Add an environment to run MySQL or PostgreSQL on it from here/),
+      screen.getByText(/Add an environment to run MySQL, PostgreSQL, or MongoDB on it from here/),
     ).toBeInTheDocument();
 
     const connect = screen.getAllByRole("link", { name: "Create an environment" });

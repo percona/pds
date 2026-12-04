@@ -6,6 +6,7 @@ import { Badge } from "@/components/ui/badge";
 import { Card } from "@/components/ui/card";
 import { ConnectedAgents } from "@/features/agent-sessions";
 import { useIsAdmin, useSession } from "@/features/auth";
+import { engineListPhrase } from "@/features/databases";
 import {
   accessChoices,
   bridgeConfig,
@@ -138,7 +139,7 @@ export function AgentsPage() {
         <div className="grid gap-4 md:grid-cols-2">
           <WayIn
             title="Claude Code"
-            subtitle="The pds plugin, with a local data server for MySQL and PostgreSQL"
+            subtitle={`The pds plugin, with a local data server for ${engineListPhrase}`}
             badge="Recommended"
           >
             <p className="text-sm">Run this in a terminal:</p>

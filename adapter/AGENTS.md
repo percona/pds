@@ -15,8 +15,8 @@ another module needs to import something. Tests sit next to the code.
 | `cmd/adapter` | The binary: configuration, wiring, roles, and the `adapter organization` command |
 | `internal/api` | HTTP: the chi router in `server.go`, handlers, `AppError` and `Respond`, the session guard, and the embedded join scripts and cloud connection template |
 | `internal/service` | Business logic. Services decide, call clients and return domain errors |
-| `internal/client/*` | One package per downstream: `everest`, `pmm`, `servicenow`, `github`, `claude`, `cursor`, `ses`, and `kube`, the only package that talks to the Kubernetes API, `clientmeta`, which fetches an OAuth client's metadata document, `aws`, which assumes a cloud connection's role and makes, reads, changes and sweeps what a managed environment owns, and `backupkey`, which the agent runs inside the environment to make its backup IAM user |
-| `internal/engine` | The engine plugin contract, the registry, and engine errors. `oe` is the shared OpenEverest implementation; `mysql` and `postgresql` are its two flavors |
+| `internal/client/*` | One package per downstream: `everest`, `pmm`, `servicenow`, `github`, `claude`, `cursor`, `ses`, and `kube`, the only package that talks to the Kubernetes API, `clientmeta`, which fetches an OAuth client's metadata document, `aws`, which assumes a cloud connection's role and makes, reads, changes and sweeps what a managed environment owns, `backupkey`, which the agent runs inside the environment to make its backup IAM user, and `mongo`, the agent's one connection into a customer's MongoDB database, which deletes stale backup agent statuses and nothing else |
+| `internal/engine` | The engine plugin contract, the registry, and engine errors. `oe` is the shared OpenEverest implementation; `mysql`, `postgresql` and `mongodb` are its flavors |
 | `internal/hub` | Hub state: environment inventory, join tokens, the work queue, and the two Git stores (GitHub, or a local directory) |
 | `internal/agent` | The `agent` role: the heartbeat loop and the work it runs locally |
 | `internal/provision` | Provisioning runs: the lease-based worker, step retry and backoff, pause and resume, the Access window sweeper and run retention. It knows no cloud: a run kind brings its steps |
@@ -31,7 +31,8 @@ another module needs to import something. Tests sit next to the code.
 | `internal/platform` | Kubernetes event facts the heartbeat and timelines read |
 
 Libraries: chi, go-playground/validator, `log/slog`, GORM with the PostgreSQL
-driver, client-go, OpenFeature, `golang.org/x/crypto`, the MCP Go SDK, testify. Use them;
+driver, client-go, OpenFeature, `golang.org/x/crypto`, the MCP Go SDK, the MongoDB Go driver
+(`internal/client/mongo` only), testify. Use them;
 do not add a second library for the same job.
 
 ## Handlers stay thin
@@ -211,13 +212,18 @@ Rules that are easy to break:
 ## Engine plugins
 
 The registry maps an engine name to a plugin. The agent builds it. `oe`
-implements the contract once against the OpenEverest Instance API; `mysql`
-and `postgresql` select a flavor. The agent registers both. The create form
-offers PostgreSQL only when `apps/ui/src/features/databases/engines.ts`
-enables it. The HTTP role does not call the registry: create, scale, schedule
+implements the contract once against the OpenEverest Instance API; `mysql`,
+`postgresql` and `mongodb` select a flavor. The agent registers all three and
+names them on every heartbeat. The create form offers an engine only when
+`apps/ui/src/features/databases/engines.ts` enables it; all three are enabled. The HTTP role does not call the registry: create, scale, schedule
 and delete are Git commits, and backup is work the agent runs. Restore is a
-Git commit that creates a second database, for both engines: the Instance
+Git commit that creates a second database, for every engine: the Instance
 carries a `dataSource` naming the backup, and the provider does the rest.
+Because a MongoDB copy inherits the source's passwords, the hub also queues a
+`rotate` item, and the agent (`cmd/adapter/rotate.go`) patches new passwords into
+the copy's users Secret once the Instance is Ready and seeded. The hub shows the
+copy as Restoring until that item is acknowledged and never acknowledges one the
+agent failed.
 
 ```go
 // adapter/internal/engine/engine.go
@@ -266,7 +272,7 @@ The OpenEverest boundary:
 The instance comes from `SN_URL`, which has no default: without it support
 is off. HTTPS only. Header `x-sn-apikey` plus a `client_token` body field.
 `ticket_type` is always `CASE`, and `u_main_technology` follows the engine
-(`MySQL` or `PostgreSQL`). Payloads are sanitized before they leave: no
+(`MySQL`, `PostgreSQL` or `MongoDB`). Payloads are sanitized before they leave: no
 connection strings, passwords or secrets. Without the URL and both keys the
 support routes answer 501. Every live check creates a real case, so test against
 a non-production ServiceNow instance.

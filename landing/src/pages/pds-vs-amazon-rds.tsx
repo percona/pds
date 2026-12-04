@@ -9,12 +9,12 @@ const rows = [
   ],
   [
     "Engines",
-    "MySQL and PostgreSQL",
+    "MySQL, PostgreSQL and MongoDB",
     "MySQL, PostgreSQL, MariaDB, Oracle, SQL Server, and Aurora's MySQL and PostgreSQL editions",
   ],
   [
     "Software",
-    "Open source: the Percona Operators, OpenEverest and Percona's builds of MySQL and PostgreSQL",
+    "Open source: the Percona Operators, OpenEverest and Percona's builds of MySQL, PostgreSQL and MongoDB",
     "AWS's managed builds. Aurora is AWS's own engine",
   ],
   [

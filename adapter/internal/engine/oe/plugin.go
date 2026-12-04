@@ -1,5 +1,5 @@
 // Package oe is the OpenEverest Instance engine plugin. One Flavor selects
-// MySQL or PostgreSQL; both share profiles, bounds, and the Instance API.
+// MySQL, PostgreSQL or MongoDB; both share profiles, bounds, and the Instance API.
 package oe
 
 import (
@@ -93,11 +93,32 @@ type Flavor struct {
 	BackupClass string
 	DefaultPort int
 	URIScheme   string
+	// ReplicaSet is the name of the replica set the connection string names.
+	// It is empty for an engine whose clients reach one address.
+	ReplicaSet string
 	// DropsIdleBackupStorage is whether the provider removes a backup storage
 	// with no schedule entry, turning backups off when none is left. A storage
 	// whose only schedule is turned off is kept and runs nothing, which is how
 	// a database without a schedule keeps a storage its manifest can list.
 	DropsIdleBackupStorage bool
+	// EngineOnly is a provider whose Instance carries the engine component
+	// and its backup section, and a monitoring component where the environment
+	// has one: no proxy. The hub writes nothing for a part of the Instance
+	// until PDS serves it.
+	EngineOnly bool
+	// ProvisioningIsUpdating is a provider that reports Provisioning for every
+	// change it makes, not only for the first start. A database it has
+	// reported Ready is then Updating while it reports Provisioning.
+	ProvisioningIsUpdating bool
+	// MemberLoadBalancers is a provider that puts each member behind its own
+	// load balancer when the engine component's Service asks for one, because
+	// clients reach the members directly. The Service goes on the engine
+	// component, and a create that names no access gets none.
+	MemberLoadBalancers bool
+	// FinishOnly is a provider whose Backup reports only when it finished.
+	// Its creation time can precede the real start by minutes, so the start
+	// is never shown and no duration is worked out.
+	FinishOnly bool
 }
 
 // MySQL is the Percona XtraDB Cluster flavor.
@@ -125,6 +146,23 @@ var PostgreSQL = Flavor{
 	DropsIdleBackupStorage: true,
 }
 
+// MongoDB is the Percona Server for MongoDB flavor. A database is one replica
+// set and clients reach its members directly, so there is no proxy.
+var MongoDB = Flavor{
+	ID:          "mongodb",
+	Provider:    everest.ProviderMongoDB,
+	Topology:    everest.TopologyReplicaSet,
+	BackupClass: everest.BackupClassMongoDB,
+	DefaultPort: 27017,
+	URIScheme:   "mongodb",
+	ReplicaSet:  "rs0",
+
+	EngineOnly:             true,
+	MemberLoadBalancers:    true,
+	ProvisioningIsUpdating: true,
+	FinishOnly:             true,
+}
+
 // EverestClient is the slice of the Everest API this plugin depends on.
 type EverestClient interface {
 	ListInstances(ctx context.Context, namespace string) ([]everest.Instance, error)
@@ -140,9 +178,11 @@ type EverestClient interface {
 type Plugin struct {
 	everest EverestClient
 	flavor  Flavor
+	ready   readyMemory
 
 	namespace     string
 	backupStorage string
+	deleteBackup  BackupDeleter
 }
 
 // Option configures a Plugin.
@@ -232,11 +272,13 @@ func (p *Plugin) List(ctx context.Context) ([]engine.Instance, error) {
 	}
 
 	out := make([]engine.Instance, 0, len(found))
+	listed := map[string]bool{}
 	for _, inst := range found {
 		if !p.owns(&inst) {
 			continue
 		}
 		item := p.toInstance(&inst, p.namespace)
+		listed[item.ID] = true
 		if err := p.attachConnection(ctx, &item, &inst); err != nil {
 			return nil, err
 		}
@@ -246,6 +288,9 @@ func (p *Plugin) List(ctx context.Context) ([]engine.Instance, error) {
 		out = append(out, item)
 	}
 
+	if p.flavor.ProvisioningIsUpdating {
+		p.ready.keepOnly(listed)
+	}
 	sort.Slice(out, func(i, j int) bool { return out[i].Name < out[j].Name })
 
 	return out, nil
@@ -293,7 +338,7 @@ func (p *Plugin) Scale(ctx context.Context, id string, in engine.ScaleInput) err
 	if in.Replicas != nil {
 		eng.Replicas = everest.Ptr(int32(*in.Replicas))
 		proxy := current.ProxyComponent()
-		if proxy.Type != "" || proxy.Replicas != nil {
+		if !p.flavor.EngineOnly && (proxy.Type != "" || proxy.Replicas != nil) {
 			proxy.Replicas = everest.Ptr(proxyReplicasFor(int32(*in.Replicas)))
 			current.SetProxyComponent(proxy)
 		}
@@ -421,7 +466,7 @@ func (p *Plugin) BackupNamed(ctx context.Context, id, backupID string) (*engine.
 				return nil, findErr
 			}
 			if existing != nil {
-				out := toBackup(*existing)
+				out := p.toBackup(*existing)
 
 				return &out, nil
 			}
@@ -433,7 +478,7 @@ func (p *Plugin) BackupNamed(ctx context.Context, id, backupID string) (*engine.
 		return nil, fmt.Errorf("back up instance %q: %w", id, err)
 	}
 
-	out := toBackup(*created)
+	out := p.toBackup(*created)
 
 	return &out, nil
 }
@@ -478,7 +523,7 @@ func (p *Plugin) Backups(ctx context.Context, id string) ([]engine.Backup, error
 
 	out := make([]engine.Backup, 0, len(found))
 	for _, backup := range found {
-		out = append(out, toBackup(backup))
+		out = append(out, p.toBackup(backup))
 	}
 
 	sort.Slice(out, func(i, j int) bool { return out[i].CreatedAt.After(out[j].CreatedAt) })
@@ -516,7 +561,7 @@ func (p *Plugin) NamespaceBackups(ctx context.Context, namespace string) ([]engi
 			return nil, fmt.Errorf("list backups of %q: %w", instanceID(namespace, name), err)
 		}
 		for _, backup := range found {
-			out = append(out, toBackup(backup))
+			out = append(out, p.toBackup(backup))
 		}
 	}
 

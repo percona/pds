@@ -5,7 +5,7 @@
 export const faqs = [
   {
     q: "What is Percona Database Service?",
-    a: "Percona Database Service (PDS) runs MySQL and PostgreSQL on Amazon EKS in your own AWS account. One command creates the EKS cluster and connects it, and then you create, scale, back up and restore databases from the console or from an AI agent. It is built on the Percona Operators and OpenEverest, and it is open source.",
+    a: "Percona Database Service (PDS) runs MySQL, PostgreSQL and MongoDB on Amazon EKS in your own AWS account. One command creates the EKS cluster and connects it, and then you create, scale, back up and restore databases from the console or from an AI agent. It is built on the Percona Operators and OpenEverest, and it is open source.",
   },
   {
     q: "How is PDS different from OpenEverest or Percona Managed Services?",
@@ -13,7 +13,7 @@ export const faqs = [
   },
   {
     q: "Which databases does PDS run?",
-    a: "MySQL and PostgreSQL. MongoDB is not available yet.",
+    a: "MySQL, PostgreSQL and MongoDB. A MongoDB database is a replica set, reachable only from inside its Kubernetes cluster for now.",
   },
   {
     q: "What does PDS cost?",

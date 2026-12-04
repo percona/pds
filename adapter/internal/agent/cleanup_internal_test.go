@@ -16,7 +16,7 @@ import (
 	"github.com/percona/pds/adapter/internal/hub"
 )
 
-type cleanupCall struct{ namespace, name string }
+type cleanupCall struct{ engine, namespace, name string }
 
 // cleanupScript answers each cleanup call in order and repeats the last
 // answer, so a test says how many passes find something and when it ends.
@@ -26,9 +26,9 @@ type cleanupScript struct {
 	calls   []cleanupCall
 }
 
-func (s *cleanupScript) run(_ context.Context, namespace, name string) (int, error) {
+func (s *cleanupScript) run(_ context.Context, engineID, namespace, name string) (int, error) {
 	i := len(s.calls)
-	s.calls = append(s.calls, cleanupCall{namespace, name})
+	s.calls = append(s.calls, cleanupCall{engineID, namespace, name})
 
 	var err error
 	if len(s.errs) > 0 {
@@ -49,6 +49,10 @@ func pg(name string) engine.Instance {
 	return engine.Instance{Name: name, Namespace: "pds", Engine: "postgresql"}
 }
 
+func mongoDB(name string) engine.Instance {
+	return engine.Instance{Name: name, Namespace: "pds", Engine: "mongodb"}
+}
+
 func TestSweepRemovesTheSecretsOfADeletedPostgreSQLDatabase(t *testing.T) {
 	script := &cleanupScript{removed: []int{3}}
 	opts := cleanupOptions(script)
@@ -59,7 +63,56 @@ func TestSweepRemovesTheSecretsOfADeletedPostgreSQLDatabase(t *testing.T) {
 
 	sweepDeleted(ctx, opts, nil)
 
-	assert.Equal(t, []cleanupCall{{"pds", "orders"}}, script.calls)
+	assert.Equal(t, []cleanupCall{{"postgresql", "pds", "orders"}}, script.calls)
+}
+
+func TestSweepRemovesTheSecretsOfADeletedMongoDBDatabase(t *testing.T) {
+	script := &cleanupScript{removed: []int{3, 0}}
+	opts := cleanupOptions(script)
+	ctx := context.Background()
+
+	sweepDeleted(ctx, opts, []engine.Instance{mongoDB("orders")})
+	require.Empty(t, script.calls, "a database that is still listed keeps its Secrets")
+
+	sweepDeleted(ctx, opts, nil)
+	sweepDeleted(ctx, opts, nil)
+	sweepDeleted(ctx, opts, nil)
+
+	assert.Equal(t, []cleanupCall{
+		{"mongodb", "pds", "orders"},
+		{"mongodb", "pds", "orders"},
+	}, script.calls)
+}
+
+// MySQL and MongoDB share the everest-secrets-<name> Secret name. Recreating a
+// deleted MongoDB database as MySQL with the same name must cancel the pending
+// sweep so the new MySQL database's users Secret is never deleted.
+func TestSweepNeverTouchesADatabaseRecreatedUnderAnotherEngine(t *testing.T) {
+	script := &cleanupScript{removed: []int{1}}
+	opts := cleanupOptions(script)
+	ctx := context.Background()
+	mysql := engine.Instance{Name: "orders", Namespace: "pds", Engine: "mysql"}
+
+	sweepDeleted(ctx, opts, []engine.Instance{mongoDB("orders")})
+	sweepDeleted(ctx, opts, nil)
+	require.Len(t, script.calls, 1)
+
+	sweepDeleted(ctx, opts, []engine.Instance{mysql})
+	sweepDeleted(ctx, opts, []engine.Instance{mysql})
+
+	assert.Len(t, script.calls, 1, "a MySQL database reusing the name keeps its users Secret")
+}
+
+func TestSweepSkipsADatabaseRecreatedUnderAnotherEngineSinceTheList(t *testing.T) {
+	script := &cleanupScript{removed: []int{1}}
+	opts := cleanupOptions(script)
+	mysql := engine.Instance{Name: "orders", Namespace: "pds", Engine: "mysql"}
+	opts.Databases = &scriptedList{lists: [][]engine.Instance{{mysql}}}
+	sweepDeleted(context.Background(), opts, []engine.Instance{mongoDB("orders")})
+
+	sweepDeleted(context.Background(), opts, nil)
+
+	assert.Empty(t, script.calls, "recreated as MySQL between the list and the delete")
 }
 
 // The operator recreates the Secrets a second after the finalizer removes
@@ -113,7 +166,7 @@ func TestSweepKeepsTheNamesOfTwoNamespacesApart(t *testing.T) {
 
 	sweepDeleted(context.Background(), opts, []engine.Instance{other})
 
-	assert.Equal(t, []cleanupCall{{"pds", "orders"}}, script.calls)
+	assert.Equal(t, []cleanupCall{{"postgresql", "pds", "orders"}}, script.calls)
 }
 
 func TestSweepRetriesAfterAFailureAndGivesUpEventually(t *testing.T) {
@@ -196,7 +249,7 @@ func TestBeatSweepsOnlyAfterASuccessfulList(t *testing.T) {
 
 	_, err = beat(ctx, opts, nil)
 	require.NoError(t, err)
-	assert.Equal(t, []cleanupCall{{"pds", "orders"}}, script.calls)
+	assert.Equal(t, []cleanupCall{{"postgresql", "pds", "orders"}}, script.calls)
 }
 
 func TestSweepSkipsADatabaseThatReappearedSinceTheList(t *testing.T) {

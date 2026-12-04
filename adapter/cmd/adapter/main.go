@@ -15,6 +15,8 @@ import (
 	"syscall"
 	"time"
 
+	"k8s.io/apimachinery/pkg/runtime/schema"
+
 	"github.com/percona/pds/adapter/internal/agent"
 	"github.com/percona/pds/adapter/internal/api"
 	"github.com/percona/pds/adapter/internal/auth"
@@ -22,11 +24,13 @@ import (
 	"github.com/percona/pds/adapter/internal/client/everest"
 	"github.com/percona/pds/adapter/internal/client/github"
 	"github.com/percona/pds/adapter/internal/client/kube"
+	"github.com/percona/pds/adapter/internal/client/mongo"
 	"github.com/percona/pds/adapter/internal/client/pmm"
 	"github.com/percona/pds/adapter/internal/client/ses"
 	"github.com/percona/pds/adapter/internal/client/tailnet"
 	"github.com/percona/pds/adapter/internal/config"
 	"github.com/percona/pds/adapter/internal/engine"
+	"github.com/percona/pds/adapter/internal/engine/mongodb"
 	"github.com/percona/pds/adapter/internal/engine/mysql"
 	"github.com/percona/pds/adapter/internal/engine/postgresql"
 	"github.com/percona/pds/adapter/internal/features"
@@ -155,6 +159,7 @@ func run() error {
 			Environment: cfg.EnvironmentName,
 			Namespace:   cfg.EverestNamespace,
 			Storage:     cfg.EverestBackupStorage,
+			Engines:     engineIDs(engineRegistry(cfg, everestClient)),
 			Databases:   databases,
 			Logger:      logger,
 			// The hub points new databases here at this config, so it is
@@ -165,7 +170,7 @@ func run() error {
 			Alerts:           alerts,
 		}
 		if environment != nil {
-			if opts, err = environmentOptions(ctx, cfg, environment, logger, opts); err != nil {
+			if opts, err = environmentOptions(ctx, cfg, everestClient, environment, logger, opts); err != nil {
 				return err
 			}
 		}
@@ -681,8 +686,42 @@ func engineRegistry(cfg config.Config, client *everest.Client) *engine.Registry 
 		postgresql.WithNamespace(cfg.EverestNamespace),
 		postgresql.WithBackupStorage(cfg.EverestBackupStorage),
 	))
+	registry.Register(mongodb.New(
+		client,
+		mongodb.WithNamespace(cfg.EverestNamespace),
+		mongodb.WithBackupStorage(cfg.EverestBackupStorage),
+	))
 
 	return registry
+}
+
+// backupResource is the OpenEverest Backup object. Deleting one deletes the
+// operator's backup and the data it wrote to the backup storage.
+var backupResource = schema.GroupVersionResource{Group: "backup.openeverest.io", Version: "v1alpha1", Resource: "backups"}
+
+// backupRetention prunes the MongoDB backups a schedule no longer keeps. The
+// provider's own retention cannot, so the agent deletes the Backup objects.
+func backupRetention(cfg config.Config, client *everest.Client, environment *kube.Client) func(context.Context, []engine.Instance) (int, error) {
+	plugin := mongodb.New(
+		client,
+		mongodb.WithNamespace(cfg.EverestNamespace),
+		mongodb.WithBackupStorage(cfg.EverestBackupStorage),
+		mongodb.WithBackupDeleter(func(ctx context.Context, namespace, name string) error {
+			return environment.DeleteObject(ctx, backupResource, namespace, name)
+		}),
+	)
+
+	return plugin.PruneBackups
+}
+
+// engineIDs names the engines a registry serves, in the order it lists them.
+func engineIDs(registry *engine.Registry) []string {
+	var ids []string
+	for _, plugin := range registry.All() {
+		ids = append(ids, plugin.Engine())
+	}
+
+	return ids
 }
 
 // errHubTeamRequired is a signed-in request that still has no Team, or an
@@ -1138,7 +1177,7 @@ func agentMonitor(metrics *service.Metrics, logger *slog.Logger) func(context.Co
 
 // environmentOptions adds to the agent what it does through its own
 // environment's Kubernetes API, the backup key of a managed environment among them.
-func environmentOptions(ctx context.Context, cfg config.Config, environment *kube.Client, logger *slog.Logger, opts agent.Options) (agent.Options, error) {
+func environmentOptions(ctx context.Context, cfg config.Config, everestClient *everest.Client, environment *kube.Client, logger *slog.Logger, opts agent.Options) (agent.Options, error) {
 	backupKey, err := newBackupKey(ctx, cfg, environment)
 	if err != nil {
 		return opts, err
@@ -1146,10 +1185,25 @@ func environmentOptions(ctx context.Context, cfg config.Config, environment *kub
 	opts.BackupKey = backupKey
 	opts.Secrets = newSecretReader(environment, cfg.PodNamespace)
 	opts.MonitoringAddress = monitoringAddress(environment, cfg.PodNamespace)
+	opts.Volumes = func(ctx context.Context, items []engine.Instance) {
+		if err := mongodb.ReportVolumeSizes(ctx, environment, items); err != nil {
+			logger.WarnContext(ctx, "volume size read failed", slog.String("cause", err.Error()))
+		}
+	}
+	opts.BackupAgents = mongodb.NewBackupAgentSweeper(environment, mongo.New()).Sweep
+	opts.Retain = backupRetention(cfg, everestClient, environment)
 	opts.Credentials = newUsersSecrets(environment)
+	opts.Rotate = newRotateUsers(everestClient, environment)
 	opts.Support = environment
-	opts.Cleanup = func(ctx context.Context, namespace, name string) (int, error) {
-		return environment.DeleteSecrets(ctx, namespace, postgresql.LeftoverSecrets(name))
+	opts.Cleanup = func(ctx context.Context, engineID, namespace, name string) (int, error) {
+		switch engineID {
+		case postgresql.EngineID:
+			return environment.DeleteSecrets(ctx, namespace, postgresql.LeftoverSecrets(name))
+		case mongodb.EngineID:
+			return environment.DeleteSecrets(ctx, namespace, mongodb.LeftoverSecrets(name))
+		default:
+			return 0, nil
+		}
 	}
 	opts.Collect = func(ctx context.Context, namespace string, items []engine.Instance) ([]hub.HeartbeatEvent, []hub.HeartbeatUsage) {
 		events, usage, err := environment.SampleDatabases(ctx, namespace, items)

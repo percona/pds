@@ -8,6 +8,7 @@ tmp/
 *.out
 go.work.sum
 adapter/adapter
+apps/mcp/pds-mcp
 .DS_Store
 playwright-report/
 test-results/

@@ -1,16 +1,36 @@
 import { describe, expect, it } from "vitest";
-import { createPageDescription, emptyListDescription, engines, visibleEngines } from "./engines";
+import {
+  createNameLimits,
+  createPageDescription,
+  emptyListDescription,
+  engines,
+  visibleEngines,
+} from "./engines";
 
 describe("engines", () => {
   it("offers only the engines marked enabled", () => {
     expect(visibleEngines).toEqual(engines.filter((engine) => engine.enabled));
-    expect(visibleEngines.map((engine) => engine.id)).toEqual(["mysql", "postgresql"]);
+    expect(visibleEngines.map((engine) => engine.id)).toEqual(["mysql", "postgresql", "mongodb"]);
+  });
+
+  it("offers MongoDB", () => {
+    expect(engines.find((engine) => engine.id === "mongodb")).toMatchObject({
+      label: "MongoDB",
+      enabled: true,
+    });
+    expect(visibleEngines.map((engine) => engine.id)).toContain("mongodb");
+  });
+
+  it("limits a MongoDB name to 22 characters", () => {
+    expect(createNameLimits.mongodb?.limit).toBe(22);
   });
 
   it("names the environment from the engines that are offered", () => {
-    expect(createPageDescription("spoke-a")).toBe("A MySQL or PostgreSQL database on spoke-a.");
+    expect(createPageDescription("spoke-a")).toBe(
+      "A MySQL, PostgreSQL, or MongoDB database on spoke-a.",
+    );
     expect(emptyListDescription).toBe(
-      "Create a MySQL or PostgreSQL database on this Kubernetes cluster.",
+      "Create a MySQL, PostgreSQL, or MongoDB database on this Kubernetes cluster.",
     );
   });
 });

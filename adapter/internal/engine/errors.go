@@ -31,6 +31,9 @@ var (
 	ErrBusy                = errors.New("database has an operation running")
 	ErrBackupNotFound      = errors.New("backup not found on this database")
 	ErrBackupUnusable      = errors.New("backup cannot be restored from")
+	// ErrRestoreInProgress means a restored database has not finished
+	// restoring, so there is nothing to do to it yet.
+	ErrRestoreInProgress = errors.New("restore has not finished")
 	// ErrBackupsUnavailable means the adapter has no backup storage to write
 	// to, so there is nothing for a schedule to run into. That is a deployment
 	// state rather than a bad request, so the HTTP layer answers 501.

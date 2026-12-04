@@ -145,6 +145,11 @@ subjects:
 # generates one, because the operator's passwords can hold characters the
 # monitoring exporter cuts the monitor password at. Create cannot be scoped to
 # a name that does not exist yet, so it covers the namespace too.
+# A MongoDB database restored from a backup inherits its source's users Secret,
+# so once the restore has finished the agent patches new passwords into the
+# copy's Secret. Its name is not known when the chart renders either, so patch
+# covers the namespace. With delete and create the agent could already replace
+# any Secret here, so patch adds no reach, and it still reads nothing.
 apiVersion: rbac.authorization.k8s.io/v1
 kind: Role
 metadata:
@@ -160,7 +165,7 @@ metadata:
 rules:
   - apiGroups: [""]
     resources: ["secrets"]
-    verbs: ["delete", "create"]
+    verbs: ["delete", "create", "patch"]
 ---
 apiVersion: rbac.authorization.k8s.io/v1
 kind: RoleBinding
@@ -178,6 +183,91 @@ roleRef:
   apiGroup: rbac.authorization.k8s.io
   kind: Role
   name: {{ $name }}-database-secrets
+subjects:
+  - kind: ServiceAccount
+    name: {{ include "pds.serviceAccountName" . }}
+    namespace: {{ .Release.Namespace }}
+---
+# Pruning MongoDB backups. The provider's own retention deletes a backup and
+# then recreates it, so the agent deletes the Backup objects a schedule no
+# longer keeps. Deleting one removes the data it wrote to the backup storage.
+# The agent lists and reads backups through the OpenEverest API, so delete is
+# all it needs here.
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: {{ $name }}-backup-retention
+  namespace: {{ $dbns }}
+  labels:
+    {{- include "pds.labels" . | nindent 4 }}
+    app.kubernetes.io/component: adapter
+  {{- with .Values.commonAnnotations }}
+  annotations:
+    {{- toYaml . | nindent 4 }}
+  {{- end }}
+rules:
+  - apiGroups: ["backup.openeverest.io"]
+    resources: ["backups"]
+    verbs: ["delete"]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: {{ $name }}-backup-retention
+  namespace: {{ $dbns }}
+  labels:
+    {{- include "pds.labels" . | nindent 4 }}
+    app.kubernetes.io/component: adapter
+  {{- with .Values.commonAnnotations }}
+  annotations:
+    {{- toYaml . | nindent 4 }}
+  {{- end }}
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: Role
+  name: {{ $name }}-backup-retention
+subjects:
+  - kind: ServiceAccount
+    name: {{ include "pds.serviceAccountName" . }}
+    namespace: {{ .Release.Namespace }}
+---
+# The size a MongoDB database's volumes really have. When a storage class
+# refuses to expand a volume the provider keeps reporting the size that was
+# asked for and stays Ready, while the operator puts its own object back. The
+# agent reads that object by name, so get is all it takes.
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: {{ $name }}-database-volumes
+  namespace: {{ $dbns }}
+  labels:
+    {{- include "pds.labels" . | nindent 4 }}
+    app.kubernetes.io/component: adapter
+  {{- with .Values.commonAnnotations }}
+  annotations:
+    {{- toYaml . | nindent 4 }}
+  {{- end }}
+rules:
+  - apiGroups: ["psmdb.percona.com"]
+    resources: ["perconaservermongodbs"]
+    verbs: ["get"]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: {{ $name }}-database-volumes
+  namespace: {{ $dbns }}
+  labels:
+    {{- include "pds.labels" . | nindent 4 }}
+    app.kubernetes.io/component: adapter
+  {{- with .Values.commonAnnotations }}
+  annotations:
+    {{- toYaml . | nindent 4 }}
+  {{- end }}
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: Role
+  name: {{ $name }}-database-volumes
 subjects:
   - kind: ServiceAccount
     name: {{ include "pds.serviceAccountName" . }}

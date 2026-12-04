@@ -249,7 +249,9 @@ describe("CreateDatabasePage", () => {
 
     expect(await screen.findByLabelText("Name")).toBeInTheDocument();
     expect(screen.getByRole("radio", { name: "Dev" })).toBeInTheDocument();
-    expect(screen.getByText("A MySQL or PostgreSQL database on spoke-a.")).toBeInTheDocument();
+    expect(
+      screen.getByText("A MySQL, PostgreSQL, or MongoDB database on spoke-a."),
+    ).toBeInTheDocument();
     expect(
       screen.queryByText("Databases cannot be created until these checks pass."),
     ).not.toBeInTheDocument();

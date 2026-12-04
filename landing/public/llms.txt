@@ -1,11 +1,11 @@
 # Percona Database Service
 
-> Percona Database Service (PDS) creates an Amazon EKS cluster in your AWS account and runs MySQL and PostgreSQL there from one command. It is open source and in alpha: run development and staging workloads, not data you cannot restore.
+> Percona Database Service (PDS) creates an Amazon EKS cluster in your AWS account and runs MySQL, PostgreSQL and MongoDB there from one command. It is open source and in alpha: run development and staging workloads, not data you cannot restore.
 
 - Your data stays in your AWS account. Backups go to an S3 bucket in that account.
-- It is built on the Percona Operators for MySQL and PostgreSQL and on OpenEverest.
+- It is built on the Percona Operators for MySQL, PostgreSQL and MongoDB and on OpenEverest.
 - The Yourself plan is $0 a month with community support. AWS bills the EKS cluster, nodes, storage and load balancers to your account. A plan operated by Percona is coming soon.
-- MySQL and PostgreSQL are available. MongoDB is not available yet.
+- MySQL, PostgreSQL and MongoDB are available. A MongoDB database is a replica set, reachable only from inside its Kubernetes cluster for now.
 - AI agents such as Claude Code and Cursor can create, scale, back up and restore databases through the PDS MCP server, limited to what you allow.
 
 ## Pages

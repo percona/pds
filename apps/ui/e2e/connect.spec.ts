@@ -206,7 +206,7 @@ test("an empty environment explains itself and offers the create button", async 
   const empty = page.getByRole("tabpanel");
   await expect(empty.getByText("No databases yet")).toBeVisible();
   await expect(
-    empty.getByText("Create the first MySQL or PostgreSQL database on spoke-a."),
+    empty.getByText("Create the first MySQL, PostgreSQL, or MongoDB database on spoke-a."),
   ).toBeVisible();
   await expect(empty.getByRole("link", { name: "Create database" })).toHaveAttribute(
     "href",

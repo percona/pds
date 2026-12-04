@@ -35,5 +35,7 @@ pass "--flux and --lab-only exclude each other"
 run_refused --engine oracle
 [[ "${RC}" -eq 2 ]] || fail "unknown engine: rc=${RC}, want 2"
 pass "an unknown engine is refused"
+[[ "${ERR}" == *"mongodb"* ]] || fail "usage does not name mongodb: ${ERR}"
+pass "usage names the mongodb engine"
 
 echo "hub-smoke flag checks passed"

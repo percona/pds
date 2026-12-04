@@ -95,6 +95,10 @@ data:
   postgresqlOperator.chart: "pg-operator"
   postgresqlOperator.repository: "https://percona.github.io/percona-helm-charts/"
   postgresqlOperator.version: "3.0.0"
+  mongodbOperator.install: "false"
+  mongodbOperator.chart: "psmdb-operator"
+  mongodbOperator.repository: "https://percona.github.io/percona-helm-charts/"
+  mongodbOperator.version: "1.22.0"
   pmm.chart: "pmm"
   pmm.repository: "https://percona.github.io/percona-helm-charts/"
   pmm.version: "1.9.1"
@@ -313,6 +317,11 @@ rules:
 # generates one, because the operator's passwords can hold characters the
 # monitoring exporter cuts the monitor password at. Create cannot be scoped to
 # a name that does not exist yet, so it covers the namespace too.
+# A MongoDB database restored from a backup inherits its source's users Secret,
+# so once the restore has finished the agent patches new passwords into the
+# copy's Secret. Its name is not known when the chart renders either, so patch
+# covers the namespace. With delete and create the agent could already replace
+# any Secret here, so patch adds no reach, and it still reads nothing.
 apiVersion: rbac.authorization.k8s.io/v1
 kind: Role
 metadata:
@@ -329,7 +338,54 @@ metadata:
 rules:
   - apiGroups: [""]
     resources: ["secrets"]
-    verbs: ["delete", "create"]
+    verbs: ["delete", "create", "patch"]
+---
+# Source: pds/templates/adapter-rbac.yaml
+# Pruning MongoDB backups. The provider's own retention deletes a backup and
+# then recreates it, so the agent deletes the Backup objects a schedule no
+# longer keeps. Deleting one removes the data it wrote to the backup storage.
+# The agent lists and reads backups through the OpenEverest API, so delete is
+# all it needs here.
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: pds-adapter-backup-retention
+  namespace: pds
+  labels:
+    helm.sh/chart: pds-0.1.0
+    app.kubernetes.io/name: pds
+    app.kubernetes.io/instance: pds
+    app.kubernetes.io/version: "0.1.0"
+    app.kubernetes.io/managed-by: Helm
+    app.kubernetes.io/part-of: pds
+    app.kubernetes.io/component: adapter
+rules:
+  - apiGroups: ["backup.openeverest.io"]
+    resources: ["backups"]
+    verbs: ["delete"]
+---
+# Source: pds/templates/adapter-rbac.yaml
+# The size a MongoDB database's volumes really have. When a storage class
+# refuses to expand a volume the provider keeps reporting the size that was
+# asked for and stays Ready, while the operator puts its own object back. The
+# agent reads that object by name, so get is all it takes.
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: pds-adapter-database-volumes
+  namespace: pds
+  labels:
+    helm.sh/chart: pds-0.1.0
+    app.kubernetes.io/name: pds
+    app.kubernetes.io/instance: pds
+    app.kubernetes.io/version: "0.1.0"
+    app.kubernetes.io/managed-by: Helm
+    app.kubernetes.io/part-of: pds
+    app.kubernetes.io/component: adapter
+rules:
+  - apiGroups: ["psmdb.percona.com"]
+    resources: ["perconaservermongodbs"]
+    verbs: ["get"]
 ---
 # Source: pds/templates/adapter-rbac.yaml
 apiVersion: rbac.authorization.k8s.io/v1
@@ -372,6 +428,52 @@ roleRef:
   apiGroup: rbac.authorization.k8s.io
   kind: Role
   name: pds-adapter-database-secrets
+subjects:
+  - kind: ServiceAccount
+    name: pds
+    namespace: everest-system
+---
+# Source: pds/templates/adapter-rbac.yaml
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: pds-adapter-backup-retention
+  namespace: pds
+  labels:
+    helm.sh/chart: pds-0.1.0
+    app.kubernetes.io/name: pds
+    app.kubernetes.io/instance: pds
+    app.kubernetes.io/version: "0.1.0"
+    app.kubernetes.io/managed-by: Helm
+    app.kubernetes.io/part-of: pds
+    app.kubernetes.io/component: adapter
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: Role
+  name: pds-adapter-backup-retention
+subjects:
+  - kind: ServiceAccount
+    name: pds
+    namespace: everest-system
+---
+# Source: pds/templates/adapter-rbac.yaml
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: pds-adapter-database-volumes
+  namespace: pds
+  labels:
+    helm.sh/chart: pds-0.1.0
+    app.kubernetes.io/name: pds
+    app.kubernetes.io/instance: pds
+    app.kubernetes.io/version: "0.1.0"
+    app.kubernetes.io/managed-by: Helm
+    app.kubernetes.io/part-of: pds
+    app.kubernetes.io/component: adapter
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: Role
+  name: pds-adapter-database-volumes
 subjects:
   - kind: ServiceAccount
     name: pds
@@ -1749,6 +1851,89 @@ spec:
                   proxy:
                     type: pgbouncer
                     replicas: 3
+
+
+
+              ---
+              apiVersion: core.openeverest.io/v1alpha1
+              kind: InstancePreset
+              metadata:
+                name: pds-mongodb-dev
+                labels:
+                  app.kubernetes.io/component: instance-preset
+                  pds.percona.com/engine: mongodb
+                  pds.percona.com/profile: dev
+                annotations:
+                  pds.percona.com/preset-version: "1"
+              spec:
+                providerRef:
+                  name: percona-server-mongodb
+                topology:
+                  type: replicaSet
+                components:
+                  engine:
+
+                    replicas: 1
+                    resources:
+                      limits:
+                        cpu: "1"
+                        memory: 2Gi
+                    storage:
+                      size: 20Gi
+
+              ---
+              apiVersion: core.openeverest.io/v1alpha1
+              kind: InstancePreset
+              metadata:
+                name: pds-mongodb-staging
+                labels:
+                  app.kubernetes.io/component: instance-preset
+                  pds.percona.com/engine: mongodb
+                  pds.percona.com/profile: staging
+                annotations:
+                  pds.percona.com/preset-version: "1"
+              spec:
+                providerRef:
+                  name: percona-server-mongodb
+                topology:
+                  type: replicaSet
+                components:
+                  engine:
+
+                    replicas: 3
+                    resources:
+                      limits:
+                        cpu: "2"
+                        memory: 8Gi
+                    storage:
+                      size: 100Gi
+
+              ---
+              apiVersion: core.openeverest.io/v1alpha1
+              kind: InstancePreset
+              metadata:
+                name: pds-mongodb-prod
+                labels:
+                  app.kubernetes.io/component: instance-preset
+                  pds.percona.com/engine: mongodb
+                  pds.percona.com/profile: prod
+                annotations:
+                  pds.percona.com/preset-version: "1"
+              spec:
+                providerRef:
+                  name: percona-server-mongodb
+                topology:
+                  type: replicaSet
+                components:
+                  engine:
+
+                    replicas: 3
+                    resources:
+                      limits:
+                        cpu: "4"
+                        memory: 16Gi
+                    storage:
+                      size: 250Gi
 
 
               EOF

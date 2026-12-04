@@ -78,6 +78,15 @@ func TestDatabaseErrorSaysWhyARestoreEngineIsRefused(t *testing.T) {
 	assert.ErrorIs(t, got.Cause, hub.ErrEngineNotSupported)
 }
 
+func TestDatabaseErrorListsSupportedEnginesWhenRefusingAnUnsupportedOne(t *testing.T) {
+	got := databaseError(fmt.Errorf("%w: oracle", hub.ErrEngineNotSupported), "orders")
+
+	require.NotNil(t, got)
+	assert.Equal(t, CodeNotImplemented, got.Code)
+	assert.Equal(t, http.StatusNotImplemented, got.Status)
+	assert.Equal(t, "Only MySQL, PostgreSQL and MongoDB databases can be created here. Pick one of them.", got.Message)
+}
+
 func TestDatabaseErrorMapsTheHubRefusals(t *testing.T) {
 	cases := []struct {
 		name    string
@@ -87,7 +96,8 @@ func TestDatabaseErrorMapsTheHubRefusals(t *testing.T) {
 		code    string
 	}{
 		{"environment required", hub.ErrEnvironmentRequired, "", http.StatusBadRequest, CodeValidation},
-		{"engine", fmt.Errorf("%w: mongodb", hub.ErrEngineNotSupported), "orders", http.StatusNotImplemented, CodeNotImplemented},
+		{"engine", fmt.Errorf("%w: oracle", hub.ErrEngineNotSupported), "orders", http.StatusNotImplemented, CodeNotImplemented},
+		{"engine not on the environment", hub.ErrEngineNotOnEnvironment, "orders", http.StatusConflict, CodeConflict},
 		{"restore engine", hub.ErrRestoreNotSupported, "orders", http.StatusNotImplemented, CodeNotImplemented},
 		{"not supported", hub.ErrNotSupported, "orders", http.StatusNotImplemented, CodeNotImplemented},
 		{"persist", hub.ErrPersist, "orders", http.StatusBadGateway, CodeDownstream},

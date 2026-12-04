@@ -69,6 +69,9 @@ printf '%s' "${got}" | grep -q '"environment":"spoke-a"' || fail "postgresql cre
 got="$(lifecycle_create_body smoke-db "" postgresql)"
 printf '%s' "${got}" | grep -q '"engine":"postgresql"' || fail "postgresql create without environment: ${got}"
 if printf '%s' "${got}" | grep -q 'environment'; then fail "create without environment names one: ${got}"; fi
+got="$(lifecycle_create_body smoke-db spoke-a mongodb)"
+printf '%s' "${got}" | grep -q '"engine":"mongodb"' || fail "mongodb create engine: ${got}"
+printf '%s' "${got}" | grep -q '"profile":"dev"' || fail "mongodb create profile: ${got}"
 pass create-body-engine
 
 # --- hand-made Instance ---
@@ -95,7 +98,16 @@ lifecycle_has_alert_step mysql || fail "mysql runs the alert step"
 lifecycle_has_unmodeled_step mysql || fail "mysql runs the unmodeled step"
 if lifecycle_has_alert_step postgresql; then fail "postgresql has no alert step"; fi
 if lifecycle_has_unmodeled_step postgresql; then fail "postgresql has no unmodeled step"; fi
-for bad in "" mongodb MySQL; do
+[[ "$(lifecycle_provider mongodb)" == "percona-server-mongodb" ]] || fail "mongodb provider"
+[[ "$(lifecycle_preset mongodb)" == "pds-mongodb-dev" ]] || fail "mongodb preset"
+[[ "$(lifecycle_engine_label mongodb)" == "MongoDB" ]] || fail "mongodb label"
+if lifecycle_has_alert_step mongodb; then fail "mongodb has no alert step"; fi
+if lifecycle_has_unmodeled_step mongodb; then fail "mongodb has no unmodeled step"; fi
+lifecycle_has_data_step mongodb || fail "mongodb runs the data step"
+for engine in mysql postgresql; do
+  if lifecycle_has_data_step "${engine}"; then fail "${engine} has no data step"; fi
+done
+for bad in "" oracle MySQL mongo; do
   if lifecycle_provider "${bad}" >/dev/null 2>&1; then fail "provider should reject '${bad}'"; fi
 done
 pass engines
@@ -255,6 +267,12 @@ got="$(printf '%s\n' 'client_token=tok-99 api_key=k-1234567890 x-sn-apikey: sn-h
 printf '%s' "${got}" | grep -q 'tok-99' && fail "stream leaked client_token: ${got}"
 printf '%s' "${got}" | grep -q 'k-1234567890' && fail "stream leaked api_key: ${got}"
 printf '%s' "${got}" | grep -q 'sn-header' && fail "stream leaked x-sn-apikey: ${got}"
+got="$(lifecycle_redact '{"note":"mongodb://databaseAdmin:s3cret@hub-1-rs0-0.hub-1-rs0.pds.svc:27017/admin?ssl=false"}')"
+printf '%s' "${got}" | grep -q 's3cret' && fail "redact leaked a mongodb url in json: ${got}"
+got="$(lifecycle_redact 'uri mongodb+srv://databaseAdmin:s3cret@hub-1/admin')"
+printf '%s' "${got}" | grep -q 's3cret' && fail "redact leaked a mongodb+srv url: ${got}"
+got="$(printf '%s\n' 'connect mongodb://databaseAdmin:s3cret@hub-1-rs0-0:27017/admin' | lifecycle_redact_stream)"
+printf '%s' "${got}" | grep -q 's3cret' && fail "redact stream leaked a mongodb url: ${got}"
 pass redact
 
 # --- diagnostics call the cluster, never secrets ---
@@ -293,6 +311,14 @@ got="$(lifecycle_instance_selector hub-1)"
 got="$(lifecycle_instance_selector hub-1 rest-1)"
 [[ "${got}" == "app.kubernetes.io/instance in (hub-1,rest-1)" ]] || fail "instance selector with a restore copy: ${got}"
 pass instance-selector
+
+# --- what a MongoDB database leaves when it is deleted ---
+got="$(lifecycle_mongodb_secrets hub-1 | tr '\n' ' ')"
+[[ "${got}" == "hub-1-conn everest-secrets-hub-1 internal-hub-1-users hub-1-ssl hub-1-ssl-internal hub-1-mongodb-keyfile hub-1-mongodb-encryption-key " ]] \
+  || fail "mongodb secrets: ${got}"
+got="$(lifecycle_mongodb_claim_prefix hub-1)"
+[[ "${got}" == "mongod-data-hub-1-rs0-" ]] || fail "mongodb claim prefix: ${got}"
+pass mongodb-leftovers
 
 # --- alerts ---
 alerts_json='{"environments":[{"name":"spoke-a","state":"live"},{"name":"spoke-b","state":"off"}],"alerts":[{"rule":"service_down","databaseId":"spoke-a/pds.orders","environment":"spoke-a"},{"rule":"backup_failed","databaseId":"spoke-a/pds.billing","environment":"spoke-a"}],"criticals":1}'
