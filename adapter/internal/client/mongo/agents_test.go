@@ -23,7 +23,7 @@ type fakeSession struct {
 	deletes    int
 }
 
-func (s *fakeSession) clusterTime(context.Context) (bson.Timestamp, error) {
+func (s *fakeSession) logicalTime(context.Context) (bson.Timestamp, error) {
 	return s.now, s.timeErr
 }
 
@@ -70,7 +70,7 @@ var login = Login{
 	ReplicaSet: "rs0",
 }
 
-func TestClearStaleAgentStatusesDeletesOnlyHeartbeatsOlderThanTheAgeByClusterTime(t *testing.T) {
+func TestClearStaleAgentStatusesDeletesOnlyHeartbeatsOlderThanTheAgeByTheReplicaSetsClock(t *testing.T) {
 	const now = 1_796_350_000
 	s := &fakeSession{
 		now: bson.Timestamp{T: now, I: 4},
@@ -94,8 +94,8 @@ func TestClearStaleAgentStatusesDeletesOnlyHeartbeatsOlderThanTheAgeByClusterTim
 	assert.True(t, s.closed)
 }
 
-func TestClearStaleAgentStatusesDeletesNothingWithoutAClusterTime(t *testing.T) {
-	s := &fakeSession{timeErr: errors.New("no $clusterTime in the reply")}
+func TestClearStaleAgentStatusesDeletesNothingWithoutTheReplicaSetsTime(t *testing.T) {
+	s := &fakeSession{timeErr: errors.New("the reply carries no time")}
 	c, _ := clientWith(s, nil)
 
 	_, err := c.ClearStaleAgentStatuses(context.Background(), login, 35*time.Second)
@@ -105,7 +105,7 @@ func TestClearStaleAgentStatusesDeletesNothingWithoutAClusterTime(t *testing.T) 
 	assert.True(t, s.closed)
 }
 
-func TestClearStaleAgentStatusesRefusesAClusterTimeYoungerThanTheAge(t *testing.T) {
+func TestClearStaleAgentStatusesRefusesAReplicaSetTimeYoungerThanTheAge(t *testing.T) {
 	s := &fakeSession{now: bson.Timestamp{T: 20, I: 1}}
 	c, _ := clientWith(s, nil)
 
@@ -146,22 +146,22 @@ func TestStaleFilterMatchesHeartbeatsBeforeTheCutoff(t *testing.T) {
 	assert.Equal(t, bson.D{{Key: "hb", Value: bson.D{{Key: "$lt", Value: cutoff}}}}, staleFilter(cutoff))
 }
 
-func TestClusterTimeIsReadFromTheHelloReply(t *testing.T) {
+func TestLogicalTimeIsReadFromTheHelloReply(t *testing.T) {
 	want := bson.Timestamp{T: 1_796_350_000, I: 3}
 	raw, err := bson.Marshal(bson.D{
 		{Key: "isWritablePrimary", Value: true},
-		{Key: "$clusterTime", Value: bson.D{{Key: "clusterTime", Value: want}}},
+		{Key: "$clusterTime", Value: bson.D{{Key: "clusterTime", Value: want}}}, // allow-legacy-name: MongoDB's reply field
 	})
 	require.NoError(t, err)
 
-	got, err := clusterTimeOf(raw)
+	got, err := logicalTimeOf(raw)
 
 	require.NoError(t, err)
 	assert.Equal(t, want, got)
 
 	raw, err = bson.Marshal(bson.D{{Key: "isWritablePrimary", Value: true}})
 	require.NoError(t, err)
-	_, err = clusterTimeOf(raw)
+	_, err = logicalTimeOf(raw)
 	require.Error(t, err)
 }
 

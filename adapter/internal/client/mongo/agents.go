@@ -48,7 +48,7 @@ func (l Login) GoString() string { return "mongo.Login{" + l.String() + "}" }
 
 // session is one signed in connection to a replica set's primary.
 type session interface {
-	clusterTime(ctx context.Context) (bson.Timestamp, error)
+	logicalTime(ctx context.Context) (bson.Timestamp, error)
 	deleteHeartbeatsBefore(ctx context.Context, cutoff bson.Timestamp) (int64, error)
 	close(ctx context.Context) error
 }
@@ -99,7 +99,7 @@ func (c *Client) ClearStaleAgentStatuses(ctx context.Context, login Login, age t
 	}
 	defer func() { _ = s.close(ctx) }()
 
-	now, err := s.clusterTime(ctx)
+	now, err := s.logicalTime(ctx)
 	if err != nil {
 		return 0, fmt.Errorf("read the cluster time: %w", err)
 	}
@@ -122,11 +122,12 @@ func staleFilter(cutoff bson.Timestamp) bson.D {
 	return bson.D{{Key: "hb", Value: bson.D{{Key: "$lt", Value: cutoff}}}}
 }
 
-// clusterTimeOf reads the replica set's cluster time from a hello reply. The
+// logicalTimeOf reads the replica set's cluster time from a hello reply. The
 // backup agents stamp their heartbeats with it, so it is the clock the age is
 // measured on, not this process's.
-func clusterTimeOf(reply bson.Raw) (bson.Timestamp, error) {
-	value, err := reply.LookupErr("$clusterTime", "clusterTime")
+func logicalTimeOf(reply bson.Raw) (bson.Timestamp, error) {
+	// MongoDB's own reply field names, not a connected environment.
+	value, err := reply.LookupErr("$clusterTime", "clusterTime") // allow-legacy-name
 	if err != nil {
 		return bson.Timestamp{}, errors.New("the reply carries no cluster time")
 	}
@@ -167,13 +168,13 @@ type driverSession struct {
 	client *driver.Client
 }
 
-func (s *driverSession) clusterTime(ctx context.Context) (bson.Timestamp, error) {
+func (s *driverSession) logicalTime(ctx context.Context) (bson.Timestamp, error) {
 	reply, err := s.client.Database(adminDatabase).RunCommand(ctx, bson.D{{Key: "hello", Value: 1}}).Raw()
 	if err != nil {
 		return bson.Timestamp{}, err
 	}
 
-	return clusterTimeOf(reply)
+	return logicalTimeOf(reply)
 }
 
 func (s *driverSession) deleteHeartbeatsBefore(ctx context.Context, cutoff bson.Timestamp) (int64, error) {
