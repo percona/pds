@@ -714,16 +714,18 @@ it (see [Managed environments](#managed-environments)), and it then runs this sa
    restore is never held, because the provider copies the source's users
    Secret for it. A MongoDB restore is rotated afterwards instead, as above. A PostgreSQL database is never held either: nothing reads
    that Secret for it, so the hub lists it at once. The agent also
-   watches the list itself: when a PostgreSQL database it had seen is gone, it
-   deletes the Secrets the PostgreSQL operator left behind on the following
-   beats until a pass finds none. It deletes them by name
-   (`postgresql.LeftoverSecrets`), never lists or reads Secrets, and its Role
-   in the database namespace grants only `delete`, `create` and `patch`. The
-   patch is the MongoDB restore's password rotation: it names the keys it sets
-   and reads nothing, and since delete and create already let the agent replace
-   any Secret there, it adds no reach. The per-member
-   certificate Secrets have a random suffix and are left. A database that is listed again is never swept. The
-   memory is per process, so a cleanup owed across an agent restart is not run.
+   watches the list itself: when a PostgreSQL or MongoDB database it had seen
+   is gone, it deletes the Secrets the operator or provider left behind on the
+   following beats until a pass finds none. It deletes them by name
+   (`postgresql.LeftoverSecrets` and `mongodb.LeftoverSecrets`), never lists or
+   reads Secrets, and its Role in the database namespace grants only `delete`,
+   `create` and `patch`. The patch is the MongoDB restore's password rotation:
+   it names the keys it sets and reads nothing, and since delete and create
+   already let the agent replace any Secret there, it adds no reach. The
+   per-member PostgreSQL certificate Secrets have a random suffix and are left.
+   A database whose name is listed again under any engine is never swept, so a
+   recreated database's Secrets are never touched. The memory is per process,
+   so a cleanup owed across an agent restart is not run.
 4. **Staleness.** An environment with no beat inside `adapter.hub.heartbeatStale`
    (90 seconds) reads as unreachable. Create, scale, schedule and delete are
    commits, so they are accepted while it is away and Flux applies them when it

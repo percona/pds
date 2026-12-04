@@ -1195,8 +1195,15 @@ func environmentOptions(ctx context.Context, cfg config.Config, everestClient *e
 	opts.Credentials = newUsersSecrets(environment)
 	opts.Rotate = newRotateUsers(everestClient, environment)
 	opts.Support = environment
-	opts.Cleanup = func(ctx context.Context, namespace, name string) (int, error) {
-		return environment.DeleteSecrets(ctx, namespace, postgresql.LeftoverSecrets(name))
+	opts.Cleanup = func(ctx context.Context, engineID, namespace, name string) (int, error) {
+		switch engineID {
+		case postgresql.EngineID:
+			return environment.DeleteSecrets(ctx, namespace, postgresql.LeftoverSecrets(name))
+		case mongodb.EngineID:
+			return environment.DeleteSecrets(ctx, namespace, mongodb.LeftoverSecrets(name))
+		default:
+			return 0, nil
+		}
 	}
 	opts.Collect = func(ctx context.Context, namespace string, items []engine.Instance) ([]hub.HeartbeatEvent, []hub.HeartbeatUsage) {
 		events, usage, err := environment.SampleDatabases(ctx, namespace, items)

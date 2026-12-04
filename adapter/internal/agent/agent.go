@@ -90,7 +90,7 @@ type Options struct {
 	// Cleanup removes the Secrets the database platform leaves behind for a
 	// database that is gone, and returns how many it removed. Nil means this
 	// agent cannot, and leaves them.
-	Cleanup func(ctx context.Context, namespace, name string) (int, error)
+	Cleanup func(ctx context.Context, engineID, namespace, name string) (int, error)
 	// Retain deletes the scheduled backups beyond the count each listed
 	// database's schedule keeps, for an engine whose provider does not prune
 	// them, and returns how many it deleted. Nil means this agent cannot, and

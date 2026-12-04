@@ -150,6 +150,42 @@ func TestSweepSignsInWithEveryMemberOfTheSet(t *testing.T) {
 	assert.Equal(t, mongo.Login{Members: members, Username: "databaseAdmin", Password: "s3cr3t", ReplicaSet: "rs0"}, clearer.calls[0].login)
 }
 
+// An external MongoDB database publishes load balancer addresses and
+// directConnection=true with no replicaSet query parameter. The agent runs
+// inside the Kubernetes cluster, where a source-range allow list on a public
+// load balancer blocks it, so it reaches the replica set's pods directly.
+func TestSweepReachesInClusterPodsWhenThePublishedConnectionIsExternal(t *testing.T) {
+	item := mongoDatabase("orders", engine.PhaseUpdating)
+	item.Connection = &engine.Connection{
+		Host:     "198.51.100.10",
+		Port:     27017,
+		Username: "databaseAdmin",
+		Members:  []string{"198.51.100.10:27017", "198.51.100.11:27017", "198.51.100.12:27017"},
+		URI:      "mongodb://databaseAdmin:s3cr3t@198.51.100.10:27017/admin?directConnection=true&ssl=false",
+	}
+	objects := &serverObjects{states: map[string]serverState{
+		"pds/orders": {state: "initializing", specSize: 3, size: 3, ready: 3, setStatus: "ready"},
+	}}
+	clearer := &fakeClearer{deleted: 2}
+	sweeper, _ := newSweeper(objects, clearer)
+
+	cleared, err := sweeper.Sweep(context.Background(), []engine.Instance{item})
+
+	require.NoError(t, err)
+	assert.Equal(t, map[string]int{"orders": 2}, cleared)
+	require.Len(t, clearer.calls, 1)
+	assert.Equal(t, mongo.Login{
+		Members: []string{
+			"orders-rs0-0.orders-rs0.pds.svc.cluster.local:27017",
+			"orders-rs0-1.orders-rs0.pds.svc.cluster.local:27017",
+			"orders-rs0-2.orders-rs0.pds.svc.cluster.local:27017",
+		},
+		Username:   "databaseAdmin",
+		Password:   "s3cr3t",
+		ReplicaSet: "rs0",
+	}, clearer.calls[0].login)
+}
+
 func TestSweepLeavesEveryOtherDatabaseAlone(t *testing.T) {
 	cases := map[string]struct {
 		item  engine.Instance

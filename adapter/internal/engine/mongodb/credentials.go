@@ -23,6 +23,19 @@ func UsersSecretName(instance string) string {
 	return "everest-secrets-" + instance
 }
 
+// LeftoverSecrets names the Secrets a deleted MongoDB database can leave
+// behind, notably after deleting a database restored from a backup: the users
+// Secret copied for the restore, the operator's internal users Secret and the
+// encryption key Secret. The agent may delete Secrets in the database
+// namespace but not list or read them, so cleanup names each one.
+func LeftoverSecrets(database string) []string {
+	return []string{
+		UsersSecretName(database),
+		"internal-" + database + "-users",
+		database + "-mongodb-encryption-key",
+	}
+}
+
 // RotatedPasswords returns a fresh password for every system user. A database
 // restored from a backup inherits its source's users Secret, and rewriting
 // these keys is what gives the copy passwords of its own.

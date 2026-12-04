@@ -611,7 +611,7 @@ func databaseError(err error, subject string) *AppError {
 			WithCause(err)
 
 	case errors.Is(err, hub.ErrEngineNotSupported):
-		return NotImplemented("Only MySQL and PostgreSQL databases can be created here. Pick one of them.").
+		return NotImplemented("Only MySQL, PostgreSQL and MongoDB databases can be created here. Pick one of them.").
 			WithCause(err)
 
 	case errors.Is(err, hub.ErrEngineNotOnEnvironment):

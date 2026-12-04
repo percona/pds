@@ -4,7 +4,9 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"net"
 	"net/url"
+	"strconv"
 	"sync"
 	"time"
 
@@ -22,8 +24,9 @@ import (
 const StaleAgentAge = 35 * time.Second
 
 const (
-	firstRetry = time.Minute
-	lastRetry  = 15 * time.Minute
+	firstRetry       = time.Minute
+	lastRetry        = 15 * time.Minute
+	defaultMongoPort = "27017"
 )
 
 // AgentStatusClearer deletes the stale backup agent statuses of one replica
@@ -108,7 +111,8 @@ func (s *BackupAgentSweeper) Sweep(ctx context.Context, items []engine.Instance)
 
 			continue
 		}
-		if !waitsOnBackupAgents(obj) {
+		set, waiting := waitsOnBackupAgents(obj)
+		if !waiting {
 			continue
 		}
 		seen[key] = true
@@ -119,7 +123,7 @@ func (s *BackupAgentSweeper) Sweep(ctx context.Context, items []engine.Instance)
 		}
 		s.tries[key] = s.nextTry(key, now)
 
-		login, err := loginOf(item)
+		login, err := loginOf(item, set)
 		if err != nil {
 			failures = append(failures, fmt.Errorf("clear the stale backup agent statuses of %s: %w", item.Name, err))
 
@@ -165,37 +169,49 @@ func changing(phase string) bool {
 	return phase == engine.PhaseUpdating || phase == engine.PhaseProvisioning
 }
 
+type replicaSet struct {
+	name string
+	size int
+}
+
 // waitsOnBackupAgents says the operator holds the database initializing while
-// its replica set is the size asked for and every member is ready. Members
-// that are still starting, stopping or restarting keep the sweeper away.
-func waitsOnBackupAgents(obj *unstructured.Unstructured) bool {
+// its replica set is the size asked for and every member is ready, and returns
+// that replica set's name and size. Members that are still starting, stopping
+// or restarting keep the sweeper away.
+func waitsOnBackupAgents(obj *unstructured.Unstructured) (replicaSet, bool) {
 	state, _, _ := unstructured.NestedString(obj.Object, "status", "state")
 	if state != "initializing" {
-		return false
+		return replicaSet{}, false
 	}
 	sets, found, err := unstructured.NestedSlice(obj.Object, "spec", "replsets")
 	if err != nil || !found || len(sets) == 0 {
-		return false
+		return replicaSet{}, false
 	}
 	set, ok := sets[0].(map[string]any)
 	if !ok {
-		return false
+		return replicaSet{}, false
 	}
 	name, _, _ := unstructured.NestedString(set, "name")
 	want, found, err := unstructured.NestedInt64(set, "size")
 	if name == "" || err != nil || !found || want < 1 {
-		return false
+		return replicaSet{}, false
 	}
 	status, _, _ := unstructured.NestedString(obj.Object, "status", "replsets", name, "status")
 	size, _, _ := unstructured.NestedInt64(obj.Object, "status", "replsets", name, "size")
 	ready, _, _ := unstructured.NestedInt64(obj.Object, "status", "replsets", name, "ready")
+	if status != "ready" || size != want || ready != want {
+		return replicaSet{}, false
+	}
 
-	return status == "ready" && size == want && ready == want
+	return replicaSet{name: name, size: int(want)}, true
 }
 
 // loginOf is the database administrator's login the provider published,
-// which the listed database already carries.
-func loginOf(item engine.Instance) (mongo.Login, error) {
+// which the listed database already carries. When the published connection
+// points at external load balancers (no replicaSet query parameter), the
+// in-cluster agent dials the replica set's pod addresses directly so a
+// load balancer allow list never blocks it.
+func loginOf(item engine.Instance, set replicaSet) (mongo.Login, error) {
 	if item.Connection == nil || len(item.Connection.Members) == 0 || item.Connection.URI == "" {
 		return mongo.Login{}, errors.New("the database has no published connection yet")
 	}
@@ -208,10 +224,37 @@ func loginOf(item engine.Instance) (mongo.Login, error) {
 		return mongo.Login{}, errors.New("the published connection carries no password")
 	}
 
+	members := item.Connection.Members
+	rs := parsed.Query().Get("replicaSet")
+	if rs == "" {
+		rs = set.name
+		members = inClusterMembers(item, set)
+	}
+
 	return mongo.Login{
-		Members:    item.Connection.Members,
+		Members:    members,
 		Username:   parsed.User.Username(),
 		Password:   password,
-		ReplicaSet: parsed.Query().Get("replicaSet"),
+		ReplicaSet: rs,
 	}, nil
+}
+
+func inClusterMembers(item engine.Instance, set replicaSet) []string {
+	port := defaultMongoPort
+	switch {
+	case item.Connection.Port > 0:
+		port = strconv.Itoa(item.Connection.Port)
+	case len(item.Connection.Members) > 0:
+		if _, p, err := net.SplitHostPort(item.Connection.Members[0]); err == nil && p != "" {
+			port = p
+		}
+	}
+
+	members := make([]string, 0, set.size)
+	for i := range set.size {
+		host := fmt.Sprintf("%s-%s-%d.%s-%s.%s.svc.cluster.local", item.Name, set.name, i, item.Name, set.name, item.Namespace)
+		members = append(members, net.JoinHostPort(host, port))
+	}
+
+	return members
 }

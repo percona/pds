@@ -215,8 +215,7 @@ The registry maps an engine name to a plugin. The agent builds it. `oe`
 implements the contract once against the OpenEverest Instance API; `mysql`,
 `postgresql` and `mongodb` select a flavor. The agent registers all three and
 names them on every heartbeat. The create form offers an engine only when
-`apps/ui/src/features/databases/engines.ts` enables it, and MongoDB is not
-enabled yet. The HTTP role does not call the registry: create, scale, schedule
+`apps/ui/src/features/databases/engines.ts` enables it; all three are enabled. The HTTP role does not call the registry: create, scale, schedule
 and delete are Git commits, and backup is work the agent runs. Restore is a
 Git commit that creates a second database, for every engine: the Instance
 carries a `dataSource` naming the backup, and the provider does the rest.

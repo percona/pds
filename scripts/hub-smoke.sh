@@ -1101,7 +1101,8 @@ assert_own_passwords() {
 }
 
 # The provider deletes a MongoDB database's Secrets and volume claims after the
-# Instance. Claims of members a scale down removed have to go too.
+# Instance, and the agent sweeps the Secrets a restored copy leaves behind.
+# Claims of members a scale down removed have to go too.
 wait_mongodb_leftovers() {
   local name="$1" prefix secret claim left
   local deadline=$(( $(date +%s) + 300 ))
