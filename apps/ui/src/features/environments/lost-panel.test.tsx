@@ -40,6 +40,33 @@ describe("LostPanel", () => {
     expect(screen.queryByRole("button", { name: "Delete" })).not.toBeInTheDocument();
   });
 
+  it("names the stored node size that Rebuild creates", () => {
+    stubApi();
+
+    renderWithProviders(
+      <LostPanel
+        environment="orders"
+        lifecycle={lifecycle}
+        size={{ nodeType: "m6i.2xlarge", nodeCount: 6 }}
+        onRemove={vi.fn()}
+      />,
+    );
+
+    expect(screen.getByTestId("lost-panel")).toHaveTextContent(
+      "Rebuild creates a new network and Kubernetes cluster with 6 x m6i.2xlarge worker nodes",
+    );
+  });
+
+  it("names 3 x m6i.xlarge when no size is stored", () => {
+    stubApi();
+
+    renderWithProviders(
+      <LostPanel environment="orders" lifecycle={lifecycle} onRemove={vi.fn()} />,
+    );
+
+    expect(screen.getByTestId("lost-panel")).toHaveTextContent("with 3 x m6i.xlarge worker nodes");
+  });
+
   it("starts a rebuild", async () => {
     const fetchMock = stubApi();
     const user = userEvent.setup();

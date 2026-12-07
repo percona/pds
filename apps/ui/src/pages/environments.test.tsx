@@ -839,6 +839,60 @@ describe("EnvironmentsPage managed environments", () => {
     );
   });
 
+  it("names the stored node size in Settings and in the delete dialog", async () => {
+    stubManaged(
+      managedRow({
+        state: "ready",
+        provisioning: undefined,
+        status: "connected",
+        lastSeen: now,
+        nodeType: "m6i.large",
+        nodeCount: 5,
+      }),
+    );
+    const user = userEvent.setup();
+
+    renderWithProviders(<AppRoutes />, { route: "/environments/orders?tab=settings" });
+
+    const settings = await screen.findByRole("tabpanel");
+    expect(settings).toHaveTextContent("its 5 x m6i.large worker nodes");
+    await user.click(within(settings).getByRole("button", { name: "Delete environment" }));
+    expect(await screen.findByRole("list", { name: "What deleting removes" })).toHaveTextContent(
+      "its 5 x m6i.large worker nodes",
+    );
+  });
+
+  it("names 3 x m6i.xlarge for a managed environment with no stored size", async () => {
+    stubManaged(
+      managedRow({ state: "ready", provisioning: undefined, status: "connected", lastSeen: now }),
+    );
+
+    renderWithProviders(<AppRoutes />, { route: "/environments/orders?tab=settings" });
+
+    expect(await screen.findByRole("tabpanel")).toHaveTextContent(
+      "its 3 x m6i.xlarge worker nodes",
+    );
+  });
+
+  it("names the stored node size in the lost panel", async () => {
+    stubManaged(
+      managedRow({
+        state: "lost",
+        provisioning: undefined,
+        status: "pending",
+        nodeType: "t3.xlarge",
+        nodeCount: 4,
+        lifecycle: createMockLifecycle({ lost: true, lostReason: "Infrastructure missing" }),
+      }),
+    );
+
+    renderWithProviders(<AppRoutes />, { route: "/environments/orders" });
+
+    expect(await screen.findByTestId("lost-panel")).toHaveTextContent(
+      "with 4 x t3.xlarge worker nodes",
+    );
+  });
+
   it("shows a lost environment with Rebuild or Remove from PDS only, and no Delete", async () => {
     stubManaged(
       managedRow({

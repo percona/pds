@@ -99,6 +99,8 @@ const managedEnvironments = [
     state: "ready",
     connectionId: "cc_1",
     region: "us-east-1",
+    nodeType: "m6i.large",
+    nodeCount: 5,
   },
   {
     name: "sandbox",
@@ -236,7 +238,9 @@ for (const theme of ["light", "dark"] as const) {
     await page.goto("environments/reports");
     await page.getByRole("tab", { name: "Settings" }).click();
     await page.getByRole("button", { name: "Delete environment" }).click();
-    await expect(page.getByRole("dialog")).toBeVisible();
+    await expect(page.getByRole("list", { name: "What deleting removes" })).toContainText(
+      "its 5 x m6i.large worker nodes",
+    );
     await page.getByLabel("Environment name").fill("reports");
 
     await shoot(page, "aws-delete-dialog", theme);

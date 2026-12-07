@@ -22,6 +22,7 @@ export { RunScreen, showsRunScreen } from "./run-screen";
 export { LifecyclePanel } from "./lifecycle-panel";
 export { LostPanel } from "./lost-panel";
 export { ManagedDeleteDialog } from "./managed-delete-dialog";
+export { nodeGroupLabel } from "./node-size";
 export { DisconnectDialog } from "./disconnect-dialog";
 export {
   environmentPill,
