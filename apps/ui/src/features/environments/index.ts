@@ -35,6 +35,7 @@ export { awsCleanupPath, joinDatabaseNamespace, joinOwnershipTag } from "./aws-c
 export { GuideRefusal, Mono, Step, useGuideTarget } from "./guide";
 export { openEverestPath } from "./openeverest";
 export { updatePath } from "./update-path";
+export { environmentRegion } from "./region";
 export {
   deleteEnvironmentCommand,
   isEnvironmentName,
@@ -44,7 +45,9 @@ export {
 export type {
   Drift,
   Environment,
+  EnvironmentCapacity,
   EnvironmentSnapshot,
+  NodeCapacity,
   Lifecycle,
   MaintenanceWindow,
   Remains,

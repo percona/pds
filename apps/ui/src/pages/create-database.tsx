@@ -3,7 +3,7 @@ import { Link, useNavigate, useParams } from "react-router";
 import { PageHeader } from "@/components/layout/page-header";
 import { Button } from "@/components/ui/button";
 import { Notice } from "@/components/ui/notice";
-import { useEnvironments } from "@/features/environments";
+import { environmentRegion, useEnvironments } from "@/features/environments";
 import {
   CreateDatabaseForm,
   createPageDescription,
@@ -134,6 +134,7 @@ export function CreateDatabasePage() {
         supportConnected={support.connected}
         supportPortalUrl={support.portalUrl}
         environment={routeEnvironment}
+        region={environmentRegion(environment)}
         onSubmit={(input) =>
           create.mutate(input, {
             onSuccess: (database) => void navigate(databaseHref(database.id)),
