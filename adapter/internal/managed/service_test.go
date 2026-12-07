@@ -10,6 +10,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/percona/pds/adapter/internal/auth"
+	"github.com/percona/pds/adapter/internal/client/aws"
 	"github.com/percona/pds/adapter/internal/managed"
 	"github.com/percona/pds/adapter/internal/store"
 )
@@ -26,7 +27,10 @@ func (m *memoryRecords) Create(_ context.Context, in store.NewManagedEnvironment
 	if _, dup := m.rows[in.Name]; dup {
 		return store.ManagedEnvironment{}, store.ErrManagedEnvironmentExists
 	}
-	row := store.ManagedEnvironment{ID: in.ID, TeamID: in.TeamID, Name: in.Name, ConnectionID: in.ConnectionID, Region: in.Region}
+	row := store.ManagedEnvironment{
+		ID: in.ID, TeamID: in.TeamID, Name: in.Name, ConnectionID: in.ConnectionID, Region: in.Region,
+		NodeType: in.NodeType, NodeCount: in.NodeCount,
+	}
 	m.rows[in.Name] = row
 
 	return row, nil
@@ -51,6 +55,25 @@ func (f *fakeVerifier) Verify(_ context.Context, _ auth.Scope, id string) (store
 	return f.conn, f.err
 }
 
+// fakeOfferings answers which node types a region offers: all of them unless
+// missing names one, and an error when err is set.
+type fakeOfferings struct {
+	missing map[string]bool
+	err     error
+	asked   []string
+	targets []aws.Target
+}
+
+func (f *fakeOfferings) NodeTypeOffered(_ context.Context, t aws.Target, nodeType string) (bool, error) {
+	f.asked = append(f.asked, nodeType)
+	f.targets = append(f.targets, t)
+	if f.err != nil {
+		return false, f.err
+	}
+
+	return !f.missing[nodeType], nil
+}
+
 type fakeRuns struct {
 	started []string
 	err     error
@@ -63,11 +86,17 @@ func (f *fakeRuns) Start(_ context.Context, team uint, environment, kind string)
 }
 
 func newCreator(conn store.CloudConnection) (*managed.Creator, *memoryRecords, *fakeVerifier, *fakeRuns) {
-	records, verifier, runs := &memoryRecords{}, &fakeVerifier{conn: conn}, &fakeRuns{}
+	c, records, verifier, _, runs := newSizedCreator(conn)
 
-	return managed.NewCreator(records, verifier, runs, managed.CreatorSettings{
+	return c, records, verifier, runs
+}
+
+func newSizedCreator(conn store.CloudConnection) (*managed.Creator, *memoryRecords, *fakeVerifier, *fakeOfferings, *fakeRuns) {
+	records, verifier, offerings, runs := &memoryRecords{}, &fakeVerifier{conn: conn}, &fakeOfferings{}, &fakeRuns{}
+
+	return managed.NewCreator(records, verifier, offerings, runs, managed.CreatorSettings{
 		OutgoingCIDRs: []string{"203.0.113.7/32"}, ChartVersion: "0.1.0", ImageRepository: "ghcr.io/percona/pds-adapter",
-	}), records, verifier, runs
+	}), records, verifier, offerings, runs
 }
 
 var readyConnection = store.CloudConnection{ID: "aaaaaaaaaaaa", AccountID: "111122223333", State: store.CloudReady, AllowedRegions: []string{"eu-west-1"}}
@@ -111,7 +140,7 @@ func TestCreateRefusesBeforeAnythingIsBuilt(t *testing.T) {
 			in := input
 			if tt.mutate != nil {
 				tt.mutate(&settings, &in)
-				c = managed.NewCreator(records, &fakeVerifier{conn: tt.conn}, runs, settings)
+				c = managed.NewCreator(records, &fakeVerifier{conn: tt.conn}, &fakeOfferings{}, runs, settings)
 			}
 
 			_, err := c.Create(t.Context(), scope, in)
@@ -147,4 +176,126 @@ func TestCreateForgetsTheRecordWhenTheRunCannotStart(t *testing.T) {
 	_, err := c.Create(t.Context(), scope, managed.CreateInput{ConnectionID: "aaaaaaaaaaaa", Name: "orders", Region: "eu-west-1"})
 	require.Error(t, err)
 	assert.Empty(t, records.rows, "a name is not held by an environment that was never started")
+}
+
+func sized(nodeType string, count *int) managed.CreateInput {
+	return managed.CreateInput{ConnectionID: "aaaaaaaaaaaa", Name: "orders", Region: "eu-west-1", NodeType: nodeType, NodeCount: count}
+}
+
+func TestCreateRecordsTheChosenSizeAfterAskingAWSAboutTheType(t *testing.T) {
+	c, records, _, offerings, runs := newSizedCreator(readyConnection)
+
+	got, err := c.Create(t.Context(), scope, sized("m6i.large", new(5)))
+	require.NoError(t, err)
+
+	assert.Equal(t, "m6i.large", records.rows["orders"].NodeType)
+	assert.Equal(t, 5, records.rows["orders"].NodeCount)
+	assert.Equal(t, "m6i.large", got.Environment.NodeType)
+	assert.Equal(t, []string{"m6i.large"}, offerings.asked)
+	require.Len(t, offerings.targets, 1)
+	assert.Equal(t, "eu-west-1", offerings.targets[0].Region)
+	assert.Equal(t, aws.RoleARN("111122223333", "aaaaaaaaaaaa", "control-plane"), offerings.targets[0].RoleARN, "asked as the connection's role")
+	assert.Equal(t, []string{"create/orders"}, runs.started)
+}
+
+func TestCreateWithNoSizeRecordsTheDefaultAndAsksAWSNothing(t *testing.T) {
+	c, records, _, offerings, _ := newSizedCreator(readyConnection)
+
+	_, err := c.Create(t.Context(), scope, sized("", nil))
+	require.NoError(t, err)
+
+	assert.Equal(t, store.DefaultNodeType, records.rows["orders"].NodeType)
+	assert.Equal(t, store.DefaultNodeCount, records.rows["orders"].NodeCount)
+	assert.Empty(t, offerings.asked, "a create with no size behaves as it did before sizes existed")
+}
+
+func TestCreateFillsTheHalfOfTheSizeThatIsLeftOut(t *testing.T) {
+	t.Run("a count alone keeps the default type", func(t *testing.T) {
+		c, records, _, offerings, _ := newSizedCreator(readyConnection)
+
+		_, err := c.Create(t.Context(), scope, sized("", new(8)))
+		require.NoError(t, err)
+
+		assert.Equal(t, store.DefaultNodeType, records.rows["orders"].NodeType)
+		assert.Equal(t, 8, records.rows["orders"].NodeCount)
+		assert.Empty(t, offerings.asked)
+	})
+	t.Run("a type alone keeps the default count", func(t *testing.T) {
+		c, records, _, _, _ := newSizedCreator(readyConnection)
+
+		_, err := c.Create(t.Context(), scope, sized("t3.xlarge", nil))
+		require.NoError(t, err)
+
+		assert.Equal(t, "t3.xlarge", records.rows["orders"].NodeType)
+		assert.Equal(t, store.DefaultNodeCount, records.rows["orders"].NodeCount)
+	})
+}
+
+func TestCreateAcceptsEveryCuratedTypeAndTheEdgesOfTheCountRange(t *testing.T) {
+	for _, nodeType := range managed.NodeTypes {
+		for _, count := range []int{managed.MinNodeCount, managed.MaxNodeCount} {
+			c, _, _, _, _ := newSizedCreator(readyConnection)
+
+			_, err := c.Create(t.Context(), scope, sized(nodeType, &count))
+
+			require.NoError(t, err, "%d x %s", count, nodeType)
+		}
+	}
+}
+
+func TestCreateRefusesABadSizeBeforeCallingAWS(t *testing.T) {
+	tests := []struct {
+		name  string
+		input managed.CreateInput
+		want  error
+	}{
+		{"a type that is not on the list", sized("m6i.16xlarge", nil), managed.ErrNodeType},
+		{"a Graviton type", sized("m7g.xlarge", nil), managed.ErrNodeType},
+		{"a type with the wrong case", sized("M6I.XLARGE", nil), managed.ErrNodeType},
+		{"a type with a trailing space", sized("m6i.large ", nil), managed.ErrNodeType},
+		{"two nodes", sized("", new(2)), managed.ErrNodeCount},
+		{"thirteen nodes", sized("", new(13)), managed.ErrNodeCount},
+		{"zero nodes", sized("", new(0)), managed.ErrNodeCount},
+		{"a negative count", sized("", new(-3)), managed.ErrNodeCount},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			c, records, verifier, offerings, runs := newSizedCreator(readyConnection)
+
+			_, err := c.Create(t.Context(), scope, tt.input)
+
+			require.ErrorIs(t, err, tt.want)
+			assert.Empty(t, verifier.ids, "the shape is checked before any call to AWS")
+			assert.Empty(t, offerings.asked)
+			assert.Empty(t, records.rows)
+			assert.Empty(t, runs.started)
+		})
+	}
+}
+
+func TestCreateRefusesATypeTheRegionDoesNotOfferAndNamesBoth(t *testing.T) {
+	c, records, _, offerings, runs := newSizedCreator(readyConnection)
+	offerings.missing = map[string]bool{"r7i.xlarge": true}
+
+	_, err := c.Create(t.Context(), scope, sized("r7i.xlarge", nil))
+
+	var notOffered *managed.NotOfferedError
+	require.ErrorAs(t, err, &notOffered)
+	assert.Equal(t, "r7i.xlarge", notOffered.NodeType)
+	assert.Equal(t, "eu-west-1", notOffered.Region)
+	assert.Empty(t, records.rows, "nothing is recorded before AWS agrees")
+	assert.Empty(t, runs.started)
+}
+
+func TestCreateRefusesWhenAWSCannotSayWhetherTheTypeIsOffered(t *testing.T) {
+	c, records, _, offerings, runs := newSizedCreator(readyConnection)
+	cause := errors.New("throttled")
+	offerings.err = cause
+
+	_, err := c.Create(t.Context(), scope, sized("m6i.large", nil))
+
+	require.ErrorIs(t, err, managed.ErrOfferingUnknown)
+	require.ErrorIs(t, err, cause, "the cause stays for the log")
+	assert.Empty(t, records.rows)
+	assert.Empty(t, runs.started)
 }

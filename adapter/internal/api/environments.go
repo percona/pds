@@ -35,6 +35,10 @@ type environmentResponse struct {
 	ConnectionID string                `json:"connectionId,omitempty"`
 	Region       string                `json:"region,omitempty"`
 	Provisioning *provisioningResponse `json:"provisioning,omitempty"`
+	// NodeType and NodeCount are the node group the environment was created
+	// with. A connected environment has none.
+	NodeType  string `json:"nodeType,omitempty"`
+	NodeCount int    `json:"nodeCount,omitempty"`
 	// Lifecycle is a managed environment's upgrades, drift and loss.
 	Lifecycle *lifecycleResponse `json:"lifecycle,omitempty"`
 }

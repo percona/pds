@@ -3,6 +3,7 @@ package api_test
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"io"
 	"log/slog"
 	"net/http"
@@ -75,7 +76,14 @@ func (m *memoryManaged) Create(_ context.Context, in store.NewManagedEnvironment
 	if _, dup := m.rows[key(in.TeamID, in.Name)]; dup {
 		return store.ManagedEnvironment{}, store.ErrManagedEnvironmentExists
 	}
-	row := store.ManagedEnvironment{ID: in.ID, TeamID: in.TeamID, Name: in.Name, ConnectionID: in.ConnectionID, Region: in.Region}
+	row := store.ManagedEnvironment{
+		ID: in.ID, TeamID: in.TeamID, Name: in.Name, ConnectionID: in.ConnectionID, Region: in.Region,
+		NodeType: in.NodeType, NodeCount: in.NodeCount,
+	}
+	// The column defaults give a row with no size the template's default.
+	if row.NodeType == "" {
+		row.NodeType, row.NodeCount = store.DefaultNodeType, store.DefaultNodeCount
+	}
 	m.rows[key(in.TeamID, in.Name)] = row
 
 	return row, nil
@@ -197,8 +205,26 @@ func (r *memoryRemover) RemoveFromPDS(_ context.Context, scope auth.Scope, name 
 	return nil
 }
 
+// fakeOfferings is the AWS answer about which node types a region offers: every
+// type unless missing names it, and an error when err is set.
+type fakeOfferings struct {
+	missing map[string]bool
+	err     error
+	asked   []string
+}
+
+func (f *fakeOfferings) NodeTypeOffered(_ context.Context, t aws.Target, nodeType string) (bool, error) {
+	f.asked = append(f.asked, t.Region+"/"+nodeType)
+	if f.err != nil {
+		return false, f.err
+	}
+
+	return !f.missing[nodeType], nil
+}
+
 type managedHTTP struct {
 	srv      *api.Server
+	offering *fakeOfferings
 	cloud    *service.CloudConnections
 	cloudDB  *testutil.CloudStore
 	managed  *memoryManaged
@@ -238,7 +264,8 @@ func newManagedHTTP(t *testing.T) *managedHTTP {
 	remover := &memoryRemover{runs: m, cloudDB: cloudDB}
 	life := newMemoryLifecycle(m)
 	activity := service.NewActivity(nil, service.ActivityOptions{})
-	creator := &managed.Environments{Creator: managed.NewCreator(m, cloud, m, managed.CreatorSettings{
+	offering := &fakeOfferings{}
+	creator := &managed.Environments{Creator: managed.NewCreator(m, cloud, offering, m, managed.CreatorSettings{
 		OutgoingCIDRs: []string{"203.0.113.0/24"}, ChartVersion: "1.2.3", ImageRepository: "ghcr.io/example/pds",
 	})}
 	rows := newMemoryIdentityStore()
@@ -251,7 +278,7 @@ func newManagedHTTP(t *testing.T) *managedHTTP {
 		Managed: managed.NewManager(m, m, remover, life), Activity: activity,
 	})
 
-	return &managedHTTP{srv: srv, cloud: cloud, cloudDB: cloudDB, managed: m, remover: remover, life: life, activity: activity, scope: scope, connection: enrolled.ConnectionID}
+	return &managedHTTP{srv: srv, offering: offering, cloud: cloud, cloudDB: cloudDB, managed: m, remover: remover, life: life, activity: activity, scope: scope, connection: enrolled.ConnectionID}
 }
 
 func (h *managedHTTP) do(t *testing.T, team uint, method, target, body string) *httptest.ResponseRecorder {
@@ -519,6 +546,122 @@ func TestCreatingAnEnvironmentAnswers202WithItCreatingAndItsRun(t *testing.T) {
 	run, _ := got["run"].(map[string]any)
 	assert.Equal(t, "create", run["kind"])
 	assert.NotZero(t, run["id"])
+}
+
+func (h *managedHTTP) createPath() string {
+	return "/api/cloud-connections/" + h.connection + "/environments"
+}
+
+func TestCreatingWithASizeStoresItAndTheEnvironmentAnswersWithIt(t *testing.T) {
+	h := newManagedHTTP(t)
+
+	rec := h.do(t, 0, http.MethodPost, h.createPath(), `{"name":"orders","region":"eu-west-1","nodeType":"m6i.large","nodeCount":5}`)
+
+	require.Equal(t, http.StatusAccepted, rec.Code, rec.Body.String())
+	env := jsonOf(t, rec)["environment"].(map[string]any)
+	assert.Equal(t, "m6i.large", env["nodeType"])
+	assert.EqualValues(t, 5, env["nodeCount"])
+	assert.Equal(t, []string{"eu-west-1/m6i.large"}, h.offering.asked, "AWS was asked about the type in the region")
+	assert.Equal(t, "m6i.large", h.managed.rows[key(7, "orders")].NodeType)
+	assert.Equal(t, 5, h.managed.rows[key(7, "orders")].NodeCount)
+
+	one := jsonOf(t, h.do(t, 0, http.MethodGet, "/api/environments/orders", ""))
+	assert.Equal(t, "m6i.large", one["nodeType"])
+	assert.EqualValues(t, 5, one["nodeCount"])
+
+	for _, item := range jsonOf(t, h.do(t, 0, http.MethodGet, "/api/environments", ""))["environments"].([]any) {
+		if row := item.(map[string]any); row["name"] == "orders" {
+			assert.Equal(t, "m6i.large", row["nodeType"])
+			assert.EqualValues(t, 5, row["nodeCount"])
+		}
+	}
+}
+
+func TestCreatingWithNoSizeStoresAndAnswersTheDefault(t *testing.T) {
+	h := newManagedHTTP(t)
+
+	env := h.create(t, "orders")["environment"].(map[string]any)
+
+	assert.Equal(t, "m6i.xlarge", env["nodeType"])
+	assert.EqualValues(t, 3, env["nodeCount"])
+	assert.Empty(t, h.offering.asked)
+	assert.Equal(t, "m6i.xlarge", h.managed.rows[key(7, "orders")].NodeType)
+	assert.Equal(t, 3, h.managed.rows[key(7, "orders")].NodeCount)
+}
+
+func TestAConnectedEnvironmentHasNoSize(t *testing.T) {
+	h := newManagedHTTP(t)
+
+	got := h.do(t, 0, http.MethodGet, "/api/environments/spoke-a", "")
+
+	require.Equal(t, http.StatusOK, got.Code, got.Body.String())
+	assert.NotContains(t, jsonOf(t, got), "nodeType")
+	assert.NotContains(t, jsonOf(t, got), "nodeCount")
+}
+
+func TestCreatingRefusesASizeWithASentenceForEachField(t *testing.T) {
+	const countSentence = "Choose a node count from 3 to 12. Three nodes keep a database's members on different nodes."
+	tests := []struct {
+		name     string
+		body     string
+		missing  map[string]bool
+		offerErr error
+		status   int
+		code     string
+		message  string
+	}{
+		{
+			name: "a type that is not on the list", body: `{"name":"orders","region":"eu-west-1","nodeType":"m7g.large"}`,
+			status: http.StatusBadRequest, code: api.CodeValidation,
+			message: "That node size is not available. Choose one of m6i.large, m6i.xlarge, m6i.2xlarge, t3.xlarge, t3.2xlarge, m7i-flex.xlarge, m7i-flex.2xlarge, r7i.xlarge.",
+		},
+		{
+			name: "two nodes", body: `{"name":"orders","region":"eu-west-1","nodeCount":2}`,
+			status: http.StatusBadRequest, code: api.CodeValidation, message: countSentence,
+		},
+		{
+			name: "thirteen nodes", body: `{"name":"orders","region":"eu-west-1","nodeCount":13}`,
+			status: http.StatusBadRequest, code: api.CodeValidation, message: countSentence,
+		},
+		{
+			name: "zero nodes", body: `{"name":"orders","region":"eu-west-1","nodeCount":0}`,
+			status: http.StatusBadRequest, code: api.CodeValidation, message: countSentence,
+		},
+		{
+			name: "a count that is not a number", body: `{"name":"orders","region":"eu-west-1","nodeCount":"three"}`,
+			status: http.StatusBadRequest, code: api.CodeValidation,
+		},
+		{
+			name: "a type the region does not offer", body: `{"name":"orders","region":"eu-west-1","nodeType":"r7i.xlarge"}`,
+			missing: map[string]bool{"r7i.xlarge": true},
+			status:  http.StatusBadRequest, code: api.CodeValidation,
+			message: "The node size r7i.xlarge is not offered in eu-west-1. Choose another node size, or another region.",
+		},
+		{
+			name: "AWS cannot say", body: `{"name":"orders","region":"eu-west-1","nodeType":"m6i.large"}`,
+			offerErr: errors.New("AccessDenied: arn:aws:iam::123456789012:role/secret"),
+			status:   http.StatusBadGateway, code: api.CodeDownstream,
+			message: "PDS could not ask AWS whether that node size is offered in the region. Try again in a moment.",
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			h := newManagedHTTP(t)
+			h.offering.missing, h.offering.err = tt.missing, tt.offerErr
+
+			rec := h.do(t, 0, http.MethodPost, h.createPath(), tt.body)
+
+			require.Equal(t, tt.status, rec.Code, rec.Body.String())
+			got := jsonOf(t, rec)
+			assert.Equal(t, tt.code, got["code"])
+			if tt.message != "" {
+				assert.Equal(t, tt.message, got["message"])
+			}
+			assert.NotContains(t, rec.Body.String(), "arn:aws", "AWS text never reaches the customer")
+			assert.Empty(t, h.managed.rows, "nothing was recorded")
+			assert.Empty(t, h.managed.runs, "nothing was queued")
+		})
+	}
 }
 
 func TestCreatingRefusesADuplicateNameAnUnreadyConnectionAndAForeignOne(t *testing.T) {

@@ -10,7 +10,9 @@ import (
 	"time"
 
 	"github.com/percona/pds/adapter/internal/auth"
+	"github.com/percona/pds/adapter/internal/client/aws"
 	"github.com/percona/pds/adapter/internal/hub"
+	"github.com/percona/pds/adapter/internal/service"
 	"github.com/percona/pds/adapter/internal/store"
 )
 
@@ -31,6 +33,10 @@ type CreateInput struct {
 	ConnectionID string
 	Name         string
 	Region       string
+	// NodeType and NodeCount are the node group. Empty and nil leave each to
+	// the template's default, which is what a client that knows no sizes gets.
+	NodeType  string
+	NodeCount *int
 }
 
 // Created is a managed environment that is now creating, and its run.
@@ -51,6 +57,12 @@ type Verifier interface {
 	Verify(ctx context.Context, scope auth.Scope, id string) (store.CloudConnection, error)
 }
 
+// Offerings asks AWS which node types a region offers. *aws.Infra is the
+// implementation.
+type Offerings interface {
+	NodeTypeOffered(ctx context.Context, t aws.Target, nodeType string) (bool, error)
+}
+
 // Runs starts provisioning runs. *provision.Engine is the implementation.
 type Runs interface {
 	Start(ctx context.Context, team uint, environment, kind string) (store.ProvisioningRun, error)
@@ -67,16 +79,17 @@ type CreatorSettings struct {
 // what cannot work before anything exists in AWS, then records the environment
 // and queues its run.
 type Creator struct {
-	records  NewRecords
-	verifier Verifier
-	runs     Runs
-	settings CreatorSettings
-	now      func() time.Time
+	records   NewRecords
+	verifier  Verifier
+	offerings Offerings
+	runs      Runs
+	settings  CreatorSettings
+	now       func() time.Time
 }
 
 // NewCreator builds a Creator.
-func NewCreator(records NewRecords, verifier Verifier, runs Runs, settings CreatorSettings) *Creator {
-	return &Creator{records: records, verifier: verifier, runs: runs, settings: settings, now: time.Now}
+func NewCreator(records NewRecords, verifier Verifier, offerings Offerings, runs Runs, settings CreatorSettings) *Creator {
+	return &Creator{records: records, verifier: verifier, offerings: offerings, runs: runs, settings: settings, now: time.Now}
 }
 
 // Create checks the connection, records the environment and starts its create
@@ -87,6 +100,11 @@ func (c *Creator) Create(ctx context.Context, scope auth.Scope, in CreateInput) 
 	}
 	if !hub.ValidEnvironmentName(in.Name) {
 		return Created{}, fmt.Errorf("%w: %q is not an environment name", ErrInvalid, in.Name)
+	}
+
+	want, err := sizeOf(in)
+	if err != nil {
+		return Created{}, err
 	}
 
 	conn, err := c.verifier.Verify(ctx, scope, in.ConnectionID)
@@ -100,12 +118,19 @@ func (c *Creator) Create(ctx context.Context, scope auth.Scope, in CreateInput) 
 		return Created{}, fmt.Errorf("%w: the connection does not allow the region %q", ErrInvalid, in.Region)
 	}
 
+	if want.typeNamed {
+		if err := c.checkOffered(ctx, scope, conn, in.Region, want.nodeType); err != nil {
+			return Created{}, err
+		}
+	}
+
 	raw := make([]byte, 6)
 	if _, err := rand.Read(raw); err != nil {
 		return Created{}, fmt.Errorf("generate environment id: %w", err)
 	}
 	row, err := c.records.Create(ctx, store.NewManagedEnvironment{
 		ID: hex.EncodeToString(raw), TeamID: scope.Team.ID, Name: in.Name, ConnectionID: conn.ID, Region: in.Region,
+		NodeType: want.nodeType, NodeCount: want.count,
 	}, c.now())
 	if err != nil {
 		return Created{}, err
@@ -117,4 +142,22 @@ func (c *Creator) Create(ctx context.Context, scope auth.Scope, in CreateInput) 
 	}
 
 	return Created{Environment: row, Run: run}, nil
+}
+
+// checkOffered asks AWS, as the connection's role, whether the region offers
+// the node type, so a type it does not is refused before anything is recorded
+// or built.
+func (c *Creator) checkOffered(ctx context.Context, scope auth.Scope, conn store.CloudConnection, region, nodeType string) error {
+	offered, err := c.offerings.NodeTypeOffered(ctx, aws.Target{
+		RoleARN: aws.RoleARN(conn.AccountID, conn.ID, "control-plane"), ExternalID: conn.ExternalID,
+		SourceIdentity: service.UserSourceIdentity(scope.UserID), Region: region,
+	}, nodeType)
+	if err != nil {
+		return fmt.Errorf("%w: %w", ErrOfferingUnknown, err)
+	}
+	if !offered {
+		return &NotOfferedError{NodeType: nodeType, Region: region}
+	}
+
+	return nil
 }
