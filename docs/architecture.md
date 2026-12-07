@@ -614,6 +614,31 @@ long list is kept and `total` stays whole however many alerts fire. A null
 element is skipped and not counted, a body that ends early is read as an
 unreachable PMM, and bytes after the closing bracket are ignored.
 
+#### Node capacity on the heartbeat
+
+An agent with Kubernetes access lists its environment's nodes and every
+scheduled pod that has not finished, and reports one entry per node, ordered by
+node name. The control plane keeps the newest report with the heartbeat and
+returns it as `capacity` on `GET /api/environments` and
+`GET /api/environments/{name}`.
+
+| Field                                        | Meaning                                                                                                                       |
+| -------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------- |
+| `capacity` absent                            | The agent does not report capacity, or its nodes cannot be read. Unknown, not "no nodes"                                      |
+| `capacity.at`                                | When the agent read the nodes. A failed read keeps sending the last good report with its old time                             |
+| `capacity.nodes`                             | One entry per node. An environment with no nodes has an empty list                                                            |
+| `instanceType`, `region`                     | The `node.kubernetes.io/instance-type` and `topology.kubernetes.io/region` labels, absent on a node without them              |
+| `allocatableCpuMillis`                       | CPU pods may use on the node, in millicores                                                                                   |
+| `allocatableMemoryBytes`                     | Memory pods may use on the node, in bytes                                                                                     |
+| `requestedCpuMillis`, `requestedMemoryBytes` | What the pods scheduled on the node request: the larger of a pod's containers and its biggest init container, plus overhead   |
+
+The agent reads at most once a minute and repeats the report between reads,
+because the read lists every pod in the cluster. More than 250 nodes report
+none, so a heartbeat stays inside its 1 MiB limit. The control plane drops a
+label value Kubernetes would refuse and turns a negative figure into zero. The
+chart's `<release>-capacity` ClusterRole gives the agent `get` and `list` on
+`nodes` and `pods`, and nothing else.
+
 #### Serving alerts
 
 The hub keeps the newest heartbeat per environment, `alerts` included, and
