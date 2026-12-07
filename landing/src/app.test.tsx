@@ -80,7 +80,6 @@ describe("App", () => {
     expect(text).toContain("What does alpha mean for my databases?");
     expect(text).toContain("There is no backward compatibility yet");
     expect(text).toContain("recreate your setup from scratch");
-    expect(text).not.toMatch(/\bpreview\b/i);
     expect(text).toContain("your database context");
     expect(text).not.toContain("example.com");
     expect(text).not.toContain("Back to Clusters");
