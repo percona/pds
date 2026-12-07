@@ -82,8 +82,18 @@ async function name(user: ReturnType<typeof userEvent.setup>, value: string) {
   await user.type(await screen.findByLabelText("Environment name"), value);
 }
 
+async function pickSize(user: ReturnType<typeof userEvent.setup>, label: string) {
+  await user.click(await screen.findByRole("radio", { name: new RegExp(`^${label}`) }));
+}
+
+function createdBody(calls: Call[]) {
+  const post = calls.find((call) => call.path === "/api/cloud-connections/cc_1/environments");
+
+  return JSON.parse(String(post?.init?.body));
+}
+
 describe("Create an environment", () => {
-  it("builds the environment in an AWS account by default, in four steps", async () => {
+  it("builds the environment in an AWS account by default, in five steps", async () => {
     stubApi([account()]);
 
     renderWithProviders(<AppRoutes />, { route: "/environments/new" });
@@ -92,7 +102,8 @@ describe("Create an environment", () => {
       "1. Name this environment",
       "2. Choose the AWS account",
       "3. Choose the region",
-      "4. Review and create",
+      "4. Choose the size",
+      "5. Review and create",
     ]) {
       expect(await screen.findByRole("heading", { name: title })).toBeInTheDocument();
     }
@@ -181,7 +192,9 @@ describe("Create an environment", () => {
     const user = userEvent.setup();
 
     renderWithProviders(<AppRoutes />, { route: "/environments/new" });
-    const radios = await screen.findAllByRole("radio");
+    const radios = within(
+      await screen.findByRole("radiogroup", { name: "AWS account" }),
+    ).getAllByRole("radio");
     expect(radios.at(-1)).toHaveAccessibleName(/Connect another AWS account/);
     await user.click(radios.at(-1) as HTMLElement);
 
@@ -202,6 +215,7 @@ describe("Create an environment", () => {
     await name(user, "orders");
     await user.click(await screen.findByRole("radio", { name: /payments/ }));
     await user.selectOptions(screen.getByLabelText("Region"), "us-east-1");
+    await pickSize(user, "Small");
     await user.click(screen.getByRole("button", { name: "Create environment" }));
 
     await waitFor(() =>
@@ -210,7 +224,12 @@ describe("Create an environment", () => {
       ),
     );
     const post = calls.find((call) => call.path === "/api/cloud-connections/cc_1/environments");
-    expect(JSON.parse(String(post?.init?.body))).toEqual({ name: "orders", region: "us-east-1" });
+    expect(JSON.parse(String(post?.init?.body))).toEqual({
+      name: "orders",
+      region: "us-east-1",
+      nodeType: "m6i.large",
+      nodeCount: 3,
+    });
     await waitFor(() =>
       expect(screen.getByTestId("location")).toHaveTextContent("/environments/orders"),
     );
@@ -224,6 +243,7 @@ describe("Create an environment", () => {
     await user.click(await screen.findByRole("radio", { name: /payments/ }));
     expect(screen.getByRole("option", { name: "ap-southeast-2" })).toBeInTheDocument();
     await user.selectOptions(screen.getByLabelText("Region"), "ap-southeast-2");
+    await pickSize(user, "Medium");
     await user.click(screen.getByRole("button", { name: "Create environment" }));
     await waitFor(() =>
       expect(calls.some((call) => call.path === "/api/cloud-connections/cc_1/environments")).toBe(
@@ -234,6 +254,8 @@ describe("Create an environment", () => {
     expect(JSON.parse(String(post?.init?.body))).toEqual({
       name: "orders",
       region: "ap-southeast-2",
+      nodeType: "m6i.xlarge",
+      nodeCount: 3,
     });
   });
   it("starts from the account a connect page handed over", async () => {
@@ -276,9 +298,197 @@ describe("Create an environment", () => {
     renderWithProviders(<AppRoutes />, { route: "/environments/new" });
     await name(user, "orders");
     await user.click(await screen.findByRole("radio", { name: /payments/ }));
+    await pickSize(user, "Medium");
     await user.click(screen.getByRole("button", { name: "Create environment" }));
 
     expect(await screen.findByRole("alert")).toHaveTextContent("This AWS account is not ready");
-    expect(screen.getByRole("heading", { name: "4. Review and create" })).toBeInTheDocument();
+    expect(screen.getByRole("heading", { name: "5. Review and create" })).toBeInTheDocument();
+  });
+});
+
+describe("Choose the size", () => {
+  async function open(user: ReturnType<typeof userEvent.setup>) {
+    const calls = stubApi([account()]);
+    renderWithProviders(<AppRoutes />, { route: "/environments/new" });
+    await name(user, "orders");
+    await user.click(await screen.findByRole("radio", { name: /payments/ }));
+
+    return calls;
+  }
+
+  it("selects nothing and keeps Create off until a size is picked", async () => {
+    const user = userEvent.setup();
+    await open(user);
+
+    const sizes = within(screen.getByRole("radiogroup", { name: "Size" })).getAllByRole("radio");
+    expect(sizes).toHaveLength(4);
+    ["Small", "Medium", "Large", "Custom"].forEach((label, index) => {
+      expect(sizes[index]).toHaveAccessibleName(new RegExp(`^${label}`));
+    });
+    for (const radio of sizes) {
+      expect(radio).not.toBeChecked();
+    }
+    expect(screen.getByRole("button", { name: "Create environment" })).toBeDisabled();
+    expect(screen.getByText("Choose a size to create the environment.")).toBeInTheDocument();
+
+    await pickSize(user, "Large");
+
+    expect(screen.getByRole("button", { name: "Create environment" })).toBeEnabled();
+  });
+
+  it("sends the picked size with the create", async () => {
+    const user = userEvent.setup();
+    const calls = await open(user);
+
+    await pickSize(user, "Large");
+    await user.click(screen.getByRole("button", { name: "Create environment" }));
+
+    await waitFor(() =>
+      expect(createdBody(calls)).toEqual({
+        name: "orders",
+        region: "eu-west-1",
+        nodeType: "m6i.2xlarge",
+        nodeCount: 3,
+      }),
+    );
+  });
+
+  it("keeps Advanced closed, starting from the picked size", async () => {
+    const user = userEvent.setup();
+    await open(user);
+    await pickSize(user, "Small");
+
+    const advanced = screen.getByText("Advanced").closest("details") as HTMLDetailsElement;
+    expect(advanced.open).toBe(false);
+    expect(screen.getByLabelText("Node size")).toHaveValue("m6i.large");
+    expect(screen.getByLabelText("Node count")).toHaveValue("3");
+    expect(screen.getByRole("option", { name: "m6i.xlarge: 4 vCPU, 16 GiB" })).toBeInTheDocument();
+    const counts = within(screen.getByLabelText("Node count")).getAllByRole("option");
+    expect(counts.map((option) => option.textContent)).toEqual([
+      "3",
+      "4",
+      "5",
+      "6",
+      "7",
+      "8",
+      "9",
+      "10",
+      "11",
+      "12",
+    ]);
+  });
+
+  it("turns the size into Custom when the node size or count is edited, and sends it", async () => {
+    const user = userEvent.setup();
+    const calls = await open(user);
+    await pickSize(user, "Small");
+
+    await user.selectOptions(screen.getByLabelText("Node count"), "6");
+
+    expect(screen.getByRole("radio", { name: /^Custom/ })).toBeChecked();
+    expect(screen.getByRole("radio", { name: /^Small/ })).not.toBeChecked();
+    expect(screen.getByLabelText("Node size")).toHaveValue("m6i.large");
+
+    await user.selectOptions(screen.getByLabelText("Node size"), "r7i.xlarge");
+    await user.click(screen.getByRole("button", { name: "Create environment" }));
+
+    await waitFor(() =>
+      expect(createdBody(calls)).toMatchObject({ nodeType: "r7i.xlarge", nodeCount: 6 }),
+    );
+  });
+
+  it("starts Custom from today's default when Advanced is edited before a size is picked", async () => {
+    const user = userEvent.setup();
+    await open(user);
+
+    expect(screen.getByLabelText("Node size")).toHaveValue("m6i.xlarge");
+    await user.selectOptions(screen.getByLabelText("Node count"), "4");
+
+    expect(screen.getByRole("radio", { name: /^Custom/ })).toBeChecked();
+    expect(screen.getByRole("button", { name: "Create environment" })).toBeEnabled();
+  });
+
+  it("asks for a size before it shows the counters", async () => {
+    const user = userEvent.setup();
+    await open(user);
+
+    expect(
+      screen.getByText("Choose a size to see how many databases fit on it."),
+    ).toBeInTheDocument();
+    expect(screen.queryByRole("table", { name: "Databases to plan for" })).not.toBeInTheDocument();
+  });
+
+  it("lays out Dev, Staging and Prod against each engine, all starting at zero", async () => {
+    const user = userEvent.setup();
+    await open(user);
+    await pickSize(user, "Medium");
+
+    const grid = screen.getByRole("table", { name: "Databases to plan for" });
+    const headers = within(grid)
+      .getAllByRole("columnheader")
+      .map((cell) => cell.textContent);
+    expect(headers).toEqual(["Profile", "MySQL", "PostgreSQL"]);
+    const rows = within(grid).getAllByRole("row").slice(1);
+    expect(rows.map((row) => within(row).getAllByRole("cell")[0].textContent)).toEqual([
+      "Dev",
+      "Staging",
+      "Prod",
+    ]);
+    const planned = within(grid).getAllByLabelText(/databases planned$/);
+    expect(planned.map((cell) => cell.textContent)).toEqual(["0", "0", "0", "0", "0", "0"]);
+  });
+
+  it("turns plus off when one more database would not fit", async () => {
+    const user = userEvent.setup();
+    await open(user);
+    await pickSize(user, "Small");
+
+    const plus = screen.getByRole("button", { name: "Add a Dev MySQL database" });
+    await user.click(plus);
+    await user.click(plus);
+    await user.click(plus);
+
+    expect(screen.getByLabelText("Dev MySQL databases planned")).toHaveTextContent("3");
+    expect(plus).toBeDisabled();
+    expect(screen.getByRole("button", { name: "Add a Staging MySQL database" })).toBeDisabled();
+    expect(screen.getByRole("button", { name: "Add a Prod PostgreSQL database" })).toBeDisabled();
+
+    await user.click(screen.getByRole("button", { name: "Remove a Dev MySQL database" }));
+
+    expect(plus).toBeEnabled();
+  });
+
+  it("trims the biggest databases when a smaller size leaves less room, and says what went", async () => {
+    const user = userEvent.setup();
+    await open(user);
+    await pickSize(user, "Large");
+    await user.click(screen.getByRole("button", { name: "Add a Prod MySQL database" }));
+    await user.click(screen.getByRole("button", { name: "Add a Staging MySQL database" }));
+
+    await pickSize(user, "Medium");
+
+    expect(screen.getByRole("status")).toHaveTextContent(
+      "Removed 1 Prod MySQL database because the new size has less room.",
+    );
+    expect(screen.getByLabelText("Prod MySQL databases planned")).toHaveTextContent("0");
+    expect(screen.getByLabelText("Staging MySQL databases planned")).toHaveTextContent("1");
+  });
+
+  it("names the size's vCPUs in what PDS checks first", async () => {
+    const user = userEvent.setup();
+    await open(user);
+
+    expect(
+      screen.getByText(/the On-Demand Standard vCPUs of the size you choose/),
+    ).toBeInTheDocument();
+
+    await pickSize(user, "Large");
+
+    const checks = screen.getByText(/Before it builds anything/);
+    expect(checks).toHaveTextContent("one Elastic IP address and 24 On-Demand Standard vCPUs");
+    expect(checks).not.toHaveTextContent("12 On-Demand");
+    expect(screen.getByRole("list", { name: "What PDS builds" })).toHaveTextContent(
+      "a node group of 3 m6i.2xlarge worker nodes (8 vCPU and 32 GiB each)",
+    );
   });
 });

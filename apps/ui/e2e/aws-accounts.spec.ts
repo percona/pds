@@ -301,6 +301,13 @@ for (const theme of ["light", "dark"] as const) {
     await page.getByRole("radio", { name: /payments/ }).check();
 
     await expect(page.getByLabel("Region")).toHaveValue("eu-west-1");
+    await expect(page.getByRole("button", { name: "Create environment" })).toBeDisabled();
+    await page.getByRole("radio", { name: /^Large/ }).check();
+    await page.getByRole("button", { name: "Add a Prod MySQL database" }).click();
+    await page.getByRole("button", { name: "Add a Staging PostgreSQL database" }).click();
+    await expect(page.getByLabel("Prod MySQL databases planned")).toHaveText("1");
+    await expect(page.getByRole("button", { name: "Add a Dev MySQL database" })).toBeDisabled();
+    await page.getByText("Advanced", { exact: true }).click();
     await expect(page.getByRole("button", { name: "Create environment" })).toBeEnabled();
 
     await shoot(page, "aws-create-environment", theme);
@@ -324,10 +331,19 @@ test("a new environment is created through the chosen account and its page follo
   await page.goto("environments/new");
   await page.getByLabel("Environment name").fill("orders-prod");
   await page.getByRole("radio", { name: /payments/ }).check();
+  await expect(page.getByRole("button", { name: "Create environment" })).toBeDisabled();
+  await page.getByRole("radio", { name: /^Small/ }).check();
   await page.getByRole("button", { name: "Create environment" }).click();
 
   await expect
     .poll(() => posted)
-    .toBe(JSON.stringify({ name: "orders-prod", region: "eu-west-1" }));
+    .toBe(
+      JSON.stringify({
+        name: "orders-prod",
+        region: "eu-west-1",
+        nodeType: "m6i.large",
+        nodeCount: 3,
+      }),
+    );
   await expect(page).toHaveURL(/\/environments\/orders-prod$/);
 });

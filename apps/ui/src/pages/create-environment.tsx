@@ -22,8 +22,15 @@ import {
   createManagedEnvironment,
   environmentsKey,
   isEnvironmentName,
+  nodeSpecs,
+  planningRooms,
+  removedSentence,
   reservedEnvironmentName,
+  sizeVcpus,
+  trimToFit,
   useEnvironments,
+  type Counts,
+  type SizeChoice,
 } from "@/features/environments";
 import { useTeamToCreateIn } from "@/features/teams";
 import { cn } from "@/lib/utils";
@@ -34,6 +41,7 @@ import {
   ModeSwitch,
   Step,
 } from "./connect-environment";
+import { PlanCounters, SizeChoices } from "./create-environment-size";
 
 /**
  * Create an environment. PDS builds it in one of the Team's AWS accounts by
@@ -58,6 +66,9 @@ function ManagedCreate() {
   const [touched, setTouched] = useState(false);
   const [picked, setChoice] = useState<string | null>(params.get("account"));
   const [region, setRegion] = useState<string | null>(null);
+  const [size, setSize] = useState<SizeChoice | null>(null);
+  const [counts, setCounts] = useState<Counts>({});
+  const [trimmed, setTrimmed] = useState("");
   const regionId = useId();
 
   const rows = accounts.data ?? [];
@@ -88,11 +99,22 @@ function ManagedCreate() {
       : touched && name.trim() !== "" && !isEnvironmentName(name)
         ? "Use lowercase letters, digits, and dashes, starting and ending with a letter or digit."
         : undefined;
-  const ready = validName && !taken && usable !== undefined && selectedRegion !== "";
+  const ready =
+    validName && !taken && usable !== undefined && selectedRegion !== "" && size !== null;
+  const rooms = size === null ? [] : planningRooms(size);
 
   const create = useMutation({
     mutationFn: () =>
-      createManagedEnvironment(usable?.id ?? "", { name, region: selectedRegion }, inTeam.team),
+      createManagedEnvironment(
+        usable?.id ?? "",
+        {
+          name,
+          region: selectedRegion,
+          nodeType: size?.nodeType,
+          nodeCount: size?.nodeCount,
+        },
+        inTeam.team,
+      ),
     onSuccess: async () => {
       toast.success(`Creating ${name}`);
       await queryClient.invalidateQueries({ queryKey: environmentsKey });
@@ -100,6 +122,15 @@ function ManagedCreate() {
       void navigate(`/environments/${encodeURIComponent(name)}`);
     },
   });
+
+  // A size with less room takes databases out of the plan, biggest first, and says so.
+  const changeSize = (next: SizeChoice) => {
+    const result = trimToFit(planningRooms(next), counts);
+    setSize(next);
+    setCounts(result.counts);
+    setTrimmed(removedSentence(result.removed));
+    create.reset();
+  };
 
   return (
     <div className="space-y-6">
@@ -184,9 +215,31 @@ function ManagedCreate() {
           )}
         </Step>
 
-        <Step n={4} title="Review and create">
+        <Step n={4} title="Choose the size">
           {usable ? (
-            <WhatPdsBuilds account={accountName(usable)} region={selectedRegion} />
+            <div className="space-y-6">
+              <SizeChoices size={size} onChange={changeSize} />
+              <PlanCounters
+                size={size}
+                rooms={rooms}
+                counts={counts}
+                trimmed={trimmed}
+                onChange={(next) => {
+                  setCounts(next);
+                  setTrimmed("");
+                }}
+              />
+            </div>
+          ) : (
+            <p className="text-sm text-muted-foreground">
+              Choose a connected AWS account to pick a size.
+            </p>
+          )}
+        </Step>
+
+        <Step n={5} title="Review and create">
+          {usable ? (
+            <WhatPdsBuilds account={accountName(usable)} region={selectedRegion} size={size} />
           ) : (
             <p className="text-sm text-muted-foreground">
               Choose a connected AWS account to see what PDS will create.
@@ -200,6 +253,11 @@ function ManagedCreate() {
           >
             {create.isPending ? "Creating..." : "Create environment"}
           </Button>
+          {usable && size === null ? (
+            <p className="text-sm text-muted-foreground">
+              Choose a size to create the environment.
+            </p>
+          ) : null}
           {create.error ? (
             <div
               role="alert"
@@ -220,15 +278,29 @@ function ManagedCreate() {
 }
 
 /** What a create builds, in the words of the template it runs. */
-const builtThings = [
-  "A dedicated network: a VPC with two public and two private subnets, an internet gateway, and one NAT gateway with an Elastic IP address.",
-  "An EKS cluster on Kubernetes 1.33 with a private endpoint, and a node group of three m6i.xlarge worker nodes.",
-  "The EBS CSI driver for storage, CoreDNS, and the Pod Identity agent.",
-  "An S3 bucket for backups, and the IAM user the backups write as, limited to the backup buckets of this account.",
-  "PDS on the Kubernetes cluster, which then reports here as an environment.",
-];
+function builtThings(size: SizeChoice | null): string[] {
+  const nodes = size
+    ? `a node group of ${size.nodeCount} ${size.nodeType} worker nodes (${nodeSpecs[size.nodeType].vcpu} vCPU and ${nodeSpecs[size.nodeType].memoryGiB} GiB each)`
+    : "a node group of worker nodes in the size you choose";
 
-function WhatPdsBuilds({ account, region }: { account: string; region: string }) {
+  return [
+    "A dedicated network: a VPC with two public and two private subnets, an internet gateway, and one NAT gateway with an Elastic IP address.",
+    `An EKS cluster on Kubernetes 1.33 with a private endpoint, and ${nodes}.`,
+    "The EBS CSI driver for storage, CoreDNS, and the Pod Identity agent.",
+    "An S3 bucket for backups, and the IAM user the backups write as, limited to the backup buckets of this account.",
+    "PDS on the Kubernetes cluster, which then reports here as an environment.",
+  ];
+}
+
+function WhatPdsBuilds({
+  account,
+  region,
+  size,
+}: {
+  account: string;
+  region: string;
+  size: SizeChoice | null;
+}) {
   return (
     <div className="space-y-3">
       <p className="text-sm">
@@ -236,7 +308,7 @@ function WhatPdsBuilds({ account, region }: { account: string; region: string })
         <span className="font-mono">{region}</span>:
       </p>
       <ul aria-label="What PDS builds" className="space-y-1.5 text-sm text-muted-foreground">
-        {builtThings.map((thing) => (
+        {builtThings(size).map((thing) => (
           <li key={thing} className="flex items-start gap-2">
             <Check
               className="mt-0.5 size-3.5 shrink-0 text-muted-foreground"
@@ -254,9 +326,16 @@ function WhatPdsBuilds({ account, region }: { account: string; region: string })
       <Disclosure summary="What PDS checks first, and how it reaches the Kubernetes cluster">
         <p>
           Before it builds anything, PDS checks that the region is enabled and that your quotas
-          allow one VPC, one internet gateway, one NAT gateway, one Elastic IP address and 12
-          On-Demand Standard vCPUs. It compares them with what one environment needs, not with what
-          the account already uses.
+          allow one VPC, one internet gateway, one NAT gateway, one Elastic IP address and{" "}
+          {size ? (
+            <>
+              <span className="font-mono">{sizeVcpus(size)}</span> On-Demand Standard vCPUs
+            </>
+          ) : (
+            "the On-Demand Standard vCPUs of the size you choose"
+          )}
+          . It compares them with what one environment needs, not with what the account already
+          uses.
         </p>
         <p>
           While a step needs the Kubernetes cluster&apos;s API, PDS opens it to its own addresses
