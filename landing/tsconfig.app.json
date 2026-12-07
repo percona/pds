@@ -11,5 +11,5 @@
       "typescript": ["./node_modules/typescript/lib/typescript.d.ts"]
     }
   },
-  "include": ["src", "../apps/ui/src/lib/visible-copy.ts"]
+  "include": ["src", "../apps/ui/src/lib/visible-copy.ts", "../apps/ui/src/lib/aws-prices.ts"]
 }

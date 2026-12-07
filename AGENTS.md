@@ -178,12 +178,12 @@ Scripts: `shellcheck --severity=warning` on what you touched, and its
 | Workflow | Runs on | Checks |
 |----------|---------|--------|
 | `adapter` | Adapter changes | gofmt, golangci-lint, vet, tests with the coverage floor, build, join scripts, govulncheck |
-| `ui`, `ui-e2e` | UI changes | oxlint, Prettier, typecheck, Vitest, build, `npm audit`; Playwright |
+| `ui`, `ui-e2e` | UI changes, and the price script | oxlint, Prettier, typecheck, Vitest, the price script's shellcheck and test, build, `npm audit`; Playwright |
 | `mcp` | MCP server changes | gofmt, golangci-lint, vet, race tests and build of the Go module, and the release script tests; a release dry run on macOS and Linux |
 | `plugins` | Plugin changes, the registry's guidance files and the generator | The generated skill and rule match the registry, both manifests and marketplace files, the skill's limits, paths, copy and the version bump; `claude plugin validate` |
 | `chart` | Chart changes, and the scripts its jobs run | Lint under Helm 3 and 4, snapshots, the pin, a `kind-platform` lab bring-up |
 | `compose` | `deploy/`, adapter and MCP server changes | The Compose hub with a throwaway database; the MCP binary's contract tests against a hub with no environments, signed in through the authorize and consent routes |
-| `landing` | Landing page changes | oxlint, Prettier, typecheck, Vitest, build, `npm audit` |
+| `landing` | Landing page changes, and the AWS price file | oxlint, Prettier, typecheck, Vitest, build, `npm audit` |
 | `naming`, `pr` | Every PR | Dead product names, and a connected environment called a cluster; the PR title and body |
 | `smoke` | Nightly, dispatch | `hub-smoke`, one parallel job per suite, each with its own lab: `mysql` and `postgresql` run the lifecycle, `mcp` runs the MCP binary's contract tests against a lab with a connected environment, `flux` connects the environment the way the control plane does (Flux and a rendered HelmRelease, no join script) and creates a database. It never gates a PR |
 | `publish` | A published GitHub Release | Images (the UI image carries the landing page) and chart, then a `repository_dispatch` of `release-published` to the deploy repository (secret `OPS_DISPATCH_TOKEN`). A release tagged `mcp-v` builds nothing here: it sends `mcp-release-published` instead, and Percona's release pipeline publishes the MCP server and the `pds` plugin |
