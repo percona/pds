@@ -191,3 +191,58 @@ func TestAllListsEveryTeamsManagedEnvironments(t *testing.T) {
 	assert.Contains(t, ids, "0123456789ab")
 	assert.Contains(t, ids, "ba9876543210")
 }
+
+func TestManagedEnvironmentKeepsItsSizeAcrossARestart(t *testing.T) {
+	inst := newInstall(t)
+	first := inst.open("*")
+	require.NoError(t, first.Migrate(t.Context()))
+	admin, err := first.Identity().CreateOrganization(t.Context(), newcomer("auth0|ada", "Acme"), time.Now())
+	require.NoError(t, err)
+	in := managedInput(admin.TeamID, "0123456789ab", "orders")
+	in.NodeType, in.NodeCount = "r7i.xlarge", 7
+
+	_, err = first.ManagedEnvironments().Create(t.Context(), in, time.Now())
+	require.NoError(t, err)
+
+	restarted := inst.open("*")
+	require.NoError(t, restarted.Migrate(t.Context()))
+	got, err := restarted.ManagedEnvironments().Get(t.Context(), admin.TeamID, "orders")
+	require.NoError(t, err)
+	assert.Equal(t, "r7i.xlarge", got.NodeType)
+	assert.Equal(t, 7, got.NodeCount)
+}
+
+func TestManagedEnvironmentWithNoSizeIsTheDefault(t *testing.T) {
+	db, admin := newOrganizationWithAdmin(t)
+	me := db.ManagedEnvironments()
+
+	created, err := me.Create(t.Context(), managedInput(admin.TeamID, "0123456789ab", "orders"), time.Now())
+	require.NoError(t, err)
+
+	got, err := me.Get(t.Context(), admin.TeamID, "orders")
+	require.NoError(t, err)
+	assert.Equal(t, store.DefaultNodeType, created.NodeType)
+	assert.Equal(t, store.DefaultNodeCount, created.NodeCount)
+	assert.Equal(t, store.DefaultNodeType, got.NodeType)
+	assert.Equal(t, store.DefaultNodeCount, got.NodeCount)
+}
+
+func TestAnEnvironmentRecordedBeforeSizesExistReadsAsTheDefault(t *testing.T) {
+	inst := newInstall(t)
+	db := inst.open("*")
+	require.NoError(t, db.Migrate(t.Context()))
+	admin, err := db.Identity().CreateOrganization(t.Context(), newcomer("auth0|ada", "Acme"), time.Now())
+	require.NoError(t, err)
+	_, err = db.ManagedEnvironments().Create(t.Context(), managedInput(admin.TeamID, "0123456789ab", "orders"), time.Now())
+	require.NoError(t, err)
+	require.NoError(t, db.Gorm().WithContext(t.Context()).
+		Exec("ALTER TABLE hub_managed_environments DROP COLUMN node_type, DROP COLUMN node_count").Error)
+
+	upgraded := inst.open("*")
+	require.NoError(t, upgraded.Migrate(t.Context()))
+
+	got, err := upgraded.ManagedEnvironments().Get(t.Context(), admin.TeamID, "orders")
+	require.NoError(t, err)
+	assert.Equal(t, "m6i.xlarge", got.NodeType, "the size every environment was built with")
+	assert.Equal(t, 3, got.NodeCount)
+}
