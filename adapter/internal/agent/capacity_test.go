@@ -100,7 +100,7 @@ func TestBeatOfAnAgentWithNoCapacityReaderLeavesTheFieldOut(t *testing.T) {
 	assert.NotContains(t, raw, "capacity", "an absent field is how an older agent reads, and the control plane treats it as unknown")
 }
 
-func TestBeatOfAClusterWithNoNodesCarriesAnEmptyList(t *testing.T) {
+func TestBeatOfAnEnvironmentWithNoNodesCarriesAnEmptyList(t *testing.T) {
 	body := firstBeat(t, agent.Options{
 		Capacity: func(context.Context) ([]platform.NodeCapacity, error) { return []platform.NodeCapacity{}, nil },
 	})
@@ -167,7 +167,7 @@ func TestAgentReadsNodesOncePerIntervalNotOncePerBeat(t *testing.T) {
 	}
 }
 
-func TestAClusterTooBigToReportLeavesCapacityUnknown(t *testing.T) {
+func TestAnEnvironmentTooBigToReportLeavesCapacityUnknown(t *testing.T) {
 	nodes := make([]platform.NodeCapacity, 251)
 	body := firstBeat(t, agent.Options{
 		Capacity: func(context.Context) ([]platform.NodeCapacity, error) { return nodes, nil },

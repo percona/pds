@@ -183,7 +183,7 @@ func TestNodeCapacityReadsEveryPageOfPods(t *testing.T) {
 	assert.Equal(t, int64(2000), got[0].RequestedCPUMillis)
 }
 
-func TestNodeCapacityOfAClusterWithNoNodesIsEmptyNotNil(t *testing.T) {
+func TestNodeCapacityOfAnEnvironmentWithNoNodesIsEmptyNotNil(t *testing.T) {
 	got, err := kube.New(clientfake.NewClientset()).NodeCapacity(t.Context())
 
 	require.NoError(t, err)
