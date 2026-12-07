@@ -41,6 +41,9 @@ type environmentResponse struct {
 	NodeCount int    `json:"nodeCount,omitempty"`
 	// Lifecycle is a managed environment's upgrades, drift and loss.
 	Lifecycle *lifecycleResponse `json:"lifecycle,omitempty"`
+	// Capacity is the nodes the environment's agent last reported. It is absent
+	// when the agent reports none, which a client reads as unknown.
+	Capacity *hub.EnvironmentCapacity `json:"capacity,omitempty"`
 }
 
 // environmentListResponse is what the environments page renders, and nothing more.
@@ -138,6 +141,7 @@ func (s *Server) environmentRows(ctx context.Context) ([]environmentResponse, er
 			Monitoring: item.Monitoring,
 			Origin:     originConnected,
 			State:      connectedState(item.Status == hub.StatusConnected),
+			Capacity:   item.Capacity,
 		}
 		if !item.LastSeen.IsZero() {
 			seen := item.LastSeen.UTC()
