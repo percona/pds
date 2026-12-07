@@ -75,7 +75,7 @@ describe("App", () => {
     expect(text).toContain("pds.percona.com/app/environments/prod-us-west-2");
     expect(text).toContain("What happens if I disconnect an environment?");
     expect(text).toContain("aws, eksctl, kubectl, helm, and python3");
-    expect(text).toContain("Experimental");
+    expect(text).toContain("Technical Preview");
     expect(text).toContain("is in alpha");
     expect(text).toContain("What does alpha mean for my databases?");
     expect(text).toContain("There is no backward compatibility yet");

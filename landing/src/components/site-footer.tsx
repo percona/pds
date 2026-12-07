@@ -6,7 +6,7 @@ export function SiteFooter() {
     <footer className="border-t border-border">
       <div className="mx-auto max-w-6xl space-y-1 px-6 pt-10 text-xs text-muted-foreground">
         <p className="font-medium text-foreground">
-          Percona Database Service is an experimental project.
+          Percona Database Service is a technical preview.
         </p>
         <p>PDS is not covered by Percona support commitments,</p>
         <p>For now, it's not recommended for production, use with caution.</p>

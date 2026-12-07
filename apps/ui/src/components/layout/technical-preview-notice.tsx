@@ -11,11 +11,11 @@ import {
 import { cn } from "@/lib/utils";
 
 /** The label under the product name, and the popup it opens. */
-export function ExperimentalNotice({ compact = false }: { compact?: boolean }) {
+export function TechnicalPreviewNotice({ compact = false }: { compact?: boolean }) {
   return (
     <Dialog>
       <DialogTrigger
-        aria-label="Experimental, open the disclaimer"
+        aria-label="Technical Preview, open the disclaimer"
         className={cn(
           badgeVariants({ variant: "outline" }),
           "w-fit gap-1 px-2 py-0 text-muted-foreground hover:bg-accent hover:text-foreground",
@@ -23,14 +23,12 @@ export function ExperimentalNotice({ compact = false }: { compact?: boolean }) {
         )}
       >
         <FlaskConical className="size-3" strokeWidth={1.5} aria-hidden="true" />
-        {compact ? <span className="sr-only">Experimental</span> : "Experimental"}
+        {compact ? <span className="sr-only">Technical Preview</span> : "Technical Preview"}
       </DialogTrigger>
       <DialogContent>
         <DialogHeader>
-          <DialogTitle>Experimental</DialogTitle>
-          <DialogDescription>
-            Percona Database Service is an experimental project.
-          </DialogDescription>
+          <DialogTitle>Technical Preview</DialogTitle>
+          <DialogDescription>Percona Database Service is a technical preview.</DialogDescription>
         </DialogHeader>
         <div className="space-y-3 text-sm text-muted-foreground">
           <p>PDS is not covered by Percona support commitments,</p>
