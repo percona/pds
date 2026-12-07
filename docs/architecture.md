@@ -794,8 +794,9 @@ connected one. `internal/managed` holds the create run, and
   request names), or a connection whose check fails. Then it records
   the environment (`hub_managed_environments`: its id, connection, region and
   node group, which is 3 x m6i.xlarge when the request names none)
-  and queues the create run. The id is the value of the `percona.com/pds` tag
-  on everything the environment owns, and part of its stack name
+  and queues the create run. The stack is built from that stored node group, as
+  `NodeInstanceType` and `NodeCount`, by a create and by a rebuild alike. The id
+  is the value of the `percona.com/pds` tag on everything the environment owns, and part of its stack name
   `pds-env-<id>` and its Kubernetes cluster name `pds-<id>`.
 - **Stack.** `internal/managed/templates/network_cluster.yaml` is embedded and
   run only through the connection's service role: a dedicated VPC, an EKS
@@ -815,9 +816,9 @@ connected one. `internal/managed` holds the create run, and
   never reports fails in Finishing, and Retry only waits again. `assume-role`
   also runs a best-effort preflight: a Region the account has not enabled, or a
   Service Quotas limit below what one environment takes (the VPC, internet
-  gateway, NAT gateway and Elastic IP quotas, and 12 vCPUs for the default node
-  group), fails the step before anything exists. A read that fails, or a role
-  that cannot be assumed, never blocks the run, and a limit is compared with what
+  gateway, NAT gateway and Elastic IP quotas, and the stored node count times the
+  node type's vCPUs for the On-Demand Standard vCPU quota), fails the step before
+  anything exists. A read that fails, or a role that cannot be assumed, never blocks the run, and a limit is compared with what
   one environment needs and not with what the account already uses.
 - **Worker.** Every replica claims create runs under a lease and sweeps once a
   minute: it closes the Access window of a run that is no longer live, resumes
@@ -873,12 +874,15 @@ connected one. `internal/managed` holds the create run, and
   User upgrades early or a newer version is listed. A User may defer a version
   once, for 1 to 30 days. `upgrade_kubernetes` updates the stack through a change
   set to the template this release embeds, moving the cluster and its node group
-  one minor version when asked. Starting it reads the change set first and
+  one minor version when asked; it names no node parameter, so the stack keeps the
+  node group it was built with. Starting it reads the change set first and
   refuses one that would replace the VPC or the EKS cluster, or the node group
   without a confirm; the run checks again before executing. The hourly check
   runs CloudFormation drift detection and reads the cluster and node groups
   with the SDK, since drift detection skips them, and records what changed
-  outside PDS without changing it. A stale heartbeat plus a cluster EKS reports
+  outside PDS without changing it. The node group is compared with the size
+  stored on the environment's record, and the Kubernetes version with the
+  stack's parameter. A stale heartbeat plus a cluster EKS reports
   missing marks the environment Lost; only a User's `rebuild` run builds it
   again, from the stacks and at the chart version it ran.
 - **Backups.** `create-bucket` makes `pds-<account>-<environment id>` in the
