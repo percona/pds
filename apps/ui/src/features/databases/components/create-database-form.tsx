@@ -20,6 +20,7 @@ import {
   visibleEngines,
 } from "../engines";
 import type { CreateDatabaseInput, DatabaseAccessChoice, DatabaseEngine } from "../types";
+import { DatabaseCostEstimate } from "./database-cost-estimate";
 import { EngineIcon } from "./engine-icon";
 
 // A DNS-1035 label: the engine names a Kubernetes Service after the database,
@@ -106,6 +107,20 @@ function boundedInteger(field: string, unit: string, min: number, max: number) {
     }, message);
 }
 
+// The storage the estimate prices: the override while it is a valid whole
+// number, else the profile's. A half-typed or out-of-bounds value is the
+// schema's to report, not the estimate's to guess at.
+function effectiveStorageGb(override: string, profileStorageGb: number): number {
+  const parsed = Number(override.trim());
+  const valid =
+    override.trim() !== "" &&
+    Number.isInteger(parsed) &&
+    parsed >= resourceBounds.storage.min &&
+    parsed <= resourceBounds.storage.max;
+
+  return valid ? parsed : profileStorageGb;
+}
+
 type CreateDatabaseFormProps = {
   onSubmit: (input: CreateDatabaseInput) => void;
   submitting?: boolean;
@@ -118,6 +133,8 @@ type CreateDatabaseFormProps = {
   supportPortalUrl?: string;
   /** The environment this database is created on. */
   environment: string;
+  /** The AWS region the environment runs in, when it is known. The estimate needs it. */
+  region?: string;
 };
 
 /**
@@ -135,6 +152,7 @@ export function CreateDatabaseForm({
   supportConnected = true,
   supportPortalUrl = publicSupportPortalUrl,
   environment,
+  region,
 }: CreateDatabaseFormProps) {
   const [advancedOpen, setAdvancedOpen] = useState(false);
   const [supportOpen, setSupportOpen] = useState(false);
@@ -172,9 +190,11 @@ export function CreateDatabaseForm({
   const name = watch("name");
   const access = watch("access");
   const sourceRanges = watch("sourceRanges");
+  const storageOverride = watch("storage");
   const profile = findProfile(profileId);
   const accessId = useId();
   const parsedRanges = parseSourceRanges(sourceRanges).ranges;
+  const storageGb = effectiveStorageGb(storageOverride, profile.storageGb);
   const openToAnyAddress = access === "public" && allowsAnyAddress(parsedRanges);
 
   return (
@@ -404,6 +424,13 @@ export function CreateDatabaseForm({
             </div>
           ) : null}
         </div>
+
+        <DatabaseCostEstimate
+          members={profile.members}
+          storageGb={storageGb}
+          access={access}
+          region={region}
+        />
 
         {error ? (
           <div

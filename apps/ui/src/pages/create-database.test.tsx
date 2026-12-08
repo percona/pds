@@ -258,6 +258,79 @@ describe("CreateDatabasePage", () => {
     );
   });
 
+  it("prices the database in the region of a managed environment", async () => {
+    stubApi((url) =>
+      url === "/api/environments"
+        ? jsonResponse({
+            environments: [
+              {
+                name: "spoke-a",
+                status: "connected",
+                lastSeen: "2026-09-08T12:00:00Z",
+                origin: "managed",
+                region: "us-west-2",
+              },
+            ],
+          })
+        : jsonResponse(greenStatus),
+    );
+
+    renderWithProviders(<AppRoutes />, { route: "/environments/spoke-a/new" });
+
+    expect(await screen.findByText("About $19.85 a month")).toBeInTheDocument();
+    expect(screen.getByText("us-west-2")).toBeInTheDocument();
+  });
+
+  it("prices the database in the region a connected environment's nodes report", async () => {
+    stubApi((url) =>
+      url === "/api/environments"
+        ? jsonResponse({
+            environments: [
+              {
+                name: "spoke-a",
+                status: "connected",
+                lastSeen: "2026-09-08T12:00:00Z",
+                capacity: {
+                  at: "2026-09-08T12:00:00Z",
+                  nodes: [
+                    {
+                      instanceType: "m6i.xlarge",
+                      region: "eu-west-1",
+                      allocatableCpuMillis: 3920,
+                      allocatableMemoryBytes: 15_000_000_000,
+                      requestedCpuMillis: 1000,
+                      requestedMemoryBytes: 2_000_000_000,
+                    },
+                  ],
+                },
+              },
+            ],
+          })
+        : jsonResponse(greenStatus),
+    );
+
+    renderWithProviders(<AppRoutes />, { route: "/environments/spoke-a/new" });
+
+    expect(await screen.findByText("About $22.20 a month")).toBeInTheDocument();
+    expect(screen.getByText("eu-west-1")).toBeInTheDocument();
+  });
+
+  it("says it cannot price a connected environment that reports no region", async () => {
+    stubApi((url) =>
+      url === "/api/environments"
+        ? jsonResponse({
+            environments: [
+              { name: "spoke-a", status: "connected", lastSeen: "2026-09-08T12:00:00Z" },
+            ],
+          })
+        : jsonResponse(greenStatus),
+    );
+
+    renderWithProviders(<AppRoutes />, { route: "/environments/spoke-a/new" });
+
+    expect(await screen.findByText(/does not know which AWS region/)).toBeInTheDocument();
+  });
+
   it("moves to the provisioning screen after the adapter accepts the create", async () => {
     const created = createMockDatabase({
       id: "spoke-a/pds.orders-dev",

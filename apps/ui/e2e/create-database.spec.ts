@@ -1,4 +1,4 @@
-import { expect, test } from "./fixtures";
+import { expect, spokeA, stubHub, test } from "./fixtures";
 import type { Page } from "@playwright/test";
 
 // The preview server serves the built SPA only, so the adapter is stubbed here.
@@ -146,6 +146,33 @@ test("a failed create names the step and offers support", async ({ page }) => {
   await expect(page.getByLabel("Description")).not.toContainText("mysql://");
 });
 
+test("the create form shows what the database adds each month and follows profile and access", async ({
+  page,
+}) => {
+  await stubHub(page, [{ ...spokeA, origin: "managed", state: "ready", region: "us-west-2" }]);
+  await page.goto("environments/spoke-a/new");
+
+  const estimate = page.getByRole("region", { name: "What this database adds each month" });
+  await expect(estimate).toContainText("About $19.85 a month");
+
+  await page.getByTestId("profile-card-staging").click();
+  await expect(estimate).toContainText("About $42.25 a month");
+
+  await page.getByRole("radio", { name: "Public" }).check({ force: true });
+  await expect(estimate).toContainText("About $49.55 a month");
+  await expect(estimate).toContainText("Public IPv4 addresses");
+});
+
+test("the estimate says what it cannot price for an environment with no known region", async ({
+  page,
+}) => {
+  await page.goto("environments/spoke-a/new");
+
+  const estimate = page.getByRole("region", { name: "What this database adds each month" });
+  await expect(estimate).toContainText("does not know which AWS region");
+  await expect(estimate).not.toContainText("About $");
+});
+
 test("create offers MySQL and PostgreSQL", async ({ page }) => {
   await page.route("**/api/support/tickets", (route) => route.fulfill({ json: { tickets: [] } }));
   await page.goto("environments/spoke-a/new");
@@ -161,6 +188,7 @@ test("create offers MySQL and PostgreSQL", async ({ page }) => {
 for (const theme of ["light", "dark"] as const) {
   test(`the create flow renders in ${theme} mode`, async ({ page }) => {
     await useTheme(page, theme);
+    await stubHub(page, [{ ...spokeA, origin: "managed", state: "ready", region: "us-west-2" }]);
     await stubDatabases(page, [provisioning]);
 
     // Reduced motion collapses the entry fade, so the screenshot catches the
@@ -170,7 +198,10 @@ for (const theme of ["light", "dark"] as const) {
 
     await page.goto("environments/spoke-a/new");
     await page.getByLabel("Name").fill("orders-dev");
+    await page.getByTestId("profile-card-staging").click();
+    await page.getByRole("radio", { name: "Public" }).check({ force: true });
     await page.getByRole("button", { name: "Advanced" }).click();
+    await expect(page.getByText("About $49.55 a month")).toBeVisible();
     await expect(page.getByLabel("CPU cores")).toBeVisible();
     await expect(page.locator("html")).toHaveClass(theme === "dark" ? /dark/ : /^(?!.*dark).*$/);
     await page.screenshot({ path: `test-results/create-database-${theme}.png`, fullPage: true });

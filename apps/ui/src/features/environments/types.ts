@@ -100,6 +100,22 @@ export type Remains = {
   bucket?: string;
 };
 
+/**
+ * One node as its environment's agent reported it. CPU is in millicores and
+ * memory in bytes. A label the node does not carry is absent.
+ */
+export type NodeCapacity = {
+  instanceType?: string;
+  region?: string;
+  allocatableCpuMillis: number;
+  allocatableMemoryBytes: number;
+  requestedCpuMillis: number;
+  requestedMemoryBytes: number;
+};
+
+/** The nodes an agent last reported, and when. Absent when the agent reports none. */
+export type EnvironmentCapacity = { at: string; nodes: NodeCapacity[] };
+
 export type Environment = {
   name: string;
   namespace?: string;
@@ -119,6 +135,8 @@ export type Environment = {
   nodeCount?: number;
   provisioning?: Provisioning;
   lifecycle?: Lifecycle;
+  /** What the agent last read of the environment's nodes. Absent means unknown. */
+  capacity?: EnvironmentCapacity;
 };
 
 /**
