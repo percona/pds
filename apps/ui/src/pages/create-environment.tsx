@@ -41,7 +41,7 @@ import {
   ModeSwitch,
   Step,
 } from "./connect-environment";
-import { PlanCounters, SizeChoices } from "./create-environment-size";
+import { EstimatedCost, PlanCounters, SizeChoices } from "./create-environment-size";
 
 /**
  * Create an environment. PDS builds it in one of the Team's AWS accounts by
@@ -229,6 +229,7 @@ function ManagedCreate() {
                   setTrimmed("");
                 }}
               />
+              <EstimatedCost size={size} region={selectedRegion} counts={counts} />
             </div>
           ) : (
             <p className="text-sm text-muted-foreground">

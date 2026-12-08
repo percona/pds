@@ -313,6 +313,7 @@ for (const theme of ["light", "dark"] as const) {
     await expect(page.getByRole("button", { name: "Add a Dev MySQL database" })).toBeDisabled();
     await page.getByText("Advanced", { exact: true }).click();
     await expect(page.getByRole("button", { name: "Create environment" })).toBeEnabled();
+    await expect(page.getByText("About $1,146.69 a month")).toBeVisible();
 
     await shoot(page, "aws-create-environment", theme);
   });

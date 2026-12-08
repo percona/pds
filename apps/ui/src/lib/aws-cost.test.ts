@@ -1,5 +1,17 @@
 import { describe, expect, it } from "vitest";
-import { dollars, hoursPerMonth, rate } from "./aws-cost";
+import { dollars, hoursPerMonth, pricedRegion, rate } from "./aws-cost";
+
+describe("pricedRegion", () => {
+  it("returns a region the price file covers", () => {
+    expect(pricedRegion("us-west-2")).toBe("us-west-2");
+  });
+
+  it("returns nothing for a region it does not cover, or none at all", () => {
+    expect(pricedRegion("ap-south-1")).toBeUndefined();
+    expect(pricedRegion("")).toBeUndefined();
+    expect(pricedRegion(undefined)).toBeUndefined();
+  });
+});
 
 describe("dollars", () => {
   it("shows cents and groups thousands", () => {
