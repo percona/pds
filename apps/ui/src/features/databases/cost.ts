@@ -1,6 +1,5 @@
-import { hoursPerMonth, rate } from "@/lib/aws-cost";
-import { awsPricedRegions, awsPrices, awsPricesGeneratedOn } from "@/lib/aws-prices";
-import type { AwsPricedRegion } from "@/lib/aws-prices";
+import { hoursPerMonth, pricedRegion, rate } from "@/lib/aws-cost";
+import { awsPrices, awsPricesGeneratedOn } from "@/lib/aws-prices";
 import type { DatabaseAccessChoice } from "./types";
 
 /** The zones a public load balancer spans, each with a public IPv4 address. */
@@ -35,10 +34,6 @@ export type DatabaseCostInput = {
   /** The AWS region of the environment. Undefined or empty when it is not known. */
   region: string | undefined;
 };
-
-function pricedRegion(region: string | undefined): AwsPricedRegion | undefined {
-  return awsPricedRegions.find((candidate) => candidate === region);
-}
 
 function gapFor(region: string | undefined): string {
   return region

@@ -16,6 +16,7 @@ import {
   canAddOne,
   customSize,
   editNodeCount,
+  estimateEnvironmentCost,
   editNodeType,
   nodeCountChoices,
   nodeSpecs,
@@ -29,6 +30,7 @@ import {
   type SizeId,
 } from "@/features/environments";
 import { profiles } from "@/features/profiles";
+import { dollars } from "@/lib/aws-cost";
 import { awsNodeTypes, type AwsNodeType } from "@/lib/aws-prices";
 import { cn } from "@/lib/utils";
 import { Disclosure } from "./connect-environment";
@@ -153,6 +155,71 @@ export function SizeChoices({ size, onChange }: SizeChoicesProps) {
         </div>
       </Disclosure>
     </div>
+  );
+}
+
+type EstimatedCostProps = {
+  size: SizeChoice | null;
+  region: string;
+  counts: Counts;
+};
+
+/**
+ * What the environment costs AWS each month at list prices. It follows the
+ * size, the region and the databases planned, and says plainly when the price
+ * file cannot price them.
+ */
+export function EstimatedCost({ size, region, counts }: EstimatedCostProps) {
+  const headingId = useId();
+  const estimate = size === null ? null : estimateEnvironmentCost({ size, region, counts });
+  const total = estimate?.total ?? null;
+
+  return (
+    <section aria-labelledby={headingId} className="space-y-3">
+      <div className="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1">
+        <h3 id={headingId} className="text-base font-semibold">
+          Estimated cost
+        </h3>
+        {total !== null ? (
+          <p aria-live="polite" className="font-mono text-sm font-semibold">
+            About {dollars(total)} a month
+          </p>
+        ) : null}
+      </div>
+
+      {estimate === null ? (
+        <p className="text-sm text-muted-foreground">
+          Choose a size to see what it costs each month.
+        </p>
+      ) : (
+        <>
+          <ul aria-label="Cost breakdown" className="divide-y divide-border">
+            {estimate.lines.map((line) => (
+              <li key={line.id} className="flex items-start justify-between gap-4 py-2">
+                <div className="space-y-0.5">
+                  <p className="text-sm font-medium">{line.label}</p>
+                  <p className="font-mono text-xs text-muted-foreground">{line.detail}</p>
+                </div>
+                <p className="shrink-0 font-mono text-sm">
+                  {line.monthly !== null ? dollars(line.monthly) : "Not priced"}
+                </p>
+              </li>
+            ))}
+          </ul>
+          <p className="text-xs text-muted-foreground">
+            {estimate.priced ? (
+              <>
+                List prices for <span className="font-mono">{region}</span> as of{" "}
+                <span className="font-mono">{estimate.pricesFrom}</span>. Excludes backups, data
+                transfer and load balancers.
+              </>
+            ) : (
+              estimate.gap
+            )}
+          </p>
+        </>
+      )}
+    </section>
   );
 }
 

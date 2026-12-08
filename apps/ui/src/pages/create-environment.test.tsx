@@ -2,6 +2,7 @@ import { screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { useLocation } from "react-router";
+import { awsPricesGeneratedOn } from "@/lib/aws-prices";
 import { AppRoutes } from "@/routes";
 import { renderWithProviders } from "@/test/utils";
 
@@ -490,5 +491,121 @@ describe("Choose the size", () => {
     expect(screen.getByRole("list", { name: "What PDS builds" })).toHaveTextContent(
       "a node group of 3 m6i.2xlarge worker nodes (8 vCPU and 32 GiB each)",
     );
+  });
+});
+
+const estimate = () => screen.getByRole("region", { name: "Estimated cost" });
+const rows = () =>
+  within(within(estimate()).getByRole("list", { name: "Cost breakdown" }))
+    .getAllByRole("listitem")
+    .map((row) => row.textContent);
+
+describe("The monthly estimate", () => {
+  async function open(user: ReturnType<typeof userEvent.setup>) {
+    stubApi([
+      account({
+        allowedRegions: ["us-west-2", "sa-east-1", "ap-south-1"],
+        stackRegion: "us-west-2",
+      }),
+    ]);
+    renderWithProviders(<AppRoutes />, { route: "/environments/new" });
+    await name(user, "orders");
+    await user.click(await screen.findByRole("radio", { name: /payments/ }));
+  }
+
+  it("asks for a size before it shows a total", async () => {
+    const user = userEvent.setup();
+    await open(user);
+
+    expect(
+      within(estimate()).getByText("Choose a size to see what it costs each month."),
+    ).toBeInTheDocument();
+    expect(screen.queryByText(/^About \$/)).not.toBeInTheDocument();
+  });
+
+  it.each([
+    ["Small", "About $324.54 a month"],
+    ["Medium", "About $534.78 a month"],
+    ["Large", "About $955.26 a month"],
+  ])("totals a %s environment in us-west-2 with no databases", async (size, total) => {
+    const user = userEvent.setup();
+    await open(user);
+
+    await pickSize(user, size);
+
+    expect(within(estimate()).getByText(total)).toHaveClass("font-mono");
+    expect(rows()).toHaveLength(4);
+    expect(estimate()).toHaveTextContent(
+      `List prices for us-west-2 as of ${awsPricesGeneratedOn}. Excludes backups, data transfer and load balancers.`,
+    );
+  });
+
+  it("lists what the total is made of", async () => {
+    const user = userEvent.setup();
+    await open(user);
+
+    await pickSize(user, "Medium");
+
+    expect(rows()).toEqual([
+      "EKS control plane1 × $0.10 an hour$73.00",
+      "Nodes3 × m6i.xlarge at $0.192 an hour$420.48",
+      "Node disks3 × 20 GB at $0.08 per GB a month$4.80",
+      "NAT gateway and its public IP1 × $0.045 an hour, plus $0.005 an hour for its public IPv4 address$36.50",
+    ]);
+  });
+
+  it("follows every edit of the node size and count under Advanced", async () => {
+    const user = userEvent.setup();
+    await open(user);
+    await pickSize(user, "Medium");
+
+    await user.selectOptions(screen.getByLabelText("Node count"), "6");
+    expect(within(estimate()).getByText("About $960.06 a month")).toBeInTheDocument();
+
+    await user.selectOptions(screen.getByLabelText("Node size"), "r7i.xlarge");
+    expect(within(estimate()).getByText("About $1,278.05 a month")).toBeInTheDocument();
+  });
+
+  it("prices the databases planned, and drops what a smaller size trims", async () => {
+    const user = userEvent.setup();
+    await open(user);
+    await pickSize(user, "Large");
+    await user.click(screen.getByRole("button", { name: "Add a Prod MySQL database" }));
+    expect(within(estimate()).getByText("About $1,015.26 a month")).toBeInTheDocument();
+    expect(rows().at(-1)).toBe("Planned database disks750 GB at $0.08 per GB a month$60.00");
+
+    await user.click(screen.getByRole("button", { name: "Add a Staging MySQL database" }));
+    expect(within(estimate()).getByText("About $1,039.26 a month")).toBeInTheDocument();
+
+    await pickSize(user, "Medium");
+
+    expect(within(estimate()).getByText("About $558.78 a month")).toBeInTheDocument();
+    expect(rows().at(-1)).toBe("Planned database disks300 GB at $0.08 per GB a month$24.00");
+  });
+
+  it("follows the region, and says plainly when the price file does not cover it", async () => {
+    const user = userEvent.setup();
+    await open(user);
+    await pickSize(user, "Medium");
+
+    await user.selectOptions(screen.getByLabelText("Region"), "sa-east-1");
+    expect(within(estimate()).getByText("About $823.80 a month")).toBeInTheDocument();
+    expect(estimate()).toHaveTextContent("List prices for sa-east-1");
+
+    await user.selectOptions(screen.getByLabelText("Region"), "ap-south-1");
+    expect(screen.queryByText(/^About \$/)).not.toBeInTheDocument();
+    expect(
+      within(estimate()).getByText(
+        "Prices for ap-south-1 are not available yet, so the rows show quantities without prices.",
+      ),
+    ).toBeInTheDocument();
+    expect(rows()).toEqual([
+      "EKS control plane1 EKS control planeNot priced",
+      "Nodes3 × m6i.xlargeNot priced",
+      "Node disks3 × 20 GBNot priced",
+      "NAT gateway and its public IP1 NAT gateway and its public IPv4 addressNot priced",
+    ]);
+    expect(estimate()).not.toHaveTextContent("List prices for");
+    expect(screen.getByRole("button", { name: "Create environment" })).toBeEnabled();
   });
 });

@@ -10,6 +10,7 @@ export {
   sizeVcpus,
 } from "./environment-size";
 export type { SizeChoice, SizeId, SizeOption } from "./environment-size";
+export { estimateEnvironmentCost } from "./environment-cost";
 export {
   canAddOne,
   databasePods,
