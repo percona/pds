@@ -92,3 +92,21 @@ func TestRebuildShowsItsStepsInThePhasesOfACreate(t *testing.T) {
 		assert.NotEmpty(t, managed.Phase(name), name)
 	}
 }
+
+func TestRebuildBuildsTheStoredNodeGroup(t *testing.T) {
+	l := newSizedLab(t, "t3.2xlarge", 4)
+	l.ready("0.0.9")
+	l.lost()
+	l.cloud.stacks = []aws.StackState{stackIn("CREATE_COMPLETE"), {Exists: false}, stackIn("CREATE_COMPLETE")}
+	l.hub.connected.Store(true)
+	e := l.kindEngine(managed.RebuildKind(l.deps))
+	run := l.startWith(e, "")
+
+	l.work(e)
+
+	require.Equal(t, store.RunSucceeded, l.run(run.ID).Status, l.run(run.ID).Message)
+	require.Len(t, l.cloud.specs, 1)
+	assert.Equal(t, "t3.2xlarge", l.cloud.specs[0].Parameters["NodeInstanceType"], "a rebuild builds the stored size, not the default")
+	assert.Equal(t, "4", l.cloud.specs[0].Parameters["NodeCount"])
+	assert.Equal(t, 32, l.cloud.needs.VCPUs, "the quota check follows the stored size too")
+}

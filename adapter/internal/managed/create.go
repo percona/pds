@@ -365,16 +365,16 @@ func (d Deps) assumeRole(ctx context.Context, env provision.Env, s scope) error 
 	if err := d.checkRole(ctx, env, s); err != nil {
 		return err
 	}
-	if refusal, found := d.Cloud.Preflight(ctx, s.target, aws.Needs{VCPUs: NodeVCPUs}); found {
+	perNode, known := VCPUsPerNode(s.rec.NodeType)
+	if !known {
+		return provision.Permanent(fmt.Errorf("the stored node type %q is not one PDS offers", s.rec.NodeType), controlPlaneSentence)
+	}
+	if refusal, found := d.Cloud.Preflight(ctx, s.target, aws.Needs{VCPUs: perNode * s.rec.NodeCount}); found {
 		return refused(errors.New("the preflight found the account cannot build the environment"), refusal, s.where)
 	}
 
 	return nil
 }
-
-// NodeVCPUs is what the template's default node group takes: three m6i.xlarge
-// nodes of four vCPUs. The preflight compares the account's vCPU quota with it.
-const NodeVCPUs = 12
 
 // bucketName is the environment's backup bucket. The pds prefix and the account
 // are what the control plane's role is allowed to create buckets under.
@@ -401,6 +401,10 @@ func (d Deps) stackSpec(s scope) aws.StackSpec {
 			"NodeRoleArn":   aws.RoleARN(s.conn.AccountID, s.conn.ID, "node"),
 			"EbsCsiRoleArn": aws.RoleARN(s.conn.AccountID, s.conn.ID, "ebs-csi"),
 			"AgentRoleArn":  aws.RoleARN(s.conn.AccountID, s.conn.ID, "agent"),
+			// The stored size, for a create and for a rebuild alike. An update
+			// never sends these, so the stack keeps the values it was built with.
+			"NodeInstanceType": s.rec.NodeType,
+			"NodeCount":        strconv.Itoa(s.rec.NodeCount),
 		},
 		Tags: map[string]string{
 			OwnershipTag:                        s.rec.ID,

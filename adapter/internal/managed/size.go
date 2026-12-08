@@ -21,6 +21,21 @@ var NodeTypes = []string{
 	"m6i.large", "m6i.xlarge", "m6i.2xlarge", "t3.xlarge", "t3.2xlarge", "m7i-flex.xlarge", "m7i-flex.2xlarge", "r7i.xlarge",
 }
 
+// vcpusPerNode is what each of NodeTypes takes from the account's On-Demand
+// Standard vCPU quota per node.
+var vcpusPerNode = map[string]int{
+	"m6i.large": 2, "m6i.xlarge": 4, "m6i.2xlarge": 8, "t3.xlarge": 4, "t3.2xlarge": 8,
+	"m7i-flex.xlarge": 4, "m7i-flex.2xlarge": 8, "r7i.xlarge": 4,
+}
+
+// VCPUsPerNode is the vCPUs one node of the type has, and false for a type
+// PDS does not offer.
+func VCPUsPerNode(nodeType string) (int, bool) {
+	vcpus, ok := vcpusPerNode[nodeType]
+
+	return vcpus, ok
+}
+
 // What a create refuses about the size beyond ErrInvalid.
 var (
 	// ErrNodeType means the node type is not one of NodeTypes.
