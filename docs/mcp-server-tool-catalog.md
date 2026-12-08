@@ -278,7 +278,7 @@ Each returns the envelope in section 7. All return before the work is done, and 
 ### create_managed_environment (changes)
 
 - **API:** `POST /api/cloud-connections/{connectionId}/environments`, which answers 202.
-- **Input:** `connectionId`; `name`; `region`. The control plane checks the AWS account is ready and allows the region, and that the name is free in the Team.
+- **Input:** `connectionId`; `name`; `region`. The control plane checks the AWS account is ready and allows the region, and that the name is free in the Team. The tool sends no node size or count, so the environment is always built at the control plane's default of 3 x m6i.xlarge. Choosing a size is a console step, and the tool's environment shapes do not show an environment's size.
 - **Result:** the envelope with `id` (the name), `status` (the state) and `provisioning`; `next` is `wait_for_environment`.
 - **Description:** Build a new environment in a connected AWS account: PDS creates the network and the Kubernetes cluster and installs PDS on it. connectionId is a ready AWS account from list_cloud_connections and region is one it allows. Ask the user for the name and the region. The call returns before anything is built: use wait_for_environment, which follows the four phases. If a phase fails, tell the user what failure says, and call retry_environment_run once they have fixed it.
 
