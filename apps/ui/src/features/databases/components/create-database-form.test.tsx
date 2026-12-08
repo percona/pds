@@ -20,6 +20,10 @@ function estimate() {
   return screen.getByRole("region", { name: "What this database adds each month" });
 }
 
+function fitWarning() {
+  return screen.queryByText(/This database will not fit on the environment's current nodes/);
+}
+
 const postgresqlNameError =
   "Use 37 characters or fewer for PostgreSQL. Every member's labels carry this name, and a longer one is refused.";
 
@@ -581,6 +585,89 @@ describe("CreateDatabaseForm", () => {
 
       expect(within(estimate()).getByText(/does not know which AWS region/)).toBeInTheDocument();
       expect(within(estimate()).queryByText(/About \$/)).not.toBeInTheDocument();
+    });
+  });
+
+  describe("fit on the environment's nodes", () => {
+    const mebibyte = 1024 * 1024;
+    // 4000m and 16384 MiB free, after what already runs.
+    const node = {
+      instanceType: "m6i.xlarge",
+      region: "us-west-2",
+      allocatableCpuMillis: 5000,
+      allocatableMemoryBytes: 18432 * mebibyte,
+      requestedCpuMillis: 1000,
+      requestedMemoryBytes: 2048 * mebibyte,
+    };
+    const capacity = { at: "2026-12-08T09:00:00Z", nodes: [node, node, node] };
+
+    it("warns once the chosen profile will not fit, and leaves Create available", async () => {
+      renderWithProviders(
+        <CreateDatabaseForm environment="spoke-a" capacity={capacity} onSubmit={vi.fn()} />,
+      );
+      expect(fitWarning()).not.toBeInTheDocument();
+
+      await userEvent.click(screen.getByRole("radio", { name: "Prod" }));
+      expect(fitWarning()).toBeInTheDocument();
+      expect(screen.getByRole("status")).toHaveTextContent(
+        "It needs 1.2 more vCPU and 4.9 GiB more memory than the nodes have free.",
+      );
+
+      await userEvent.type(nameField(), "orders-dev");
+      await waitFor(() => expect(submitButton()).toBeEnabled());
+    });
+
+    it("still creates the database that will not fit", async () => {
+      const onSubmit = vi.fn();
+      renderWithProviders(
+        <CreateDatabaseForm environment="spoke-a" capacity={capacity} onSubmit={onSubmit} />,
+      );
+
+      await userEvent.click(screen.getByRole("radio", { name: "Prod" }));
+      await userEvent.type(nameField(), "orders-dev");
+      await userEvent.click(submitButton());
+
+      await waitFor(() => expect(onSubmit).toHaveBeenCalledOnce());
+      expect(onSubmit).toHaveBeenCalledWith(expect.objectContaining({ profile: "prod" }));
+    });
+
+    it("follows the Advanced CPU override and ignores one that is not valid", async () => {
+      renderWithProviders(
+        <CreateDatabaseForm environment="spoke-a" capacity={capacity} onSubmit={vi.fn()} />,
+      );
+      await userEvent.click(screen.getByRole("button", { name: "Advanced" }));
+
+      await userEvent.type(screen.getByLabelText("CPU cores"), "8");
+      expect(screen.getByRole("status")).toHaveTextContent("Its member needs 8 vCPU");
+
+      await userEvent.clear(screen.getByLabelText("CPU cores"));
+      await userEvent.type(screen.getByLabelText("CPU cores"), "100");
+      expect(fitWarning()).not.toBeInTheDocument();
+    });
+
+    it("follows the engine, because PostgreSQL adds proxy replicas", async () => {
+      const tight = { ...node, allocatableCpuMillis: 3300 };
+      renderWithProviders(
+        <CreateDatabaseForm
+          environment="spoke-a"
+          capacity={{ at: capacity.at, nodes: [tight, tight, tight] }}
+          onSubmit={vi.fn()}
+        />,
+      );
+      await userEvent.click(screen.getByRole("radio", { name: "Staging" }));
+      expect(fitWarning()).not.toBeInTheDocument();
+
+      await userEvent.click(screen.getByRole("radio", { name: /PostgreSQL/ }));
+      expect(fitWarning()).toBeInTheDocument();
+    });
+
+    it("shows nothing for an environment that reports no capacity", async () => {
+      renderWithProviders(<CreateDatabaseForm environment="spoke-a" onSubmit={vi.fn()} />);
+
+      await userEvent.click(screen.getByRole("radio", { name: "Prod" }));
+
+      expect(fitWarning()).not.toBeInTheDocument();
+      expect(screen.queryByRole("status")).not.toBeInTheDocument();
     });
   });
 });

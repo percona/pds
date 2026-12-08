@@ -331,6 +331,63 @@ describe("CreateDatabasePage", () => {
     expect(await screen.findByText(/does not know which AWS region/)).toBeInTheDocument();
   });
 
+  it("warns when a profile will not fit on the nodes the environment reports", async () => {
+    const mebibyte = 1024 * 1024;
+    const node = {
+      instanceType: "m6i.xlarge",
+      region: "us-west-2",
+      allocatableCpuMillis: 4000,
+      allocatableMemoryBytes: 8192 * mebibyte,
+      requestedCpuMillis: 2000,
+      requestedMemoryBytes: 4096 * mebibyte,
+    };
+    stubApi((url) =>
+      url === "/api/environments"
+        ? jsonResponse({
+            environments: [
+              {
+                name: "spoke-a",
+                status: "connected",
+                lastSeen: "2026-09-08T12:00:00Z",
+                capacity: { at: "2026-09-08T12:00:00Z", nodes: [node] },
+              },
+            ],
+          })
+        : jsonResponse(greenStatus),
+    );
+
+    renderWithProviders(<AppRoutes />, { route: "/environments/spoke-a/new" });
+    expect(await screen.findByLabelText("Name")).toBeInTheDocument();
+    expect(screen.queryByRole("status")).not.toBeInTheDocument();
+
+    await userEvent.click(screen.getByRole("radio", { name: "Staging" }));
+
+    const warning = await screen.findByRole("status");
+    expect(warning).toHaveTextContent(
+      "This database will not fit on the environment's current nodes. It stays pending until nodes are added.",
+    );
+    expect(warning).toHaveTextContent(
+      "It needs 3 nodes, one for each member, and the environment has 1.",
+    );
+  });
+
+  it("does not check the fit of an environment that reports no capacity", async () => {
+    stubApi((url) =>
+      url === "/api/environments"
+        ? jsonResponse({
+            environments: [
+              { name: "spoke-a", status: "connected", lastSeen: "2026-09-08T12:00:00Z" },
+            ],
+          })
+        : jsonResponse(greenStatus),
+    );
+
+    renderWithProviders(<AppRoutes />, { route: "/environments/spoke-a/new" });
+    await userEvent.click(await screen.findByRole("radio", { name: "Prod" }));
+
+    expect(screen.queryByText(/will not fit/)).not.toBeInTheDocument();
+  });
+
   it("moves to the provisioning screen after the adapter accepts the create", async () => {
     const created = createMockDatabase({
       id: "spoke-a/pds.orders-dev",
