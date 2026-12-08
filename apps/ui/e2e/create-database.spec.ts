@@ -163,6 +163,77 @@ test("the create form shows what the database adds each month and follows profil
   await expect(estimate).toContainText("Public IPv4 addresses");
 });
 
+const mebibyte = 1024 * 1024;
+
+/** Three m6i.xlarge nodes with what the platform and one database already request. */
+const threeBusyNodes = {
+  at: "2026-09-08T12:00:00Z",
+  nodes: Array.from({ length: 3 }, () => ({
+    instanceType: "m6i.xlarge",
+    region: "us-west-2",
+    allocatableCpuMillis: 3920,
+    allocatableMemoryBytes: 14867 * mebibyte,
+    requestedCpuMillis: 1300,
+    requestedMemoryBytes: 1500 * mebibyte,
+  })),
+};
+
+test("the create form warns when the profile will not fit, and still lets the database be created", async ({
+  page,
+}) => {
+  await stubHub(page, [
+    { ...spokeA, origin: "managed", state: "ready", region: "us-west-2", capacity: threeBusyNodes },
+  ]);
+  await stubDatabases(page, [provisioning]);
+  await page.goto("environments/spoke-a/new");
+
+  const warning = page.getByRole("status");
+  await expect(warning).toHaveCount(0);
+
+  await page.getByTestId("profile-card-staging").click();
+  await expect(warning).toHaveCount(0);
+
+  await page.getByTestId("profile-card-prod").click();
+  await expect(warning).toContainText(
+    "This database will not fit on the environment's current nodes. It stays pending until nodes are added.",
+  );
+  await expect(warning).toContainText("more vCPU");
+
+  await page.getByLabel("Name").fill("orders-dev");
+  await expect(page.getByRole("button", { name: "Create database" })).toBeEnabled();
+  await page.getByRole("button", { name: "Create database" }).click();
+  await expect(page).toHaveURL(/databases\/spoke-a\/pds\.orders-dev/);
+});
+
+for (const theme of ["light", "dark"] as const) {
+  test(`the fit warning renders in ${theme} mode`, async ({ page }) => {
+    await useTheme(page, theme);
+    await stubHub(page, [
+      {
+        ...spokeA,
+        origin: "managed",
+        state: "ready",
+        region: "us-west-2",
+        capacity: threeBusyNodes,
+      },
+    ]);
+
+    await page.emulateMedia({ reducedMotion: "reduce" });
+    await page.setViewportSize({ width: 1440, height: 900 });
+
+    await page.goto("environments/spoke-a/new");
+    await page.getByLabel("Name").fill("orders-dev");
+    await page.getByTestId("profile-card-prod").click();
+    await expect(page.getByRole("status")).toContainText("will not fit");
+    await expect(page.getByText("About $78.25 a month")).toBeVisible();
+    await expect(page.locator("html")).toHaveClass(theme === "dark" ? /dark/ : /^(?!.*dark).*$/);
+    await page.screenshot({
+      path: `test-results/create-database-no-fit-${theme}.png`,
+      fullPage: true,
+    });
+  });
+}
+
 test("the estimate says what it cannot price for an environment with no known region", async ({
   page,
 }) => {

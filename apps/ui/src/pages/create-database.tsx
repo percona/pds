@@ -135,6 +135,7 @@ export function CreateDatabasePage() {
         supportPortalUrl={support.portalUrl}
         environment={routeEnvironment}
         region={environmentRegion(environment)}
+        capacity={environment.capacity}
         onSubmit={(input) =>
           create.mutate(input, {
             onSuccess: (database) => void navigate(databaseHref(database.id)),
