@@ -34,6 +34,7 @@ export { MonitoringPanel } from "./monitoring-panel";
 export { awsCleanupPath, joinDatabaseNamespace, joinOwnershipTag } from "./aws-cleanup";
 export { GuideRefusal, Mono, Step, useGuideTarget } from "./guide";
 export { openEverestPath } from "./openeverest";
+export * from "./sizing";
 export { updatePath } from "./update-path";
 export {
   deleteEnvironmentCommand,
