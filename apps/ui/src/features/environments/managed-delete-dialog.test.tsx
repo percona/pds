@@ -69,6 +69,36 @@ describe("ManagedDeleteDialog", () => {
     expect(removes).toHaveTextContent("The databases and their data");
   });
 
+  it("names the stored node size in what deleting removes", () => {
+    stubDelete();
+
+    renderWithProviders(
+      <ManagedDeleteDialog
+        environment="orders"
+        account="payments"
+        size={{ nodeType: "m6i.large", nodeCount: 5 }}
+        open
+        onOpenChange={vi.fn()}
+      />,
+    );
+
+    expect(screen.getByRole("list", { name: "What deleting removes" })).toHaveTextContent(
+      "The network, the Kubernetes cluster and its 5 x m6i.large worker nodes",
+    );
+  });
+
+  it("names 3 x m6i.xlarge in what deleting removes when no size is stored", () => {
+    stubDelete();
+
+    renderWithProviders(
+      <ManagedDeleteDialog environment="orders" account="payments" open onOpenChange={vi.fn()} />,
+    );
+
+    expect(screen.getByRole("list", { name: "What deleting removes" })).toHaveTextContent(
+      "its 3 x m6i.xlarge worker nodes",
+    );
+  });
+
   it("deletes with the typed name and closes", async () => {
     const fetchMock = stubDelete();
     const onOpenChange = vi.fn();
@@ -162,6 +192,43 @@ describe("ManagedDeleteDialog", () => {
     expect(stays).toHaveTextContent("pds-orders-eks");
     expect(stays).toHaveTextContent("pds-orders-backups");
     expect(stays).toHaveTextContent("eu-west-1");
+  });
+
+  it("names the stored node size in what stays in AWS", async () => {
+    stubDelete(204);
+
+    renderWithProviders(
+      <ManagedDeleteDialog
+        environment="orders"
+        account="payments"
+        size={{ nodeType: "r7i.xlarge", nodeCount: 4 }}
+        accountUnreachable
+        open
+        onOpenChange={vi.fn()}
+      />,
+    );
+
+    expect(await screen.findByRole("list", { name: "What stays in AWS" })).toHaveTextContent(
+      "Worker nodes 4 x r7i.xlarge",
+    );
+  });
+
+  it("names 3 x m6i.xlarge in what stays in AWS when no size is stored", async () => {
+    stubDelete(204);
+
+    renderWithProviders(
+      <ManagedDeleteDialog
+        environment="orders"
+        account="payments"
+        accountUnreachable
+        open
+        onOpenChange={vi.fn()}
+      />,
+    );
+
+    expect(await screen.findByRole("list", { name: "What stays in AWS" })).toHaveTextContent(
+      "Worker nodes 3 x m6i.xlarge",
+    );
   });
 
   it("offers only Remove from PDS only for a lost environment", async () => {

@@ -114,6 +114,9 @@ export type Environment = {
   /** The AWS account a managed environment was built through. */
   connectionId?: string;
   region?: string;
+  /** The node group a managed environment was created with. A connected one has neither. */
+  nodeType?: string;
+  nodeCount?: number;
   provisioning?: Provisioning;
   lifecycle?: Lifecycle;
 };
