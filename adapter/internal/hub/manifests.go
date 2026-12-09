@@ -209,6 +209,15 @@ func buildInstanceYAML(
 			},
 		},
 	}
+	if p.flavor.EngineConfiguration != "" {
+		params, err := json.Marshal(map[string]string{"configuration": p.flavor.EngineConfiguration})
+		if err != nil {
+			return nil, profile{}, err
+		}
+		engineComponent := spec.Components[everest.ComponentEngine]
+		engineComponent.Parameters = params
+		spec.Components[everest.ComponentEngine] = engineComponent
+	}
 	if targets.MonitoringConfig != "" {
 		monitoring, err := monitoringComponent(targets.MonitoringConfig)
 		if err != nil {

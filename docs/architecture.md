@@ -516,6 +516,12 @@ POST            /v1/clusters/main/namespaces/{ns}/backups
   renew it.
 - The hub writes Instance manifests from the preset catalog. The agent does
   not copy a live preset.
+- A PostgreSQL database is created with `pg_stat_statements` in
+  `shared_preload_libraries`, through the engine component's
+  `parameters.configuration`. Only a create or a restore into a new database
+  writes it. A scale or schedule change rewrites the manifest the database
+  already has, so an existing database keeps its settings and is not
+  restarted. The provider has no switch that creates the extension itself.
 - The agent only touches Instances in its namespace that carry its
   `app.kubernetes.io/managed-by` label. Anything else in the cluster is not
   PDS's to change.
