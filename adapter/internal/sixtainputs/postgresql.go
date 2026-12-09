@@ -5,8 +5,8 @@ import (
 	"errors"
 	"fmt"
 	"strings"
-	"time"
 
+	"github.com/go-sql-driver/mysql"
 	"github.com/jackc/pgx/v5/pgconn"
 )
 
@@ -139,31 +139,7 @@ var _ Collector = (*PostgreSQL)(nil)
 // Collect runs the statements of a read. A read with no statements opens no
 // connection.
 func (c *PostgreSQL) Collect(ctx context.Context, connection string, read Read) (*Inputs, error) {
-	if !read.Valid() {
-		return nil, fmt.Errorf("sixta read %q is not one of health, digest or diagnose", read)
-	}
-	in := &Inputs{Engine: EnginePostgreSQL, Read: read, At: time.Now().UTC(), Outputs: []Output{}}
-	steps := postgresSteps(read)
-	if len(steps) == 0 {
-		return in, nil
-	}
-
-	s, err := c.open(ctx, connection)
-	if err != nil {
-		return nil, connectError(err)
-	}
-	defer s.close(ctx)
-
-	for _, step := range steps {
-		out, err := step(ctx, s)
-		if err != nil {
-			return nil, err
-		}
-		in.Outputs = append(in.Outputs, out)
-	}
-	in.Cap()
-
-	return in, nil
+	return collect(ctx, EnginePostgreSQL, c.open, connection, read, postgresSteps(read))
 }
 
 // step collects one output.
@@ -260,18 +236,28 @@ const missingViewCode = "42P01"
 
 // failedOutput turns a query's failure into its output's status. A cancelled
 // or expired context ends the whole read instead. The reason is a fixed sentence
-// and the SQLSTATE: the database's own message can quote a row or a name.
+// and the error code: the database's own message can quote a row or a name.
 func failedOutput(ctx context.Context, name string, err error) (Output, error) {
 	if ctx.Err() != nil || errors.Is(err, context.DeadlineExceeded) || errors.Is(err, context.Canceled) {
 		return Output{}, errTimedOut
 	}
-	code := "unknown"
-	var pgErr *pgconn.PgError
-	if errors.As(err, &pgErr) && pgErr.Code != "" {
-		code = pgErr.Code
-	}
 
-	return Output{Name: name, Status: StatusError, Reason: "the query failed with SQLSTATE " + code}, nil
+	return Output{Name: name, Status: StatusError, Reason: "the query failed with " + failureCode(err)}, nil
+}
+
+// failureCode names a failure by the code its engine gave it, never by its
+// message.
+func failureCode(err error) string {
+	var pgErr *pgconn.PgError
+	var myErr *mysql.MySQLError
+	switch {
+	case errors.As(err, &pgErr) && pgErr.Code != "":
+		return "SQLSTATE " + pgErr.Code
+	case errors.As(err, &myErr):
+		return fmt.Sprintf("MySQL error %d", myErr.Number)
+	default:
+		return "SQLSTATE unknown"
+	}
 }
 
 var errTimedOut = errors.New("the read of the database timed out")
@@ -280,6 +266,7 @@ var errTimedOut = errors.New("the read of the database timed out")
 // not copied: it can name the host, the user and the address of the connection.
 func connectError(err error) error {
 	var pgErr *pgconn.PgError
+	var myErr *mysql.MySQLError
 	switch {
 	case errors.Is(err, errBadConnection):
 		return errBadConnection
@@ -289,6 +276,10 @@ func connectError(err error) error {
 		return errors.New("the database refused the admin credentials")
 	case errors.As(err, &pgErr):
 		return fmt.Errorf("the database refused the connection with SQLSTATE %s", pgErr.Code)
+	case errors.As(err, &myErr) && (myErr.Number == 1045 || myErr.Number == 1044):
+		return errors.New("the database refused the admin credentials")
+	case errors.As(err, &myErr):
+		return fmt.Errorf("the database refused the connection with MySQL error %d", myErr.Number)
 	default:
 		return errors.New("the database could not be reached")
 	}

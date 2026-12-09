@@ -167,6 +167,7 @@ func run() error {
 			Alerts:           alerts,
 			Sixta: map[string]sixtainputs.Collector{
 				sixtainputs.EnginePostgreSQL: sixtainputs.NewPostgreSQL(),
+				sixtainputs.EngineMySQL:      sixtainputs.NewMySQL(),
 			},
 		}
 		if environment != nil {
