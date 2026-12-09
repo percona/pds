@@ -69,6 +69,33 @@ func TestAnOutputWithNoWholeRowWithinTheCapIsEmptied(t *testing.T) {
 	assert.True(t, in.Outputs[0].Truncated)
 }
 
+func TestHalveKeepsTheFirstWholeRowsOfEachOutputAndSaysSo(t *testing.T) {
+	in := Inputs{Outputs: []Output{
+		{Name: OutputStatementStats, Status: StatusOK, Text: rows(100, 100)},
+		{Name: OutputSettings, Status: StatusUnavailable, Reason: "not installed"},
+	}}
+	before := len(in.Outputs[0].Text)
+
+	in.Halve()
+
+	out := in.Outputs[0]
+	assert.True(t, out.Truncated)
+	assert.LessOrEqual(t, len(out.Text), before/2)
+	assert.Greater(t, len(out.Text), before/4)
+	assert.True(t, strings.HasSuffix(out.Text, "\n"), "the cut falls on a row boundary")
+	assert.True(t, strings.HasPrefix(out.Text, "header\n"), "the header row survives")
+	assert.False(t, in.Outputs[1].Truncated, "an output with no text has nothing to cut")
+}
+
+func TestHalveLeavesAnOutputWithOneRowWhole(t *testing.T) {
+	in := Inputs{Outputs: []Output{{Name: OutputSettings, Status: StatusOK, Text: "header\n"}}}
+
+	in.Halve()
+
+	assert.Equal(t, "header\n", in.Outputs[0].Text)
+	assert.False(t, in.Outputs[0].Truncated)
+}
+
 func TestOnlyTheThreeReadsAreValid(t *testing.T) {
 	for _, read := range []Read{ReadHealth, ReadDigest, ReadDiagnose} {
 		assert.True(t, read.Valid(), read)

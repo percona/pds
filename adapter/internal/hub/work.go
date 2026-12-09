@@ -495,6 +495,26 @@ func (q *WorkQueue) Pending(environment string) int {
 	return len(q.items[environment]) + len(q.inflight[environment])
 }
 
+// Lookup returns the item with this id, queued or out with the environment's
+// agent. An acknowledged item is gone.
+func (q *WorkQueue) Lookup(environment, id string) (Work, bool) {
+	q.mu.Lock()
+	defer q.mu.Unlock()
+
+	for _, item := range q.items[environment] {
+		if item.ID == id {
+			return item, true
+		}
+	}
+	for _, item := range q.inflight[environment] {
+		if item.work.ID == id {
+			return item.work, true
+		}
+	}
+
+	return Work{}, false
+}
+
 func sameWork(a, b Work) bool {
 	if a.Kind != b.Kind || a.Database != b.Database || a.BackupID != b.BackupID ||
 		a.Window != b.Window || a.Read != b.Read {

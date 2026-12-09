@@ -1396,6 +1396,29 @@ still open old rows.
   one place, `service.Sixta.CallTool`, which also disables the connection when
   Sixta refuses the token, and it never appears in a response, a log line or an
   Activity row.
+- A Sixta read goes through one pipeline, `service.SixtaReads`. `QueueCollect`
+  puts a `sixta_collect` item for a PostgreSQL or MySQL database on the
+  environment's queue, only while the preview is on and the Organization's
+  connection is enabled. The agent answers on a heartbeat, and the heartbeat
+  route resolves the result against the queue (`hub.Service.SixtaCollections`,
+  before the beat acknowledges the item) and hands it to `Collected`, which calls
+  Connect in the background with the plan registered for that read. The hub keeps
+  only what Sixta answers, never the inputs: one `hub_sixta_reads` row for each
+  Team, database and kind (health, digest or alert) holding the findings, the
+  report, the worst severity, when it was read and when each finding was first
+  seen. The next read of a kind replaces its row, a finding that is still there
+  keeps its first-seen time, and the row goes when a heartbeat stops listing the
+  database, on Disable and Disconnect, when the token is refused and when the
+  Organization is deleted. Each read leaves one History line of kind `sixta`.
+  A 409, a 429, a 5xx or a refused payload skips the read until the next event
+  (a payload Sixta calls too large is tried once more with half the rows), is
+  logged and never shown, and the row of the last good read stays; a 401 disables
+  the connection. `GET /api/databases/{environment}/{namespace}.{name}/sixta`
+  answers `findings` (the latest of every kind, worst first, each with `kind`,
+  `severity`, `firstSeen` and `readAt`) and `reads` (each kind's `report`,
+  `findingCount`, `synthesis`, and `resumesAt` and `talkToSixtaUrl` when full
+  reads ran out), 501 while the preview is off and 404 for another Team's
+  database.
 - A provisioning run is the record of one create, upgrade, rebuild or delete of a
   managed environment: ordered steps with a status, an attempt count and a safe
   failure sentence, written before a step starts and after it ends. It never holds

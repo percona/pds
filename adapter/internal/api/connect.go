@@ -489,6 +489,9 @@ func (s *Server) handleHeartbeat(w http.ResponseWriter, r *http.Request) {
 	beat.SecretResults = nil
 
 	prev := hubSvc.LastInstances(name)
+	// The queue says which database and read a finished collection is for, and
+	// forgets the item once the beat acknowledges it.
+	collections := hubSvc.SixtaCollections(name, beat.Results)
 	// authorizeAgent already rejected a token that does not cover this environment.
 	// The callback below checks again while the heartbeat is accepted.
 	if err := s.observeHeartbeat(r.Context(), beat, prev); err != nil {
@@ -510,6 +513,7 @@ func (s *Server) handleHeartbeat(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	hubSvc.DeliverSecretResults(name, secretResults)
+	s.settleSixtaReads(r.Context(), beat, prev, collections)
 	s.recordSupportEvents(r.Context(), name, hubSvc.TakeSupportEvents(name))
 	Respond(w, r, hub.HeartbeatReply{Work: work, Secrets: hubSvc.TakeSecretRequests(name)}, nil)
 }

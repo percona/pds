@@ -223,6 +223,7 @@ func run() error {
 		Support:             support,
 		Connections:         connections,
 		Sixta:               sixtaConnection,
+		SixtaReads:          newSixtaReads(sixtaConnection, state, activity, flags),
 		CloudConnections:    cloudConnections,
 		ManagedEnvironments: managedEnvironments,
 		Managed:             managedManager,
@@ -346,7 +347,23 @@ func newSixtaService(cfg config.Config, state *store.Lazy, activity *service.Act
 		return nil, fmt.Errorf("SIXTA_CONNECT_URL: %w", err)
 	}
 
-	return service.NewSixta(state.Sixta(), client, activity, service.SixtaOptions{Partner: cfg.SixtaPartnerConfigured()}), nil
+	return service.NewSixta(state.Sixta(), client, activity, service.SixtaOptions{
+		Partner: cfg.SixtaPartnerConfigured(), PurgeReads: state.SixtaReads().DeleteOrganization,
+	}), nil
+}
+
+// newSixtaReads builds the pipeline that stores what Sixta finds on databases and
+// serves it. It is nil wherever the connection service is. It carries no plan
+// yet: a read is queued and stored only once its event gives the Connect calls
+// that read its inputs, in SixtaReadsOptions.Calls.
+func newSixtaReads(connection *service.Sixta, state *store.Lazy, activity *service.Activity, flags *features.Set) *service.SixtaReads {
+	if connection == nil {
+		return nil
+	}
+
+	return service.NewSixtaReads(connection, state.SixtaReads(), activity, service.SixtaReadsOptions{
+		Enabled: func(ctx context.Context) bool { return flags.Enabled(ctx, features.Sixta) },
+	})
 }
 
 // newCloudConnections builds the cloud connection service and starts its

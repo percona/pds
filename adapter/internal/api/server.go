@@ -56,6 +56,9 @@ type Deps struct {
 	// Sixta connects an Organization to Sixta. It is nil where the control plane
 	// has no database to keep the connection in, and its routes then answer 501.
 	Sixta *service.Sixta
+	// SixtaReads stores what Sixta finds on a database and serves it. It is nil
+	// where Sixta is, and its route then answers 501.
+	SixtaReads *service.SixtaReads
 
 	// Chat runs environment chat. Provider keys are checked per request in Reply.
 	Chat *service.Chat
@@ -144,6 +147,7 @@ type Server struct {
 	support         *service.Support
 	connections     *service.Connections
 	sixta           *service.Sixta
+	sixtaReads      *service.SixtaReads
 	cloud           *service.CloudConnections
 	managedCreate   *managed.Environments
 	managed         *managed.Manager
@@ -195,6 +199,7 @@ func NewServer(deps Deps) *Server {
 		support:         deps.Support,
 		connections:     deps.Connections,
 		sixta:           deps.Sixta,
+		sixtaReads:      deps.SixtaReads,
 		cloud:           deps.CloudConnections,
 		managedCreate:   deps.ManagedEnvironments,
 		managed:         deps.Managed,
@@ -438,6 +443,7 @@ func NewServer(deps Deps) *Server {
 					database.Get("/history", s.handleDatabaseHistory)
 					database.Get("/usage", s.handleDatabaseUsage)
 					database.Get("/alerts", s.handleDatabaseAlerts)
+					database.With(s.requireFeature(features.Sixta)).Get("/sixta", s.handleDatabaseSixta)
 				})
 			})
 		})

@@ -1,11 +1,16 @@
 package api
 
 import (
+	"context"
 	"errors"
+	"log/slog"
 	"net/http"
+	"strings"
 
 	"github.com/percona/pds/adapter/internal/auth"
+	"github.com/percona/pds/adapter/internal/engine"
 	"github.com/percona/pds/adapter/internal/features"
+	"github.com/percona/pds/adapter/internal/hub"
 	"github.com/percona/pds/adapter/internal/service"
 	"github.com/percona/pds/adapter/internal/store"
 )
@@ -124,6 +129,84 @@ func (s *Server) handleSixtaDisconnect(w http.ResponseWriter, r *http.Request) {
 	}
 
 	s.sixtaStatus(w, r, scope.OrganizationID, s.sixta.Disconnect(r.Context(), scope.OrganizationID))
+}
+
+// handleDatabaseSixta serves what Sixta last found on a database of the Team the
+// request acts in. A database of another Team is not found, as on every
+// database route.
+func (s *Server) handleDatabaseSixta(w http.ResponseWriter, r *http.Request) {
+	if s.sixtaReads == nil {
+		Respond(w, r, nil, sixtaError(service.ErrSixtaUnavailable))
+
+		return
+	}
+
+	id := databaseID(r)
+	if err := s.requireLiveDatabase(r, id); err != nil {
+		Respond(w, r, nil, err)
+
+		return
+	}
+
+	reads, err := s.sixtaReads.Latest(r.Context(), id)
+	if err != nil {
+		Respond(w, r, nil, sixtaError(err))
+
+		return
+	}
+
+	Respond(w, r, reads, nil)
+}
+
+// settleSixtaReads is what a beat does to Sixta's reads once it is accepted: the
+// collections it finished are stored in the background, and the reads of
+// databases it no longer lists are deleted with them. A beat that could not list
+// databases says nothing about them, so it deletes nothing.
+func (s *Server) settleSixtaReads(ctx context.Context, beat hub.Heartbeat, prev []engine.Instance, collections []hub.SixtaCollection) {
+	if s.sixtaReads == nil {
+		return
+	}
+	if beat.OmitInstances {
+		s.sixtaReads.Collected(ctx, collections)
+
+		return
+	}
+
+	listed := listedDatabases(beat.Environment, beat.Namespace, beat.Instances)
+	var kept []hub.SixtaCollection
+	for _, c := range collections {
+		if _, ok := listed[c.DatabaseID]; ok {
+			kept = append(kept, c)
+		}
+	}
+	s.sixtaReads.Collected(ctx, kept)
+
+	var gone []string
+	for id := range listedDatabases(beat.Environment, beat.Namespace, prev) {
+		if _, ok := listed[id]; !ok {
+			gone = append(gone, id)
+		}
+	}
+	if err := s.sixtaReads.Forget(ctx, gone); err != nil {
+		s.logger.WarnContext(ctx, "the sixta reads of deleted databases were not deleted",
+			slog.String("environment", beat.Environment), slog.String("error", err.Error()))
+	}
+}
+
+// listedDatabases is the ids of the databases an instance list names.
+func listedDatabases(environment, defaultNamespace string, instances []engine.Instance) map[string]struct{} {
+	out := make(map[string]struct{}, len(instances))
+	for _, inst := range instances {
+		name, namespace := strings.TrimSpace(inst.Name), strings.TrimSpace(inst.Namespace)
+		if namespace == "" {
+			namespace = strings.TrimSpace(defaultNamespace)
+		}
+		if name != "" && namespace != "" {
+			out[hub.JoinID(environment, namespace, name)] = struct{}{}
+		}
+	}
+
+	return out
 }
 
 // sixtaStatusOf reads the state the Connections page shows. It is nil while the
