@@ -53,6 +53,10 @@ type Deps struct {
 	// Connections stores UI-pasted ServiceNow and Anthropic credentials.
 	Connections *service.Connections
 
+	// Sixta connects an Organization to Sixta. It is nil where the control plane
+	// has no database to keep the connection in, and its routes then answer 501.
+	Sixta *service.Sixta
+
 	// Chat runs environment chat. Provider keys are checked per request in Reply.
 	Chat *service.Chat
 
@@ -139,6 +143,7 @@ type Server struct {
 	metrics         *service.Metrics
 	support         *service.Support
 	connections     *service.Connections
+	sixta           *service.Sixta
 	cloud           *service.CloudConnections
 	managedCreate   *managed.Environments
 	managed         *managed.Manager
@@ -189,6 +194,7 @@ func NewServer(deps Deps) *Server {
 		metrics:         deps.Metrics,
 		support:         deps.Support,
 		connections:     deps.Connections,
+		sixta:           deps.Sixta,
 		cloud:           deps.CloudConnections,
 		managedCreate:   deps.ManagedEnvironments,
 		managed:         deps.Managed,
@@ -360,6 +366,19 @@ func NewServer(deps Deps) *Server {
 					writes.Put("/connections/assistant", s.handlePutAssistant)
 					writes.Put("/connections/cursor", s.handlePutCursor)
 					writes.Delete("/connections/{kind}", s.handleDeleteConnection)
+
+					// The technical preview of Sixta. It is off by default, and its
+					// writes are an admin's.
+					writes.Group(func(sixta chi.Router) {
+						sixta.Use(s.requireFeature(features.Sixta))
+
+						sixta.Post("/connections/sixta/enable", s.handleSixtaEnable)
+						sixta.Post("/connections/sixta/pause", s.handleSixtaPause)
+						sixta.Post("/connections/sixta/resume", s.handleSixtaResume)
+						sixta.Post("/connections/sixta/disable", s.handleSixtaDisable)
+						sixta.Put("/connections/sixta/token", s.handleSixtaPasteToken)
+						sixta.Delete("/connections/sixta", s.handleSixtaDisconnect)
+					})
 				})
 			})
 

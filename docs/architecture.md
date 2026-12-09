@@ -1385,6 +1385,17 @@ still open old rows.
 - A release serves one named Organization, or every Organization when
   `adapter.state.organization` is `*`. Each row is keyed by Team, and connections by Organization, and a request for
   another Organization's id answers 404.
+- An Organization's Sixta connection is one row: its state (enabled, paused or
+  disabled; no row is not connected), where the token came from (the partner API
+  or a paste), the token sealed like any connection secret, the latest
+  allowance Sixta reported, and who enabled it. The `sixta` surface flag is off
+  by default. Only the Percona-hosted control plane has `SIXTA_PARTNER_CREDENTIAL`,
+  read from a Secret, and there Enable, Pause, Resume and Disable call Sixta's
+  partner API. Without it an admin pastes a token and can only disconnect it.
+  `SIXTA_CONNECT_URL` points the client at another Connect. The token is read in
+  one place, `service.Sixta.CallTool`, which also disables the connection when
+  Sixta refuses the token, and it never appears in a response, a log line or an
+  Activity row.
 - A provisioning run is the record of one create, upgrade, rebuild or delete of a
   managed environment: ordered steps with a status, an attempt count and a safe
   failure sentence, written before a step starts and after it ends. It never holds

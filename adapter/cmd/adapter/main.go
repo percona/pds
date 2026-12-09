@@ -24,6 +24,7 @@ import (
 	"github.com/percona/pds/adapter/internal/client/kube"
 	"github.com/percona/pds/adapter/internal/client/pmm"
 	"github.com/percona/pds/adapter/internal/client/ses"
+	"github.com/percona/pds/adapter/internal/client/sixta"
 	"github.com/percona/pds/adapter/internal/client/tailnet"
 	"github.com/percona/pds/adapter/internal/config"
 	"github.com/percona/pds/adapter/internal/engine"
@@ -197,6 +198,11 @@ func run() error {
 		return err
 	}
 
+	sixtaConnection, err := newSixtaService(cfg, state, activity)
+	if err != nil {
+		return err
+	}
+
 	managedEnvironments, managedManager, err := newManagedEnvironments(ctx, cfg, db, cloudConnections, databases, logger)
 	if err != nil {
 		return err
@@ -211,6 +217,7 @@ func run() error {
 		Metrics:             metrics,
 		Support:             support,
 		Connections:         connections,
+		Sixta:               sixtaConnection,
 		CloudConnections:    cloudConnections,
 		ManagedEnvironments: managedEnvironments,
 		Managed:             managedManager,
@@ -314,6 +321,27 @@ func storeReadyChecker(db *store.Starter) api.ReadyChecker {
 	}
 
 	return db
+}
+
+// newSixtaService builds the service that connects an Organization to Sixta. It
+// is nil without a database, because the connection and its sealed token are
+// kept there, and the routes then answer 501. Whether the preview is on is the
+// flag's to decide, so a deployment that leaves it off still has the service
+// for an Organization that is deleted while connected.
+//
+// The partner credential is what makes this the Percona-hosted control plane.
+// Without it an admin pastes a token.
+func newSixtaService(cfg config.Config, state *store.Lazy, activity *service.Activity) (*service.Sixta, error) {
+	if state == nil {
+		return nil, nil
+	}
+
+	client, err := sixta.New(sixta.Options{BaseURL: cfg.SixtaConnectURL, PartnerCredential: cfg.SixtaPartnerCredential})
+	if err != nil {
+		return nil, fmt.Errorf("SIXTA_CONNECT_URL: %w", err)
+	}
+
+	return service.NewSixta(state.Sixta(), client, activity, service.SixtaOptions{Partner: cfg.SixtaPartnerConfigured()}), nil
 }
 
 // newCloudConnections builds the cloud connection service and starts its
