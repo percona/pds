@@ -8,6 +8,7 @@ package sixtainputs
 
 import (
 	"context"
+	"fmt"
 	"strings"
 	"time"
 )
@@ -41,6 +42,9 @@ const (
 	OutputTableStats       = "table_stats"
 	OutputStatementStats   = "statement_stats"
 	OutputCatalogDDL       = "catalog_ddl"
+	// OutputInnoDBStatus is MySQL's counterpart of the transaction ID age: the
+	// history list length and the storage engine's memory, log and file sections.
+	OutputInnoDBStatus = "innodb_status"
 )
 
 // Status says what became of one output.
@@ -87,6 +91,37 @@ type Collector interface {
 	// text is safe to report. A query that fails or a feature the database lacks
 	// is an Output status, not an error.
 	Collect(ctx context.Context, connection string, read Read) (*Inputs, error)
+}
+
+// collect is every collector's Collect: it refuses an unknown read, opens a
+// session only when the read has steps, and runs each step in order. A read with
+// no steps opens no connection.
+func collect(ctx context.Context, engine string, open func(ctx context.Context, connection string) (session, error),
+	connection string, read Read, steps []step) (*Inputs, error) {
+	if !read.Valid() {
+		return nil, fmt.Errorf("sixta read %q is not one of health, digest or diagnose", read)
+	}
+	in := &Inputs{Engine: engine, Read: read, At: time.Now().UTC(), Outputs: []Output{}}
+	if len(steps) == 0 {
+		return in, nil
+	}
+
+	s, err := open(ctx, connection)
+	if err != nil {
+		return nil, connectError(err)
+	}
+	defer s.close(ctx)
+
+	for _, step := range steps {
+		out, err := step(ctx, s)
+		if err != nil {
+			return nil, err
+		}
+		in.Outputs = append(in.Outputs, out)
+	}
+	in.Cap()
+
+	return in, nil
 }
 
 // The caps keep a result inside the heartbeat's body, which instances and alerts
