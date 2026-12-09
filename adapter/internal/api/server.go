@@ -148,6 +148,7 @@ type Server struct {
 	connections     *service.Connections
 	sixta           *service.Sixta
 	sixtaReads      *service.SixtaReads
+	sixtaAlerts     *service.SixtaAlerts
 	cloud           *service.CloudConnections
 	managedCreate   *managed.Environments
 	managed         *managed.Manager
@@ -217,6 +218,9 @@ func NewServer(deps Deps) *Server {
 		oauth:           deps.OAuth,
 		mcp:             deps.MCP,
 		tokenTeams:      deps.TokenTeams,
+	}
+	if deps.SixtaReads != nil {
+		s.sixtaAlerts = service.NewSixtaAlerts(deps.SixtaReads, deps.Activity, nil)
 	}
 
 	s.router.Use(RequestID)

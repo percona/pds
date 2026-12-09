@@ -46,7 +46,11 @@ func (s *Service) SixtaCollections(environment string, results []WorkResult) []S
 		if !found || item.Kind != WorkSixtaCollect || item.Read != result.Inputs.Read {
 			continue
 		}
-		out = append(out, SixtaCollection{DatabaseID: environment + "/" + item.Database, Read: item.Read, Inputs: result.Inputs})
+		databaseID := environment + "/" + item.Database
+		if item.Read == sixtainputs.ReadDiagnose {
+			s.withSymptom(databaseID, result.Inputs)
+		}
+		out = append(out, SixtaCollection{DatabaseID: databaseID, Read: item.Read, Inputs: result.Inputs})
 	}
 
 	return out

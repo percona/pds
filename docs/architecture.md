@@ -1419,6 +1419,20 @@ still open old rows.
   `findingCount`, `synthesis`, and `resumesAt` and `talkToSixtaUrl` when full
   reads ran out), 501 while the preview is off and 404 for another Team's
   database.
+- An alert read (`sixta_diagnose`, kept as the `alert` kind) is queued by
+  `service.SixtaAlerts`, which the heartbeat route calls once a beat is
+  accepted. It keeps, for each Team and environment, which firing alerts it has
+  seen, by fingerprint and start time. An alert it has not seen starts a read,
+  and one still firing an hour after it started gets one more. A repeat
+  notification, a resolve, a beat on which monitoring could not be read and a
+  list the agent cut short never start one. On the first reading after a restart
+  only an alert that started in the last ten minutes counts as new. The agent
+  reads the last hour of the database's PMM series at a one minute step as a
+  `metric_series` output, with no connection to the database. The control plane
+  writes the symptom (the alert line, the backup schedule and the last day's
+  changes from History, at most 2,000 characters) onto the collection as a
+  `symptom` output when it comes back, and drops any output of that name an
+  agent sends.
 - A provisioning run is the record of one create, upgrade, rebuild or delete of a
   managed environment: ordered steps with a status, an attempt count and a safe
   failure sentence, written before a step starts and after it ends. It never holds

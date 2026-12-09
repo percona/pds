@@ -96,6 +96,10 @@ type Options struct {
 	// Sixta collects Sixta's inputs from a database, by engine id. An engine with
 	// no collector is answered with an error, so the hub stops holding the item.
 	Sixta map[string]sixtainputs.Collector
+	// SixtaSeries reads the last hour of a database's monitoring series for an
+	// alert read. Nil means this environment has no PMM, and the read goes with
+	// the symptom alone.
+	SixtaSeries func(ctx context.Context, item engine.Instance) (sixtainputs.Output, error)
 	// Release reads the pds HelmRelease the control plane keeps in Git for this
 	// environment. Nil means the environment has none, as a connected one does,
 	// and the beat carries no release.

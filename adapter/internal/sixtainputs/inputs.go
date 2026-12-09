@@ -45,6 +45,12 @@ const (
 	// OutputInnoDBStatus is MySQL's counterpart of the transaction ID age: the
 	// history list length and the storage engine's memory, log and file sections.
 	OutputInnoDBStatus = "innodb_status"
+	// OutputMetricSeries is the hour of monitoring series an alert read sends,
+	// one row a minute. The agent reads it from monitoring, not from the database.
+	OutputMetricSeries = "metric_series"
+	// OutputSymptom is what an alert read is about. The control plane writes it,
+	// never an agent.
+	OutputSymptom = "symptom"
 )
 
 // Status says what became of one output.
