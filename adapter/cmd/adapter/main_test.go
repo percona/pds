@@ -587,6 +587,18 @@ func TestSixtaIsBuiltOnTheDatabaseWithOrWithoutAPartnerCredential(t *testing.T) 
 	}
 }
 
+func TestSixtaReadsAreBuiltOnlyWhereTheConnectionIs(t *testing.T) {
+	flags, err := features.New(nil)
+	require.NoError(t, err)
+	t.Cleanup(func() { _ = flags.Close(t.Context()) })
+
+	assert.Nil(t, newSixtaReads(nil, store.NewLazy(nil, 0, nil), nil, flags))
+
+	connection, err := newSixtaService(config.Config{}, store.NewLazy(nil, 0, nil), nil)
+	require.NoError(t, err)
+	assert.NotNil(t, newSixtaReads(connection, store.NewLazy(nil, 0, nil), nil, flags))
+}
+
 func TestSixtaRefusesAConnectURLThatWouldSendTheTokenInTheClear(t *testing.T) {
 	_, err := newSixtaService(config.Config{
 		SixtaPartnerCredential: "partner-secret", SixtaConnectURL: "http://connect.sixta.example",

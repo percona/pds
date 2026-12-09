@@ -150,6 +150,19 @@ func (in *Inputs) Cap() {
 	}
 }
 
+// Halve keeps the first half of each output's rows, for the one retry Sixta's
+// payload limit earns. An output with a single row is left whole: there is no
+// smaller read to send.
+func (in *Inputs) Halve() {
+	for i := range in.Outputs {
+		out := &in.Outputs[i]
+		if text, cut := truncateRows(out.Text, len(out.Text)/2); cut && text != "" {
+			out.Text = text
+			out.Truncated = true
+		}
+	}
+}
+
 // truncateRows keeps whole lines of text up to limit bytes.
 func truncateRows(text string, limit int) (string, bool) {
 	if len(text) <= limit {

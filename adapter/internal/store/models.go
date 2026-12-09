@@ -477,6 +477,7 @@ func Models() []any {
 		&ProvisioningStep{},
 		&ManagedEnvironment{},
 		&SixtaConnection{},
+		&SixtaRead{},
 	}
 }
 

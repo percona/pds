@@ -8,6 +8,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"github.com/percona/pds/adapter/internal/engine"
 	"github.com/percona/pds/adapter/internal/hub"
 	"github.com/percona/pds/adapter/internal/sixtainputs"
 )
@@ -72,4 +73,82 @@ func TestTheInventoryDoesNotKeepSixtaInputs(t *testing.T) {
 	require.Len(t, snapshot.Results, 2)
 	assert.Nil(t, snapshot.Results[0].Inputs)
 	assert.Equal(t, "the database could not be reached", snapshot.Results[1].Error, "the rest of a result is kept")
+}
+
+func TestQueueSixtaCollectAsksTheEnvironmentOnceForEachRead(t *testing.T) {
+	svc, _, _ := newHub(t)
+
+	require.NoError(t, svc.QueueSixtaCollect("spoke-a/pds.orders", sixtainputs.ReadDigest))
+	require.NoError(t, svc.QueueSixtaCollect("spoke-a/pds.orders", sixtainputs.ReadDigest))
+	require.NoError(t, svc.QueueSixtaCollect("spoke-a/pds.orders", sixtainputs.ReadHealth))
+
+	work := svc.TakeWork("spoke-a")
+	require.Len(t, work, 2)
+	for _, item := range work {
+		assert.Equal(t, hub.WorkSixtaCollect, item.Kind)
+		assert.Equal(t, "pds.orders", item.Database, "the agent finds the instance by namespace.name")
+	}
+	assert.Equal(t, sixtainputs.ReadDigest, work[0].Read)
+	assert.Equal(t, sixtainputs.ReadHealth, work[1].Read)
+}
+
+func TestQueueSixtaCollectRefusesAnIdWithNoEnvironmentAndAReadNobodyKnows(t *testing.T) {
+	svc, _, _ := newHub(t)
+
+	require.Error(t, svc.QueueSixtaCollect("pds.orders", sixtainputs.ReadHealth))
+	require.Error(t, svc.QueueSixtaCollect("spoke-a/pds.orders", sixtainputs.Read("investigate")))
+	assert.Empty(t, svc.TakeWork("spoke-a"))
+}
+
+func collectResult(id string, read sixtainputs.Read) hub.WorkResult {
+	return hub.WorkResult{ID: id, Inputs: &sixtainputs.Inputs{Engine: "postgresql", Read: read}}
+}
+
+func TestSixtaCollectionsNamesTheDatabaseAndReadFromTheQueuedItem(t *testing.T) {
+	svc, _, _ := newHub(t)
+	require.NoError(t, svc.QueueSixtaCollect("spoke-a/pds.orders", sixtainputs.ReadDigest))
+	work := svc.TakeWork("spoke-a")
+	require.Len(t, work, 1)
+
+	got := svc.SixtaCollections("spoke-a", []hub.WorkResult{collectResult(work[0].ID, sixtainputs.ReadDigest)})
+
+	require.Len(t, got, 1)
+	assert.Equal(t, "spoke-a/pds.orders", got[0].DatabaseID)
+	assert.Equal(t, sixtainputs.ReadDigest, got[0].Read)
+	assert.Equal(t, "postgresql", got[0].Inputs.Engine)
+}
+
+func TestSixtaCollectionsTrustsTheQueueAndNotTheAgentsAnswer(t *testing.T) {
+	svc, _, _ := newHub(t)
+	require.NoError(t, svc.QueueSixtaCollect("spoke-a/pds.orders", sixtainputs.ReadDigest))
+	require.NoError(t, svc.QueueSixtaCollect("spoke-a/pds.users", sixtainputs.ReadHealth))
+	work := svc.TakeWork("spoke-a")
+	require.Len(t, work, 2)
+
+	failed := collectResult(work[1].ID, sixtainputs.ReadHealth)
+	failed.Error = "the database could not be reached"
+	results := []hub.WorkResult{
+		collectResult(work[0].ID, sixtainputs.ReadHealth), // not the read that was asked for
+		failed, // the agent said it failed
+		collectResult("wrk_unknown", sixtainputs.ReadDigest), // never queued here
+		{ID: work[0].ID}, // no inputs
+	}
+
+	assert.Empty(t, svc.SixtaCollections("spoke-a", results))
+	assert.Empty(t, svc.SixtaCollections("spoke-b", []hub.WorkResult{collectResult(work[0].ID, sixtainputs.ReadDigest)}),
+		"another environment's queue is not searched")
+}
+
+func TestSixtaCollectionsIgnoresAnItemOfAnotherKind(t *testing.T) {
+	svc, _, inv := newHub(t)
+	inv.ApplyHeartbeat(hub.Heartbeat{
+		Environment: "spoke-a", Namespace: "pds", At: time.Date(2026, 9, 8, 12, 0, 0, 0, time.UTC),
+		Instances: []engine.Instance{{ID: "spoke-a/pds.orders", Name: "orders", Namespace: "pds", Environment: "spoke-a"}},
+	})
+	_, err := svc.Backup(t.Context(), "spoke-a/pds.orders")
+	require.NoError(t, err)
+	work := svc.TakeWork("spoke-a")
+	require.Len(t, work, 1)
+
+	assert.Empty(t, svc.SixtaCollections("spoke-a", []hub.WorkResult{collectResult(work[0].ID, sixtainputs.ReadHealth)}))
 }
