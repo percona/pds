@@ -10,7 +10,13 @@ export type ActivityAction =
   | "connection.delete"
   | "monitoring.password-read"
   | "database.credential-read"
-  | "agent.revoke";
+  | "agent.revoke"
+  | "sixta.enable"
+  | "sixta.pause"
+  | "sixta.resume"
+  | "sixta.disable"
+  | "sixta.paste"
+  | "sixta.disconnect";
 
 /** The client kinds the adapter records. Anything else renders as its raw value. */
 export type ActivityClient = "mcp" | "chat";
