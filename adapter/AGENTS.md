@@ -27,6 +27,7 @@ another module needs to import something. Tests sit next to the code.
 | `internal/features` | Which surfaces this release serves. A deleted surface's flag is ignored for one release, with one warning, then refused |
 | `internal/oauth` | The pure rules of the agent authorization server: PKCE, redirect URI matching, scopes, resource identifiers, names clients give themselves, and which addresses a fetch may reach |
 | `internal/mcp` | The registry of MCP tools, instructions and prompts for the Chat and `/mcp`. A tool serves the API's own request through the router in process, as the caller |
+| `internal/sixtainputs` | What Sixta reads from a database: one collector per engine behind one result envelope, run by the agent. Every statement is a fixed constant, runs in a read-only transaction, and returns named fields only |
 | `internal/log` | The `slog` logger and the handler that strips credentials |
 | `internal/platform` | Kubernetes event facts the heartbeat and timelines read |
 

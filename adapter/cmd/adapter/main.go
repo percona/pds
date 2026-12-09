@@ -34,6 +34,7 @@ import (
 	"github.com/percona/pds/adapter/internal/log"
 	"github.com/percona/pds/adapter/internal/mcp"
 	"github.com/percona/pds/adapter/internal/service"
+	"github.com/percona/pds/adapter/internal/sixtainputs"
 	"github.com/percona/pds/adapter/internal/store"
 )
 
@@ -163,6 +164,9 @@ func run() error {
 			MonitoringExists: monitoringExists(everestClient, cfg.EverestNamespace, cfg.EverestMonitoringConfig),
 			Monitor:          agentMonitor(metrics, logger),
 			Alerts:           alerts,
+			Sixta: map[string]sixtainputs.Collector{
+				sixtainputs.EnginePostgreSQL: sixtainputs.NewPostgreSQL(),
+			},
 		}
 		if environment != nil {
 			if opts, err = environmentOptions(ctx, cfg, environment, logger, opts); err != nil {
