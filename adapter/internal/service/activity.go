@@ -93,6 +93,12 @@ const (
 	ActionEnvironmentDefer       = "environment.defer"
 	ActionEnvironmentWindow      = "environment.maintenance-window"
 	ActionCloudConnectionRemove  = "cloud_connection.remove"
+	ActionSixtaEnable            = "sixta.enable"
+	ActionSixtaPause             = "sixta.pause"
+	ActionSixtaResume            = "sixta.resume"
+	ActionSixtaDisable           = "sixta.disable"
+	ActionSixtaPaste             = "sixta.paste"
+	ActionSixtaDisconnect        = "sixta.disconnect"
 )
 
 // Resource kinds an event can point at. The detail view follows the pointer

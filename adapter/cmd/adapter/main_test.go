@@ -566,6 +566,37 @@ func TestSurfaceFlagsLeaveTheOperatorsSetAsItWas(t *testing.T) {
 	assert.Equal(t, false, got[features.Chat])
 }
 
+func TestSixtaIsNotBuiltWithoutADatabase(t *testing.T) {
+	svc, err := newSixtaService(config.Config{}, nil, nil)
+
+	require.NoError(t, err)
+	assert.Nil(t, svc)
+}
+
+func TestSixtaIsBuiltOnTheDatabaseWithOrWithoutAPartnerCredential(t *testing.T) {
+	for name, cfg := range map[string]config.Config{
+		"self-hosted": {},
+		"hosted":      {SixtaPartnerCredential: "partner-secret", SixtaConnectURL: "https://connect.sixta.example"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			svc, err := newSixtaService(cfg, store.NewLazy(nil, 0, nil), nil)
+
+			require.NoError(t, err)
+			assert.NotNil(t, svc)
+		})
+	}
+}
+
+func TestSixtaRefusesAConnectURLThatWouldSendTheTokenInTheClear(t *testing.T) {
+	_, err := newSixtaService(config.Config{
+		SixtaPartnerCredential: "partner-secret", SixtaConnectURL: "http://connect.sixta.example",
+	}, store.NewLazy(nil, 0, nil), nil)
+
+	require.Error(t, err)
+	assert.Contains(t, err.Error(), "SIXTA_CONNECT_URL")
+	assert.NotContains(t, err.Error(), "partner-secret")
+}
+
 func TestCloudConnectionsStayOffWithoutAControlPlanePrincipal(t *testing.T) {
 	svc, err := newCloudConnections(t.Context(), config.Config{}, nil, slog.Default())
 
