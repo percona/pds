@@ -1,0 +1,130 @@
+// Package sixtainputs collects what Sixta reads from a database: fixed
+// read-only queries, run inside the environment, whose named outputs travel to
+// the control plane as one envelope. The control plane, not the agent, calls
+// Sixta with them. One Collector exists per engine and every collector answers
+// in the same envelope, so what the control plane stores and forwards does not
+// depend on the engine.
+package sixtainputs
+
+import (
+	"context"
+	"strings"
+	"time"
+)
+
+// Read is why inputs are collected, and so which outputs a collector returns.
+type Read string
+
+const (
+	// ReadHealth is the check on a new, scaled or restored database: its
+	// settings and its transaction ID age.
+	ReadHealth Read = "health"
+	// ReadDigest is the daily read of a busy database: settings, table
+	// statistics, statement statistics and the catalog's definitions.
+	ReadDigest Read = "digest"
+	// ReadDiagnose is the read at an alert. Its inputs are metric series from
+	// monitoring, not queries, so a collector selects nothing from the
+	// database for it.
+	ReadDiagnose Read = "diagnose"
+)
+
+// Valid reports whether r is a read a collector knows.
+func (r Read) Valid() bool {
+	return r == ReadHealth || r == ReadDigest || r == ReadDiagnose
+}
+
+// Names of the outputs an envelope carries. A name says what the text holds,
+// whatever engine produced it; an engine uses the names it has.
+const (
+	OutputSettings         = "settings"
+	OutputTransactionIDAge = "transaction_id_age"
+	OutputTableStats       = "table_stats"
+	OutputStatementStats   = "statement_stats"
+	OutputCatalogDDL       = "catalog_ddl"
+)
+
+// Status says what became of one output.
+type Status string
+
+const (
+	// StatusOK means the output was collected. Its text may be empty.
+	StatusOK Status = "ok"
+	// StatusUnavailable means the database does not have what the output reads,
+	// such as the statement statistics extension. Reason says what is missing.
+	StatusUnavailable Status = "unavailable"
+	// StatusError means the query for this output failed. Reason holds a fixed
+	// sentence and an error code, never text from the database.
+	StatusError Status = "error"
+)
+
+// Output is one named result of a fixed query set.
+type Output struct {
+	Name   string `json:"name"`
+	Status Status `json:"status"`
+	// Text is tabular: a header row, then one row per line, columns separated by
+	// a tab. A value never holds a tab or a line break.
+	Text string `json:"text,omitempty"`
+	// Reason says why a status is not ok.
+	Reason string `json:"reason,omitempty"`
+	// Truncated means rows were dropped to keep the output within its cap.
+	Truncated bool `json:"truncated,omitempty"`
+}
+
+// Inputs is the envelope every collector returns, and what the agent puts on a
+// work result. Nothing outside Outputs is read from the database.
+type Inputs struct {
+	Engine  string    `json:"engine"`
+	Read    Read      `json:"read"`
+	At      time.Time `json:"at"`
+	Outputs []Output  `json:"outputs"`
+}
+
+// Collector runs one engine's fixed queries against one database.
+type Collector interface {
+	// Collect returns the inputs of a read. connection is the database's
+	// connection string and carries its admin password: it is never logged,
+	// returned or put in an error. An error means nothing was collected and its
+	// text is safe to report. A query that fails or a feature the database lacks
+	// is an Output status, not an error.
+	Collect(ctx context.Context, connection string, read Read) (*Inputs, error)
+}
+
+// The caps keep a result inside the heartbeat's body, which instances and alerts
+// share.
+const (
+	// MaxOutputBytes is the most one output's text may hold.
+	MaxOutputBytes = 192 << 10
+	// MaxInputsBytes is the most all outputs' text together may hold.
+	MaxInputsBytes = 256 << 10
+)
+
+// Cap drops rows from the end of each output until it is within MaxOutputBytes,
+// and from later outputs until all of them are within MaxInputsBytes, and marks
+// each output it cut. Outputs are cut at a row boundary, so a row is whole or
+// absent.
+func (in *Inputs) Cap() {
+	remaining := MaxInputsBytes
+	for i := range in.Outputs {
+		out := &in.Outputs[i]
+		text, cut := truncateRows(out.Text, min(MaxOutputBytes, remaining))
+		if cut {
+			out.Text = text
+			out.Truncated = true
+		}
+		remaining -= len(out.Text)
+	}
+}
+
+// truncateRows keeps whole lines of text up to limit bytes.
+func truncateRows(text string, limit int) (string, bool) {
+	if len(text) <= limit {
+		return text, false
+	}
+	kept := text[:limit]
+	end := strings.LastIndexByte(kept, '\n')
+	if end < 0 {
+		return "", true
+	}
+
+	return kept[:end+1], true
+}
