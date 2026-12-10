@@ -91,11 +91,16 @@ func collectSixta(ctx context.Context, opts Options, item hub.Work) (*sixtainput
 	if !ok {
 		return nil, credential{}, fmt.Errorf("sixta reads are not collected from %s databases", found.Engine)
 	}
-	if found.Connection == nil || found.Connection.URI == "" {
-		return nil, credential{}, fmt.Errorf("database %s has no connection yet", item.Database)
-	}
 
-	uri := found.Connection.URI
+	// An alert read takes its series from monitoring and nothing from the
+	// database, so it neither needs nor reads the connection.
+	var uri string
+	if item.Read != sixtainputs.ReadDiagnose {
+		if found.Connection == nil || found.Connection.URI == "" {
+			return nil, credential{}, fmt.Errorf("database %s has no connection yet", item.Database)
+		}
+		uri = found.Connection.URI
+	}
 	used := credential{uri: uri}
 	if parsed, err := url.Parse(uri); err == nil && parsed.User != nil {
 		used.password, _ = parsed.User.Password()
@@ -104,8 +109,24 @@ func collectSixta(ctx context.Context, opts Options, item hub.Work) (*sixtainput
 	if err != nil {
 		return nil, used, err
 	}
+	if item.Read == sixtainputs.ReadDiagnose && opts.SixtaSeries != nil {
+		inputs.Outputs = append(inputs.Outputs, readSeries(ctx, opts, *found))
+		inputs.Cap()
+	}
 
 	return inputs, used, nil
+}
+
+// readSeries asks monitoring for the series of an alert read. The output says
+// whether monitoring could be read, and a failure is logged, so the read goes on
+// without the series.
+func readSeries(ctx context.Context, opts Options, item engine.Instance) sixtainputs.Output {
+	out, err := opts.SixtaSeries(ctx, item)
+	if err != nil {
+		opts.Logger.WarnContext(ctx, "sixta series read failed", slog.String("database", item.Name), slog.String("err", err.Error()))
+	}
+
+	return out
 }
 
 // hasInputs says whether any result carries Sixta inputs.

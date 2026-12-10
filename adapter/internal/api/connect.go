@@ -514,6 +514,7 @@ func (s *Server) handleHeartbeat(w http.ResponseWriter, r *http.Request) {
 	}
 	hubSvc.DeliverSecretResults(name, secretResults)
 	s.settleSixtaReads(r.Context(), beat, prev, collections)
+	s.sixtaAlerts.Observe(r.Context(), hubSvc, beat)
 	s.observeSixtaHealth(r.Context(), hubSvc, beat, prev)
 	s.recordSupportEvents(r.Context(), name, hubSvc.TakeSupportEvents(name))
 	Respond(w, r, hub.HeartbeatReply{Work: work, Secrets: hubSvc.TakeSecretRequests(name)}, nil)
