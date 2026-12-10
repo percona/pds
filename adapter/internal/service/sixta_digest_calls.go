@@ -8,18 +8,16 @@ import (
 	"github.com/percona/pds/adapter/internal/sixtainputs"
 )
 
-// The Connect tools of the daily digest and the arguments each reads. An
-// argument is named after the output of sixtainputs it carries, so the text a
-// collector made goes to Sixta unchanged, and every call also names the engine.
-// The tool and argument names are the control plane's reading of Sixta's guide
-// and change here and nowhere else.
+// The Connect tools of the daily digest besides the health check, which is the
+// health read's own call, and the arguments each reads. An argument is named
+// after the output of sixtainputs it carries, so the text a collector made goes
+// to Sixta unchanged, and every call also names the engine. The tool and
+// argument names are the control plane's reading of Sixta's guide and change
+// here and in sixta_health.go and nowhere else.
 const (
-	sixtaToolHealthCheck     = "sixta_health_check"
 	sixtaToolAnalyzeWorkload = "sixta_analyze_workload"
 	sixtaToolReviewIndexes   = "sixta_review_indexes"
 	sixtaToolDetectNPlusOne  = "sixta_detect_n_plus_one"
-
-	sixtaArgumentEngine = "engine"
 )
 
 // SixtaQuietStatementCalls is the fewest statement calls a database must have
@@ -27,16 +25,13 @@ const (
 // quiet and nothing is sent, which is Sixta's own rule for a read worth making.
 const SixtaQuietStatementCalls = 300
 
-// sixtaDigestInputs is the outputs each call of the digest reads. An output the
-// collector did not return, or could not collect, is left out of the call.
+// sixtaDigestInputs is the outputs each call of the digest besides the health
+// check reads. An output the collector did not return, or could not collect, is
+// left out of the call.
 var sixtaDigestInputs = []struct {
 	tool    string
 	outputs []string
 }{
-	{sixtaToolHealthCheck, []string{
-		sixtainputs.OutputSettings, sixtainputs.OutputTableStats,
-		sixtainputs.OutputTransactionIDAge, sixtainputs.OutputInnoDBStatus,
-	}},
 	{sixtaToolAnalyzeWorkload, []string{sixtainputs.OutputStatementStats}},
 	{sixtaToolReviewIndexes, []string{
 		sixtainputs.OutputStatementStats, sixtainputs.OutputCatalogDDL, sixtainputs.OutputTableStats,
@@ -55,28 +50,26 @@ func SixtaDigestCalls(in *sixtainputs.Inputs) []sixta.ToolCall {
 		return nil
 	}
 
-	calls := make([]sixta.ToolCall, 0, len(sixtaDigestInputs))
+	calls := make([]sixta.ToolCall, 0, len(sixtaDigestInputs)+1)
+	for _, health := range SixtaHealthCalls(in) {
+		for _, name := range []string{sixtainputs.OutputTableStats, sixtainputs.OutputInnoDBStatus} {
+			if text, ok := sixtaOutput(in, name); ok {
+				health.Arguments[name] = text
+			}
+		}
+		calls = append(calls, health)
+	}
 	for _, plan := range sixtaDigestInputs {
-		args := map[string]any{sixtaArgumentEngine: in.Engine}
+		args := map[string]any{sixtaArgEngine: in.Engine}
 		for _, name := range plan.outputs {
-			if out, ok := sixtaOutput(in, name); ok && out.Status == sixtainputs.StatusOK {
-				args[name] = out.Text
+			if text, ok := sixtaOutput(in, name); ok {
+				args[name] = text
 			}
 		}
 		calls = append(calls, sixta.ToolCall{Name: plan.tool, Arguments: args})
 	}
 
 	return calls
-}
-
-func sixtaOutput(in *sixtainputs.Inputs, name string) (sixtainputs.Output, bool) {
-	for _, out := range in.Outputs {
-		if out.Name == name {
-			return out, true
-		}
-	}
-
-	return sixtainputs.Output{}, false
 }
 
 // sixtaStatementCalls adds up the calls column of the collected statement
@@ -86,8 +79,13 @@ func sixtaOutput(in *sixtainputs.Inputs, name string) (sixtainputs.Output, bool)
 // earns, are not quiet: they were too big to send, and the rows that were cut
 // only add to the total.
 func sixtaStatementCalls(in *sixtainputs.Inputs) int {
-	out, ok := sixtaOutput(in, sixtainputs.OutputStatementStats)
-	if !ok || out.Status != sixtainputs.StatusOK {
+	var out sixtainputs.Output
+	for _, o := range in.Outputs {
+		if o.Name == sixtainputs.OutputStatementStats && o.Status == sixtainputs.StatusOK {
+			out = o
+		}
+	}
+	if out.Name == "" {
 		return 0
 	}
 	if out.Truncated {

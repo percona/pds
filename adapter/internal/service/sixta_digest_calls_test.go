@@ -36,8 +36,9 @@ func digestInputs(engine string, outputs ...sixtainputs.Output) *sixtainputs.Inp
 
 func busyPostgreSQL() *sixtainputs.Inputs {
 	return digestInputs(sixtainputs.EnginePostgreSQL,
-		okOutput(sixtainputs.OutputSettings), okOutput(sixtainputs.OutputTransactionIDAge), okOutput(sixtainputs.OutputTableStats),
-		statements(service.SixtaQuietStatementCalls*10), okOutput(sixtainputs.OutputCatalogDDL))
+		okOutput(sixtainputs.OutputSettings),
+		sixtainputs.Output{Name: sixtainputs.OutputTransactionIDAge, Status: sixtainputs.StatusOK, Text: "max_age\n123456\n"},
+		okOutput(sixtainputs.OutputTableStats), statements(service.SixtaQuietStatementCalls*10), okOutput(sixtainputs.OutputCatalogDDL))
 }
 
 func digestToolNames(calls []sixta.ToolCall) []string {
@@ -73,7 +74,9 @@ func TestSixtaDigestCallsSendEachToolTheOutputsItReads(t *testing.T) {
 
 		return out
 	}
-	assert.ElementsMatch(t, []string{"engine", "settings", "table_stats", "transaction_id_age"}, keys("sixta_health_check"))
+	assert.ElementsMatch(t, []string{"engine", "workload", "settings", "table_stats", "transaction_id_age"}, keys("sixta_health_check"),
+		"the health read's own call, with the table statistics")
+	assert.Equal(t, int64(123456), byTool["sixta_health_check"]["transaction_id_age"])
 	assert.ElementsMatch(t, []string{"engine", "statement_stats"}, keys("sixta_analyze_workload"))
 	assert.ElementsMatch(t, []string{"engine", "statement_stats", "catalog_ddl", "table_stats"}, keys("sixta_review_indexes"))
 	assert.ElementsMatch(t, []string{"engine", "statement_stats"}, keys("sixta_detect_n_plus_one"))
