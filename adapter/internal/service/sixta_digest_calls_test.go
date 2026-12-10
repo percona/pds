@@ -26,7 +26,7 @@ func statements(total int) sixtainputs.Output {
 	}
 }
 
-func okOutput(name string) sixtainputs.Output {
+func digestOkOutput(name string) sixtainputs.Output {
 	return sixtainputs.Output{Name: name, Status: sixtainputs.StatusOK, Text: "header\n" + name + "-row\n"}
 }
 
@@ -36,9 +36,9 @@ func digestInputs(engine string, outputs ...sixtainputs.Output) *sixtainputs.Inp
 
 func busyPostgreSQL() *sixtainputs.Inputs {
 	return digestInputs(sixtainputs.EnginePostgreSQL,
-		okOutput(sixtainputs.OutputSettings),
+		digestOkOutput(sixtainputs.OutputSettings),
 		sixtainputs.Output{Name: sixtainputs.OutputTransactionIDAge, Status: sixtainputs.StatusOK, Text: "max_age\n123456\n"},
-		okOutput(sixtainputs.OutputTableStats), statements(service.SixtaQuietStatementCalls*10), okOutput(sixtainputs.OutputCatalogDDL))
+		digestOkOutput(sixtainputs.OutputTableStats), statements(service.SixtaQuietStatementCalls*10), digestOkOutput(sixtainputs.OutputCatalogDDL))
 }
 
 func digestToolNames(calls []sixta.ToolCall) []string {
@@ -86,8 +86,8 @@ func TestSixtaDigestCallsSendEachToolTheOutputsItReads(t *testing.T) {
 
 func TestSixtaDigestCallsSendMySQLItsOwnHealthOutput(t *testing.T) {
 	in := digestInputs(sixtainputs.EngineMySQL,
-		okOutput(sixtainputs.OutputSettings), okOutput(sixtainputs.OutputInnoDBStatus), okOutput(sixtainputs.OutputTableStats),
-		statements(service.SixtaQuietStatementCalls), okOutput(sixtainputs.OutputCatalogDDL))
+		digestOkOutput(sixtainputs.OutputSettings), digestOkOutput(sixtainputs.OutputInnoDBStatus), digestOkOutput(sixtainputs.OutputTableStats),
+		statements(service.SixtaQuietStatementCalls), digestOkOutput(sixtainputs.OutputCatalogDDL))
 
 	calls := service.SixtaDigestCalls(in)
 
@@ -98,7 +98,7 @@ func TestSixtaDigestCallsSendMySQLItsOwnHealthOutput(t *testing.T) {
 }
 
 func TestSixtaDigestCallsLeaveOutWhatWasNotCollected(t *testing.T) {
-	in := digestInputs(sixtainputs.EnginePostgreSQL, okOutput(sixtainputs.OutputSettings), statements(service.SixtaQuietStatementCalls))
+	in := digestInputs(sixtainputs.EnginePostgreSQL, digestOkOutput(sixtainputs.OutputSettings), statements(service.SixtaQuietStatementCalls))
 	in.Outputs = append(in.Outputs, sixtainputs.Output{Name: sixtainputs.OutputTableStats, Status: sixtainputs.StatusError, Reason: "failed"})
 
 	calls := service.SixtaDigestCalls(in)
@@ -118,27 +118,27 @@ func TestSixtaDigestCallsSkipADatabaseWithoutStatementStatistics(t *testing.T) {
 	}
 	for name, out := range cases {
 		t.Run(name, func(t *testing.T) {
-			in := digestInputs(sixtainputs.EnginePostgreSQL, okOutput(sixtainputs.OutputSettings), out)
+			in := digestInputs(sixtainputs.EnginePostgreSQL, digestOkOutput(sixtainputs.OutputSettings), out)
 
 			assert.Empty(t, service.SixtaDigestCalls(in))
 		})
 	}
 	t.Run("no statement output", func(t *testing.T) {
-		assert.Empty(t, service.SixtaDigestCalls(digestInputs(sixtainputs.EnginePostgreSQL, okOutput(sixtainputs.OutputSettings))))
+		assert.Empty(t, service.SixtaDigestCalls(digestInputs(sixtainputs.EnginePostgreSQL, digestOkOutput(sixtainputs.OutputSettings))))
 	})
 }
 
 func TestSixtaDigestCallsSkipAQuietDatabase(t *testing.T) {
 	quiet := service.SixtaQuietStatementCalls - 1
 
-	assert.Empty(t, service.SixtaDigestCalls(digestInputs(sixtainputs.EnginePostgreSQL, okOutput(sixtainputs.OutputSettings), statements(quiet))))
-	assert.NotEmpty(t, service.SixtaDigestCalls(digestInputs(sixtainputs.EnginePostgreSQL, okOutput(sixtainputs.OutputSettings), statements(quiet+1))),
+	assert.Empty(t, service.SixtaDigestCalls(digestInputs(sixtainputs.EnginePostgreSQL, digestOkOutput(sixtainputs.OutputSettings), statements(quiet))))
+	assert.NotEmpty(t, service.SixtaDigestCalls(digestInputs(sixtainputs.EnginePostgreSQL, digestOkOutput(sixtainputs.OutputSettings), statements(quiet+1))),
 		"the threshold itself is a busy database")
 }
 
 func TestSixtaDigestCallsCountTheCallsColumnWhereverItIs(t *testing.T) {
 	text := fmt.Sprintf("queryid\ttotal_ms\trows\tcalls\tquery\n1\t1.0\t5\t%d\tSELECT 1\n", service.SixtaQuietStatementCalls)
-	in := digestInputs(sixtainputs.EngineMySQL, okOutput(sixtainputs.OutputSettings),
+	in := digestInputs(sixtainputs.EngineMySQL, digestOkOutput(sixtainputs.OutputSettings),
 		sixtainputs.Output{Name: sixtainputs.OutputStatementStats, Status: sixtainputs.StatusOK, Text: text})
 
 	assert.NotEmpty(t, service.SixtaDigestCalls(in))
@@ -148,7 +148,7 @@ func TestSixtaDigestCallsCountTheCallsColumnWhereverItIs(t *testing.T) {
 }
 
 func TestSixtaDigestCallsDoNotCallATruncatedDatabaseQuiet(t *testing.T) {
-	in := digestInputs(sixtainputs.EnginePostgreSQL, okOutput(sixtainputs.OutputSettings), statements(1))
+	in := digestInputs(sixtainputs.EnginePostgreSQL, digestOkOutput(sixtainputs.OutputSettings), statements(1))
 	in.Outputs[1].Truncated = true
 
 	assert.NotEmpty(t, service.SixtaDigestCalls(in), "the rows cut away were busy too")
@@ -218,7 +218,7 @@ func TestSixtaDigestMergesTheFourCallsIntoOneRead(t *testing.T) {
 
 func TestSixtaDigestOfADatabaseWithoutStatementStatisticsIsSkippedQuietly(t *testing.T) {
 	w := newDigestWorld(t)
-	in := digestInputs(sixtainputs.EnginePostgreSQL, okOutput(sixtainputs.OutputSettings), sixtainputs.Output{
+	in := digestInputs(sixtainputs.EnginePostgreSQL, digestOkOutput(sixtainputs.OutputSettings), sixtainputs.Output{
 		Name: sixtainputs.OutputStatementStats, Status: sixtainputs.StatusUnavailable,
 		Reason: "the pg_stat_statements extension is not installed in this database",
 	})
@@ -242,7 +242,7 @@ func TestSixtaDigestOfAQuietDatabaseKeepsTheLastFindings(t *testing.T) {
 	w.fake.OnTool("sixta_detect_n_plus_one", func(sixtatest.Call) sixtatest.Reply { return answer(day(9), "", "info") })
 	require.NoError(t, w.pipeline.Record(w.ctx, collectDigest(busyPostgreSQL())))
 	calls := len(w.fake.Calls())
-	quiet := digestInputs(sixtainputs.EnginePostgreSQL, okOutput(sixtainputs.OutputSettings), statements(1))
+	quiet := digestInputs(sixtainputs.EnginePostgreSQL, digestOkOutput(sixtainputs.OutputSettings), statements(1))
 
 	require.NoError(t, w.pipeline.Record(w.ctx, collectDigest(quiet)))
 

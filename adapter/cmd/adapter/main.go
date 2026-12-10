@@ -169,6 +169,7 @@ func run() error {
 				sixtainputs.EnginePostgreSQL: sixtainputs.NewPostgreSQL(),
 				sixtainputs.EngineMySQL:      sixtainputs.NewMySQL(),
 			},
+			SixtaSeries: metrics.SixtaSeries,
 		}
 		if environment != nil {
 			if opts, err = environmentOptions(ctx, cfg, environment, logger, opts); err != nil {
@@ -366,8 +367,9 @@ func newSixtaReads(connection *service.Sixta, state *store.Lazy, activity *servi
 
 	return service.NewSixtaReads(connection, state.SixtaReads(), activity, service.SixtaReadsOptions{
 		Calls: map[sixtainputs.Read]service.SixtaCalls{
-			sixtainputs.ReadHealth: service.SixtaHealthCalls,
-			sixtainputs.ReadDigest: service.SixtaDigestCalls,
+			sixtainputs.ReadHealth:   service.SixtaHealthCalls,
+			sixtainputs.ReadDigest:   service.SixtaDigestCalls,
+			sixtainputs.ReadDiagnose: service.SixtaDiagnoseCalls,
 		},
 		Enabled: func(ctx context.Context) bool { return flags.Enabled(ctx, features.Sixta) },
 	})

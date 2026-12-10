@@ -108,6 +108,7 @@ type Service struct {
 	// secrets holds the secret reads browsers are waiting on. It is memory
 	// only and apart from the work queue, which is persisted.
 	secrets          secretRelay
+	symptoms         sixtaSymptoms
 	store            Store
 	inv              *Inventory
 	ns               string
