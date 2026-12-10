@@ -74,6 +74,14 @@ type Output struct {
 	Truncated bool `json:"truncated,omitempty"`
 }
 
+// Sizing is what a database was given: its member count and, per member, its
+// CPU cores and memory. Zero means the control plane does not know.
+type Sizing struct {
+	Members  int
+	CPUCores float64
+	MemoryGB float64
+}
+
 // Inputs is the envelope every collector returns, and what the agent puts on a
 // work result. Nothing outside Outputs is read from the database.
 type Inputs struct {
@@ -81,6 +89,10 @@ type Inputs struct {
 	Read    Read      `json:"read"`
 	At      time.Time `json:"at"`
 	Outputs []Output  `json:"outputs"`
+	// Sizing is filled in by the control plane from the database's spec, after
+	// the envelope arrives. It is never read from the wire, so an agent cannot
+	// say what a database is sized at.
+	Sizing Sizing `json:"-"`
 }
 
 // Collector runs one engine's fixed queries against one database.
