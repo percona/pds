@@ -28,6 +28,7 @@ import { Field } from "@/components/ui/field";
 import { InlineError } from "@/components/ui/inline-error";
 import { Input } from "@/components/ui/input";
 import { formatDate } from "@/lib/format";
+import { safeLink } from "@/lib/safe-link";
 import {
   useDisconnectSixta,
   useSaveSixtaToken,
@@ -57,15 +58,6 @@ const stateBadges: Record<
   paused: { label: "Paused", icon: CirclePause, variant: "muted" },
   disabled: { label: "Disabled", icon: CircleOff, variant: "outline" },
 };
-
-/** Sixta's own link, when it is a web address a click may follow. */
-function safeLink(url: string | undefined): string | undefined {
-  try {
-    return url && new URL(url).protocol === "https:" ? url : undefined;
-  } catch {
-    return undefined;
-  }
-}
 
 /**
  * The Sixta card. Everyone sees the state and the allowance. Only an admin
