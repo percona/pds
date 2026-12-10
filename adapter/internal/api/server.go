@@ -149,6 +149,7 @@ type Server struct {
 	sixta           *service.Sixta
 	sixtaReads      *service.SixtaReads
 	sixtaAlerts     *service.SixtaAlerts
+	sixtaHealth     *service.SixtaHealth
 	cloud           *service.CloudConnections
 	managedCreate   *managed.Environments
 	managed         *managed.Manager
@@ -201,6 +202,7 @@ func NewServer(deps Deps) *Server {
 		connections:     deps.Connections,
 		sixta:           deps.Sixta,
 		sixtaReads:      deps.SixtaReads,
+		sixtaHealth:     service.NewSixtaHealth(deps.SixtaReads, nil),
 		cloud:           deps.CloudConnections,
 		managedCreate:   deps.ManagedEnvironments,
 		managed:         deps.Managed,

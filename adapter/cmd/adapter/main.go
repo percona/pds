@@ -364,6 +364,7 @@ func newSixtaReads(connection *service.Sixta, state *store.Lazy, activity *servi
 
 	return service.NewSixtaReads(connection, state.SixtaReads(), activity, service.SixtaReadsOptions{
 		Calls: map[sixtainputs.Read]service.SixtaCalls{
+			sixtainputs.ReadHealth:   service.SixtaHealthCalls,
 			sixtainputs.ReadDiagnose: service.SixtaDiagnoseCalls,
 		},
 		Enabled: func(ctx context.Context) bool { return flags.Enabled(ctx, features.Sixta) },

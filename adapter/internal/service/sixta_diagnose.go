@@ -23,6 +23,9 @@ const (
 // alone. Without a symptom there is nothing to diagnose and the plan makes no
 // call, which the pipeline skips.
 func SixtaDiagnoseCalls(in *sixtainputs.Inputs) []sixta.ToolCall {
+	if in == nil {
+		return nil
+	}
 	symptom, ok := sixtaOutput(in, sixtainputs.OutputSymptom)
 	if !ok || strings.TrimSpace(symptom) == "" {
 		return nil
@@ -34,21 +37,6 @@ func SixtaDiagnoseCalls(in *sixtainputs.Inputs) []sixta.ToolCall {
 	}
 
 	return []sixta.ToolCall{{Name: SixtaToolDiagnose, Arguments: args}}
-}
-
-// sixtaOutput is the text of a named output that was collected. An output that
-// is unavailable or failed has none.
-func sixtaOutput(in *sixtainputs.Inputs, name string) (string, bool) {
-	if in == nil {
-		return "", false
-	}
-	for _, out := range in.Outputs {
-		if out.Name == name && out.Status == sixtainputs.StatusOK {
-			return out.Text, true
-		}
-	}
-
-	return "", false
 }
 
 // clipRunes keeps the first n characters of text.

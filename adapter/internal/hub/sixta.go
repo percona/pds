@@ -50,8 +50,21 @@ func (s *Service) SixtaCollections(environment string, results []WorkResult) []S
 		if item.Read == sixtainputs.ReadDiagnose {
 			s.withSymptom(databaseID, result.Inputs)
 		}
+		result.Inputs.Sizing = s.sixtaSizing(environment, item.Database)
 		out = append(out, SixtaCollection{DatabaseID: databaseID, Read: item.Read, Inputs: result.Inputs})
 	}
 
 	return out
+}
+
+// sixtaSizing is what the last heartbeat said the database is sized at, where
+// database is namespace.name. A database that beat does not list has none.
+func (s *Service) sixtaSizing(environment, database string) sixtainputs.Sizing {
+	for _, inst := range s.LastInstances(environment) {
+		if inst.Namespace+"."+inst.Name == database || inst.ID == environment+"/"+database {
+			return sixtainputs.Sizing{Members: inst.Sizing.Members, CPUCores: inst.Sizing.CPUCores, MemoryGB: inst.Sizing.MemoryGB}
+		}
+	}
+
+	return sixtainputs.Sizing{}
 }
