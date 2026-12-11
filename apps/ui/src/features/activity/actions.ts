@@ -18,6 +18,7 @@ import {
   Plus,
   PlugZap,
   Scaling,
+  Stethoscope,
   Trash2,
   Unplug,
   type LucideIcon,
@@ -59,6 +60,12 @@ const actions: Record<string, ActionDescription> = {
   "support_access.fail": { label: "Support access failed", icon: LifeBuoy },
   "support_access.expire": { label: "Support access ended", icon: LifeBuoy },
   "support_access.remove": { label: "Remove support access", icon: LifeBuoy },
+  "sixta.enable": { label: "Enable Sixta", icon: Stethoscope },
+  "sixta.pause": { label: "Pause Sixta", icon: Stethoscope },
+  "sixta.resume": { label: "Resume Sixta", icon: Stethoscope },
+  "sixta.disable": { label: "Disable Sixta", icon: Stethoscope },
+  "sixta.paste": { label: "Connect Sixta", icon: Stethoscope },
+  "sixta.disconnect": { label: "Disconnect Sixta", icon: Stethoscope },
 };
 
 /**

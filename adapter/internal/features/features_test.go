@@ -33,6 +33,7 @@ func TestNamesCoverEverySurface(t *testing.T) {
 		features.Metrics,
 		features.Activity,
 		features.MCP,
+		features.Sixta,
 	}
 
 	assert.Equal(t, want, features.Names())
@@ -86,12 +87,36 @@ func TestNamesAreStableAcrossCalls(t *testing.T) {
 	assert.Equal(t, features.Databases, features.Names()[0])
 }
 
-func TestDefaultsLeaveEverySurfaceOn(t *testing.T) {
+func TestDefaultsLeaveEverySurfaceOnButTheTechnicalPreview(t *testing.T) {
 	set := newSet(t, nil)
 
 	for _, name := range features.Names() {
+		if name == features.Sixta {
+			continue
+		}
 		assert.True(t, set.Enabled(context.Background(), name), "%s should default on", name)
 	}
+}
+
+func TestSixtaIsOffByDefaultAndOnWhenConfigured(t *testing.T) {
+	ctx := context.Background()
+
+	assert.True(t, features.Known(features.Sixta))
+	assert.False(t, newSet(t, nil).Enabled(ctx, features.Sixta))
+	assert.True(t, newSet(t, map[string]bool{features.Sixta: true}).Enabled(ctx, features.Sixta))
+	assert.False(t, newSet(t, map[string]bool{features.Sixta: false}).Enabled(ctx, features.Sixta))
+}
+
+func TestSixtaIsOffWithoutASet(t *testing.T) {
+	var set *features.Set
+
+	assert.False(t, set.Enabled(context.Background(), features.Sixta))
+	assert.True(t, set.Enabled(context.Background(), features.Chat))
+}
+
+func TestResolvePublishesSixtaOffUntilItIsTurnedOn(t *testing.T) {
+	assert.False(t, newSet(t, nil).Resolve(context.Background())[features.Sixta])
+	assert.True(t, newSet(t, map[string]bool{features.Sixta: true}).Resolve(context.Background())[features.Sixta])
 }
 
 func TestUnknownFlagIsOn(t *testing.T) {
@@ -169,4 +194,5 @@ func TestLabelReadsAsASentence(t *testing.T) {
 	assert.Equal(t, "databases", features.Label(features.Databases))
 	assert.Equal(t, "platform status", features.Label(features.PlatformStatus))
 	assert.Equal(t, "alert analysis", features.Label(features.AlertAnalysis))
+	assert.Equal(t, "Sixta", features.Label(features.Sixta))
 }

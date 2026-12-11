@@ -629,6 +629,7 @@ func stripHeartbeat(beat Heartbeat) Heartbeat {
 	// inventory snapshot is the databases, not the log.
 	beat.Events = nil
 	beat.Usage = nil
+	beat.Results = withoutInputs(beat.Results)
 	beat = bindHeartbeat(beat)
 	if len(beat.Instances) == 0 {
 		beat.Instances = nil
@@ -651,6 +652,22 @@ func stripHeartbeat(beat Heartbeat) Heartbeat {
 	beat.Instances = out
 
 	return beat
+}
+
+// withoutInputs copies results without the Sixta inputs they carry. The inputs
+// are the customer's schema and statement shapes, up to 256 KB each, and the
+// snapshot that keeps the last beat is memory and a database row.
+func withoutInputs(results []WorkResult) []WorkResult {
+	if len(results) == 0 {
+		return results
+	}
+	out := make([]WorkResult, len(results))
+	for i, result := range results {
+		result.Inputs = nil
+		out[i] = result
+	}
+
+	return out
 }
 
 // persistableHeartbeat is the snapshot as it may be stored. A connection

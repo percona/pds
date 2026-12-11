@@ -66,6 +66,12 @@ PostgreSQL (Percona Operator for PostgreSQL, behind PgBouncer).
   run yourself.
 - **Get help**: open and follow Percona support cases (ServiceNow), and chat
   with an assistant using your own Claude or Cursor key.
+- **Sixta findings** (technical preview, off by default): once an admin turns on
+  Sixta, the control plane has Sixta Connect read each PostgreSQL and MySQL
+  database when it is created, scaled or restored, once a day and when an alert
+  starts firing, and the database page shows what Sixta noticed. See
+  [Sixta](docs/architecture.md#sixta) and
+  [how to turn it on](docs/deployment.md#sixta).
 
 ## How it works
 
@@ -419,7 +425,8 @@ sign in again unless the Organization's limits now refuse what it asks for.
 - **Feature flags.** `adapter.features` turns surfaces on and off. A surface
   that is off answers 501 and disappears from the UI. `mcp` is the exception:
   it hides the AI agents page (`/agents`) and turns off the agent sign in
-  endpoints, which answer 404.
+  endpoints, which answer 404. Every surface is on until you turn it
+  off, except `sixta`, a technical preview, which is off until you turn it on.
 - **Versions.** OpenEverest (2.0.0-dev.4 today), its providers, the
   operators and PMM are pinned together in `charts/pds/compatibility.yaml`.
   Only a fresh install of the pin is supported; see

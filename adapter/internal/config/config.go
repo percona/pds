@@ -234,6 +234,13 @@ type Config struct {
 	// link.
 	SESRegion string
 
+	// SixtaPartnerCredential is the one credential the Percona-hosted control
+	// plane holds to create a Sixta organization for each PDS Organization. It
+	// comes from a Secret. Without it the control plane is in paste mode: an
+	// admin pastes a token from Sixta instead.
+	SixtaPartnerCredential string
+	// SixtaConnectURL is Sixta Connect. Empty means the client's default.
+	SixtaConnectURL string
 	// SupportTailnet is the private network support access runs over. Its
 	// credentials come from Secrets, and only a hub uses them.
 	SupportTailnet SupportTailnet
@@ -399,6 +406,10 @@ func (c Config) HubInventoryConfigMap() string {
 	return defaultHubInventoryConfigMap
 }
 
+// SixtaPartnerConfigured reports whether this control plane can create Sixta
+// organizations itself. Without it an admin pastes a token.
+func (c Config) SixtaPartnerConfigured() bool { return c.SixtaPartnerCredential != "" }
+
 // HubEnabled reports whether this process is the multi-environment hub.
 func (c Config) HubEnabled() bool {
 	return strings.TrimSpace(c.HubGitDir) != "" || c.HubGitHubConfigured()
@@ -481,6 +492,8 @@ func Load() (Config, error) {
 		HubWorkConfigMapName:       strings.TrimSpace(lookup("HUB_WORK_CONFIGMAP", defaultHubWorkConfigMap)),
 		KubernetesServiceHost:      strings.TrimSpace(lookup("KUBERNETES_SERVICE_HOST", "")),
 		Organization:               strings.TrimSpace(lookup("HUB_ORGANIZATION", defaultOrganization)),
+		SixtaPartnerCredential:     strings.TrimSpace(lookup("SIXTA_PARTNER_CREDENTIAL", "")),
+		SixtaConnectURL:            strings.TrimSpace(lookup("SIXTA_CONNECT_URL", "")),
 		StateEncryptionKey:         strings.TrimSpace(lookup("STATE_ENCRYPTION_KEY", "")),
 		StateEncryptionKeysRetired: splitList(lookup("STATE_ENCRYPTION_KEYS_RETIRED", "")),
 		HubGitDir:                  strings.TrimSpace(lookup("HUB_GIT_DIR", "")),
@@ -834,6 +847,7 @@ func (c Config) LogAttrs() []slog.Attr {
 		slog.String("servicenow_url", orUnset(c.ServiceNowURL)),
 		slog.Bool("servicenow_configured", c.ServiceNowConfigured()),
 		slog.Bool("database_configured", c.DatabaseConfigured()),
+		slog.Bool("sixta_partner_configured", c.SixtaPartnerConfigured()),
 	}
 }
 

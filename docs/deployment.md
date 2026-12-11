@@ -15,6 +15,7 @@ on one host. A connected environment joins whichever hub the customer uses.
 | A self-hosted hub on one host | [Hub on one host](#hub-on-one-host) |
 | An environment you run, joined to that hub | [Connect an environment](#connect-an-environment) |
 | An environment the hub builds in your AWS account | [Cloud connections](#cloud-connections) and [Managed environments](#managed-environments) |
+| Sixta findings on PostgreSQL and MySQL databases, a technical preview | [Sixta](#sixta) |
 | The public landing page | [Landing page](#landing-page) |
 
 Every Kubernetes install uses `--namespace everest-system --create-namespace`,
@@ -108,8 +109,8 @@ Requirements:
 - A stable DNS name with TLS and inbound 443. `adapter.hub.publicURL` is baked
   into every join command, so browsers and connected environments must both reach
   it.
-- Egress to `api.github.com`, `ghcr.io`, ServiceNow and any AI provider you
-  turn on.
+- Egress to `api.github.com`, `ghcr.io`, ServiceNow, any AI provider you
+  turn on, and `connect.sixta.ai` if you turn on [Sixta](#sixta).
 - A GitHub org and either a token that can create private repositories or a
   GitHub App installed on the org (Administration write, Contents write,
   Metadata read). The Compose host reads `HUB_GITHUB_APP_ID`,
@@ -572,6 +573,80 @@ Connect command without `--local`, and its bucket, keep billing until you
 delete them. A managed environment bills until you delete it from PDS. `--delete` on the join script covers a join that finished and one
 that did not, and the Environments page shows the command.
 
+## Sixta
+
+Sixta is a technical preview that has the control plane ask Sixta Connect, a
+hosted service, to read each PostgreSQL and MySQL database. What it reads, when
+and what leaves an environment is in
+[architecture.md](architecture.md#sixta). This section is what an operator sets.
+
+| Setting | Chart | Default | Meaning |
+|---------|-------|---------|---------|
+| `ADAPTER_FEATURE_SIXTA` | `adapter.features.sixta` | off | Turns the preview on. The flag is read at start, so changing it is a restart. Off, the Connections card and the findings are hidden, the Sixta routes answer 501 and nothing is read |
+| `SIXTA_PARTNER_CREDENTIAL` | none | unset | The Percona-hosted control plane only. Lets the control plane create a Sixta organization for each Organization. Unset, the control plane is in paste mode |
+| `SIXTA_CONNECT_URL` | none | `https://connect.sixta.ai` | Where the control plane calls Sixta. It has to be https, except for a loopback address in a test, and the adapter refuses to start on any other value. The client adds `/mcp` and `/partner/v1/organizations` to it |
+
+The adapter reads the two `SIXTA_*` variables in `adapter/internal/config/config.go`.
+The chart has no value for either, and `deploy/compose/pds.env.example` does not
+list them. Set them through the chart's `adapter.extraEnv`, or in `pds.env` for
+Compose. The credential belongs in a Secret, never in a value:
+
+```bash
+kubectl -n everest-system create secret generic sixta-partner \
+  --from-literal=SIXTA_PARTNER_CREDENTIAL=...
+```
+
+```yaml
+adapter:
+  features:
+    sixta: true
+  extraEnv:
+    - name: SIXTA_PARTNER_CREDENTIAL
+      valueFrom:
+        secretKeyRef:
+          name: sixta-partner
+          key: SIXTA_PARTNER_CREDENTIAL
+```
+
+Add that to the values the hub is installed with and run the same
+`helm upgrade --install` as in [Hub on Kubernetes](#hub-on-kubernetes). On
+Compose, add `ADAPTER_FEATURE_SIXTA=true` and `SIXTA_PARTNER_CREDENTIAL=...` to
+`pds.env` and recreate the container, as in [Hub on one host](#hub-on-one-host).
+
+**Percona-hosted control plane.** With the partner credential set, an admin of
+an Organization opens Connections, reads what leaves their environments, and
+presses Enable on the Sixta card. The control plane creates the Sixta
+organization and stores its token sealed. Pause, Resume and Disable are on the
+same card.
+
+**Self-hosted control plane.** Leave `SIXTA_PARTNER_CREDENTIAL` unset. The card
+shows Not connected, a field and a link to Sixta. An admin pastes the token from
+their Sixta account, and Disconnect forgets it. There is no Pause: the token is
+the customer's own at Sixta, and PDS has no credential to revoke it with.
+
+Things to know:
+
+- The token is sealed with `STATE_ENCRYPTION_KEY`. While the configured keys
+  cannot open it, every read is skipped and logged. Restore the key that sealed
+  it, or keep it in `STATE_ENCRYPTION_KEYS_RETIRED`.
+- Connected environments need no setting and no flag. Only the control plane
+  decides whether a collection is queued.
+- The control plane needs egress to `connect.sixta.ai` on 443, for Connect and
+  for the partner API. A connected or managed environment needs no new egress:
+  the agent opens a connection from its own pod to each database it reads, using
+  the connection string it already lists for the database, so a network policy
+  that stops the agent reaching a database stops its reads.
+- A PostgreSQL database gets a daily digest only if it was created with
+  `pg_stat_statements` loaded, which PDS does for a PostgreSQL database it creates
+  or restores into a new one, and if the extension exists in the database. PDS
+  does not create the extension. See [architecture.md](architecture.md#the-events).
+- The hub runs one replica, and the detection state of the events is in memory.
+  See [architecture.md](architecture.md#known-limits).
+- Turning the flag off stops new reads and hides the card and the findings. It
+  revokes no token and deletes no stored read. Disable (or Disconnect) on the card
+  first if that is what you want. Deleting an Organization still ends its Sixta
+  connection, whatever the flag says.
+
 ## Organizations and sign-in
 
 Every route needs a signed-in user. The laptop scripts seed `dev`. Anywhere
@@ -910,4 +985,7 @@ installs the release it carries without the checks.
 | The MCP server lists no environments for an admin | Without `PDS_TEAM` it acts in the person's own Team. Set `PDS_TEAM` to the Team that holds them |
 | Staging or Prod stuck in Creating | Fewer than three schedulable nodes on the connected environment |
 | Scale refused | A backup is Pending or Running. One stuck in Pending blocks scaling until it is deleted with kubectl; the API has no backup delete |
+| No Sixta card on Connections | The `sixta` flag is off, which is the default, or the `connections` flag is. Set `adapter.features.sixta=true` and restart the adapter. `GET /api/features` shows the flag the console reads |
+| The Sixta card asks for a token instead of Enable | `SIXTA_PARTNER_CREDENTIAL` is not set on this control plane, so it is in paste mode. The `adapter listening` log line at start shows `sixta_partner_configured` |
+| The Sixta card turned Disabled by itself | Sixta refused the stored token (a 401), so the control plane disabled the connection and deleted the stored reads. Enable it again, or paste a new token |
 | Support actions missing | The ServiceNow URL (`SN_URL`) or keys are absent, so the support routes answer 501. Paste the client token on the Connections panel. There is no platform status page |

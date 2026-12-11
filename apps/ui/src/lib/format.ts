@@ -31,7 +31,16 @@ export function formatRelativeTime(iso: string | undefined, now: Date = new Date
     return count(Math.floor(elapsed / day), "day");
   }
 
-  return at.toLocaleDateString(undefined, { year: "numeric", month: "short", day: "numeric" });
+  return formatDate(iso);
+}
+
+/** The calendar date alone, such as "Jan 1, 2027". */
+export function formatDate(iso: string | undefined): string | null {
+  const at = parse(iso);
+
+  return at
+    ? at.toLocaleDateString(undefined, { year: "numeric", month: "short", day: "numeric" })
+    : null;
 }
 
 /** The full timestamp, for the title of a relative time. */

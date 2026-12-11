@@ -20,6 +20,7 @@ import (
 	"github.com/percona/pds/adapter/internal/engine"
 	"github.com/percona/pds/adapter/internal/hub"
 	"github.com/percona/pds/adapter/internal/service"
+	"github.com/percona/pds/adapter/internal/sixtainputs"
 )
 
 // SpokeAPI is the local database API the agent drives from hub work.
@@ -92,6 +93,13 @@ type Options struct {
 	// Support runs support access windows on this environment. Nil means this
 	// agent cannot, and says nothing about them.
 	Support SupportWorkloads
+	// Sixta collects Sixta's inputs from a database, by engine id. An engine with
+	// no collector is answered with an error, so the hub stops holding the item.
+	Sixta map[string]sixtainputs.Collector
+	// SixtaSeries reads the last hour of a database's monitoring series for an
+	// alert read. Nil means this environment has no PMM, and the read goes with
+	// the symptom alone.
+	SixtaSeries func(ctx context.Context, item engine.Instance) (sixtainputs.Output, error)
 	// Release reads the pds HelmRelease the control plane keeps in Git for this
 	// environment. Nil means the environment has none, as a connected one does,
 	// and the beat carries no release.
@@ -587,7 +595,7 @@ func beat(ctx context.Context, opts Options, pending []hub.WorkResult) ([]hub.Wo
 	alerts := <-alertsDone
 	secretResults := takeSecretResults(opts)
 	support := supportReport(ctx, opts)
-	payload, err := json.Marshal(hub.Heartbeat{
+	beatBody := hub.Heartbeat{
 		Support:           support,
 		SecretResults:     secretResults,
 		MonitoringAddress: reportedAddress(ctx, opts),
@@ -607,7 +615,14 @@ func beat(ctx context.Context, opts Options, pending []hub.WorkResult) ([]hub.Wo
 		Events:            events,
 		Usage:             usage,
 		Release:           reportedRelease(ctx, opts),
-	})
+	}
+	// Results that carry Sixta inputs share the body with everything above, so
+	// the ones that do not fit wait for the next beat.
+	var held []hub.WorkResult
+	if hasInputs(pending) {
+		beatBody.Results, held = fitResults(beatBody, pending)
+	}
+	payload, err := json.Marshal(beatBody)
 	if err != nil {
 		return pending, err
 	}
@@ -642,7 +657,7 @@ func beat(ctx context.Context, opts Options, pending []hub.WorkResult) ([]hub.Wo
 		}
 	}
 	if resp.StatusCode == http.StatusNoContent {
-		return nil, nil
+		return held, nil
 	}
 	if resp.StatusCode >= 300 {
 		return pending, fmt.Errorf("heartbeat: hub answered %s", resp.Status)
@@ -650,26 +665,30 @@ func beat(ctx context.Context, opts Options, pending []hub.WorkResult) ([]hub.Wo
 	var reply hub.HeartbeatReply
 	if len(body) > 0 {
 		if err := json.Unmarshal(body, &reply); err != nil {
-			return nil, fmt.Errorf("heartbeat: hub body is not valid JSON: %w", err)
+			return held, fmt.Errorf("heartbeat: hub body is not valid JSON: %w", err)
 		}
 	}
 
 	answerSecrets(ctx, opts, reply.Secrets)
 
-	var supportItems, databaseItems []hub.Work
+	var supportItems, sixtaItems, databaseItems []hub.Work
 	for _, item := range reply.Work {
-		if isSupportWork(item) {
+		switch {
+		case isSupportWork(item):
 			supportItems = append(supportItems, item)
-		} else {
+		case isSixtaWork(item):
+			sixtaItems = append(sixtaItems, item)
+		default:
 			databaseItems = append(databaseItems, item)
 		}
 	}
-	results := runSupportWork(ctx, opts, supportItems)
+	results := append(held, runSupportWork(ctx, opts, supportItems)...)
+	results = append(results, runSixtaWork(ctx, opts, sixtaItems)...)
 	if opts.Databases == nil {
-		return results, nil
+		return withoutRepeats(results), nil
 	}
 
-	return append(results, applyWork(ctx, opts.Logger, opts.Databases, opts.Credentials, databaseItems)...), nil
+	return withoutRepeats(append(results, applyWork(ctx, opts.Logger, opts.Databases, opts.Credentials, databaseItems)...)), nil
 }
 
 // applyWork runs what the hub asked for and reports on each item, so the hub

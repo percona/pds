@@ -15,7 +15,7 @@ another module needs to import something. Tests sit next to the code.
 | `cmd/adapter` | The binary: configuration, wiring, roles, and the `adapter organization` command |
 | `internal/api` | HTTP: the chi router in `server.go`, handlers, `AppError` and `Respond`, the session guard, and the embedded join scripts and cloud connection template |
 | `internal/service` | Business logic. Services decide, call clients and return domain errors |
-| `internal/client/*` | One package per downstream: `everest`, `pmm`, `servicenow`, `github`, `claude`, `cursor`, `ses`, and `kube`, the only package that talks to the Kubernetes API, `clientmeta`, which fetches an OAuth client's metadata document, `aws`, which assumes a cloud connection's role and makes, reads, changes and sweeps what a managed environment owns, and `backupkey`, which the agent runs inside the environment to make its backup IAM user |
+| `internal/client/*` | One package per downstream: `everest`, `pmm`, `servicenow`, `github`, `claude`, `cursor`, `ses`, and `kube`, the only package that talks to the Kubernetes API, `clientmeta`, which fetches an OAuth client's metadata document, `aws`, which assumes a cloud connection's role and makes, reads, changes and sweeps what a managed environment owns, and `backupkey`, which the agent runs inside the environment to make its backup IAM user, and `sixta`, which only the hub calls: Sixta Connect with an Organization token, and Sixta's partner API. `sixta/sixtatest` is the fake Connect every test uses |
 | `internal/engine` | The engine plugin contract, the registry, and engine errors. `oe` is the shared OpenEverest implementation; `mysql` and `postgresql` are its two flavors |
 | `internal/hub` | Hub state: environment inventory, join tokens, the work queue, and the two Git stores (GitHub, or a local directory) |
 | `internal/agent` | The `agent` role: the heartbeat loop and the work it runs locally |
@@ -27,6 +27,7 @@ another module needs to import something. Tests sit next to the code.
 | `internal/features` | Which surfaces this release serves. A deleted surface's flag is ignored for one release, with one warning, then refused |
 | `internal/oauth` | The pure rules of the agent authorization server: PKCE, redirect URI matching, scopes, resource identifiers, names clients give themselves, and which addresses a fetch may reach |
 | `internal/mcp` | The registry of MCP tools, instructions and prompts for the Chat and `/mcp`. A tool serves the API's own request through the router in process, as the caller |
+| `internal/sixtainputs` | What Sixta reads from a database: one collector per engine behind one result envelope, run by the agent. Every statement is a fixed constant, runs in a read-only transaction, and returns named fields only |
 | `internal/log` | The `slog` logger and the handler that strips credentials |
 | `internal/platform` | Kubernetes event facts the heartbeat and timelines read |
 
@@ -260,6 +261,52 @@ The OpenEverest boundary:
   cluster. Never in Git: backups, restores, passwords, tokens.
 - The hub runs one replica. The work queue and the inventory cache are per
   process.
+
+## Sixta
+
+What it does is in [docs/architecture.md](../docs/architecture.md#sixta), and the
+settings are in [docs/deployment.md](../docs/deployment.md#sixta). Rules that are
+easy to break:
+
+- The Organization token is read in one place, `service.Sixta.CallTool`. Nothing
+  else opens it, and it is never put in a log line, an error, an Activity row, a
+  response or a `_meta` field. The client redacts the token and the partner
+  credential from the text Sixta sends back before it keeps any.
+- Nothing Sixta said reaches a customer. A skipped read is logged, and the last
+  stored read stays. Customer copy comes from fixed sentences.
+- Every statement in `internal/sixtainputs` is a constant that selects named
+  fields. Never interpolate anything into one, never read a row's values, a
+  literal or a credential, and keep it in a read-only transaction. A new field
+  that leaves an environment is a change to the data statement in the console
+  card and to the list in the architecture document, in the same change.
+- The agent never says what a database is sized at or what an alert was about:
+  the hub fills in `Sizing` and the `symptom` output after the result arrives
+  and drops what an agent sends under those names.
+- Connect's tool names, argument names and result fields live in
+  `internal/client/sixta` and the plans in `internal/service/sixta_health.go`,
+  `sixta_digest_calls.go` and `sixta_diagnose.go`, and nowhere else.
+- Test against `internal/client/sixta/sixtatest`, the fake Connect. No test
+  calls Sixta. The wire contract is not confirmed against Sixta's sandbox: the
+  routes, tools, fields and error shapes come from Sixta's draft guide, so a
+  passing test says the code matches the fake and nothing more.
+- The detection state of the three events (the health check's waiting changes,
+  the alert watcher, the digest's asked set and the alert symptoms) is in
+  memory and assumes one hub replica. The alert watcher holds no state unless
+  `SixtaReads.Watching` says reads are on, never more than 1,000 firings for an
+  environment, and never trusts the agent's total to keep one. An alert read for a
+  starting alert waits ten minutes after the last read of that database, and the
+  hour's recheck does not wait.
+- What Sixta answers is checked once, in `internal/client/sixta/validate.go`, and
+  every later reader gets the checked value: field lengths, a finding's `sql` only
+  as one index statement, the link only as https. A new field that Sixta sends and
+  the control plane stores or shows is checked there.
+- A collector that returns text a customer or a session wrote, such as a statement
+  or the InnoDB status, never returns it as it was printed. PostgreSQL statement
+  text has its comments taken out, a catalog statement never prints an expression,
+  a predicate or an enum member, and the InnoDB status keeps only lines of a known
+  shape.
+- The collectors' live tests skip without `ADAPTER_TEST_DATABASE_URL` and
+  `ADAPTER_TEST_MYSQL_URL`. CI provides both.
 
 ## ServiceNow
 

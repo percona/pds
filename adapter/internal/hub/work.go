@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/percona/pds/adapter/internal/client/kube"
+	"github.com/percona/pds/adapter/internal/sixtainputs"
 )
 
 // Work kinds the hub asks a spoke agent to run locally on the next heartbeat.
@@ -27,6 +28,9 @@ const (
 	WorkSupportOpen   = "support_open"
 	WorkSupportExtend = "support_extend"
 	WorkSupportClose  = "support_close"
+	// WorkSixtaCollect asks the agent to run Sixta's fixed read-only queries
+	// against one database and answer with the outputs on the work result.
+	WorkSixtaCollect = "sixta_collect"
 )
 
 // workRetryAfter is how long an item stays in flight before the hub hands it
@@ -57,12 +61,16 @@ type Work struct {
 	// access workload keeps its certificate in.
 	AddressHost string `json:"addressHost,omitempty"`
 	Key         string `json:"key,omitempty"`
+	// Read is which inputs a sixta_collect item asks for.
+	Read sixtainputs.Read `json:"read,omitempty"`
 }
 
 // WorkResult is a spoke reporting what it did with one item.
 type WorkResult struct {
 	ID    string `json:"id"`
 	Error string `json:"error,omitempty"`
+	// Inputs is what a sixta_collect item collected. Only that kind sets it.
+	Inputs *sixtainputs.Inputs `json:"inputs,omitempty"`
 }
 
 // HeartbeatReply is what the hub returns to a successful beat.
@@ -487,9 +495,29 @@ func (q *WorkQueue) Pending(environment string) int {
 	return len(q.items[environment]) + len(q.inflight[environment])
 }
 
+// Lookup returns the item with this id, queued or out with the environment's
+// agent. An acknowledged item is gone.
+func (q *WorkQueue) Lookup(environment, id string) (Work, bool) {
+	q.mu.Lock()
+	defer q.mu.Unlock()
+
+	for _, item := range q.items[environment] {
+		if item.ID == id {
+			return item, true
+		}
+	}
+	for _, item := range q.inflight[environment] {
+		if item.work.ID == id {
+			return item.work, true
+		}
+	}
+
+	return Work{}, false
+}
+
 func sameWork(a, b Work) bool {
 	if a.Kind != b.Kind || a.Database != b.Database || a.BackupID != b.BackupID ||
-		a.Window != b.Window {
+		a.Window != b.Window || a.Read != b.Read {
 		return false
 	}
 	if a.Kind == WorkSupportExtend {

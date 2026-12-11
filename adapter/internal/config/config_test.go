@@ -112,6 +112,8 @@ func clearEnv(t *testing.T) {
 		"HUB_INVENTORY_CONFIGMAP",
 		"HUB_ORGANIZATION",
 		"SES_REGION",
+		"SIXTA_PARTNER_CREDENTIAL",
+		"SIXTA_CONNECT_URL",
 	} {
 		t.Setenv(key, "")
 	}
@@ -702,6 +704,33 @@ func TestLoadHubRegistryToken(t *testing.T) {
 	got, err := config.Load()
 	require.NoError(t, err)
 	assert.Equal(t, "ghs_packages", got.HubRegistryToken)
+}
+
+func TestLoadSixtaPartnerSettings(t *testing.T) {
+	clearEnv(t)
+	t.Setenv("SIXTA_PARTNER_CREDENTIAL", "  partner-secret  ")
+	t.Setenv("SIXTA_CONNECT_URL", " https://connect.sixta.example ")
+
+	got, err := config.Load()
+	require.NoError(t, err)
+
+	assert.Equal(t, "partner-secret", got.SixtaPartnerCredential)
+	assert.Equal(t, "https://connect.sixta.example", got.SixtaConnectURL)
+	assert.True(t, got.SixtaPartnerConfigured())
+	for _, attr := range got.LogAttrs() {
+		assert.NotContains(t, attr.Value.String(), "partner-secret", attr.Key)
+	}
+}
+
+func TestLoadSixtaHasNoPartnerCredentialByDefault(t *testing.T) {
+	clearEnv(t)
+
+	got, err := config.Load()
+	require.NoError(t, err)
+
+	assert.Empty(t, got.SixtaPartnerCredential)
+	assert.Empty(t, got.SixtaConnectURL)
+	assert.False(t, got.SixtaPartnerConfigured())
 }
 
 func TestLoadGitHubOrgRequiresToken(t *testing.T) {
