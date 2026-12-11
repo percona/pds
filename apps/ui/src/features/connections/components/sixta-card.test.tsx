@@ -1,3 +1,4 @@
+import type { QueryClient } from "@tanstack/react-query";
 import { screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { toast } from "sonner";
@@ -101,6 +102,16 @@ afterEach(() => {
   vi.unstubAllGlobals();
   vi.mocked(toast.success).mockClear();
 });
+
+/** Everything the mutation cache keeps in memory, as text, variables included. */
+function heldByMutations(queryClient: QueryClient): string {
+  return JSON.stringify(
+    queryClient
+      .getMutationCache()
+      .getAll()
+      .map((mutation) => mutation.state),
+  );
+}
 
 async function sixtaCard() {
   return screen.findByRole("region", { name: "Sixta" });
@@ -389,6 +400,39 @@ describe("the Sixta card on a self-hosted control plane", () => {
     );
     expect(within(card).getByLabelText("Sixta token")).toHaveValue("");
     expect(card.textContent).not.toContain("bad-token");
+  });
+
+  it("leaves no pasted token in the mutation cache after a save", async () => {
+    stubSixta(selfHosted);
+    const user = userEvent.setup();
+
+    const { queryClient } = renderWithProviders(<ConnectionsPanel />);
+
+    const card = await sixtaCard();
+    await user.type(within(card).getByLabelText("Sixta token"), "sx-secret-token");
+    await user.click(within(card).getByRole("button", { name: "Connect" }));
+    expect(await within(card).findByText("Enabled")).toBeInTheDocument();
+
+    await waitFor(() => expect(heldByMutations(queryClient)).not.toContain("sx-secret-token"));
+  });
+
+  it("leaves no pasted token in the mutation cache after a refused save", async () => {
+    const { fail } = stubSixta(selfHosted);
+    fail.path = "/api/connections/sixta/token";
+    fail.status = 400;
+    fail.message = "Paste the token from Sixta. It has no spaces.";
+    const user = userEvent.setup();
+
+    const { queryClient } = renderWithProviders(<ConnectionsPanel />);
+
+    const card = await sixtaCard();
+    await user.type(within(card).getByLabelText("Sixta token"), "bad-token");
+    await user.click(within(card).getByRole("button", { name: "Connect" }));
+    expect(await within(card).findByRole("alert")).toHaveTextContent(
+      "Paste the token from Sixta. It has no spaces.",
+    );
+
+    await waitFor(() => expect(heldByMutations(queryClient)).not.toContain("bad-token"));
   });
 
   it("disconnects after confirming and says the token stays valid at Sixta", async () => {

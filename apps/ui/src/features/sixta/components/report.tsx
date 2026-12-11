@@ -73,8 +73,26 @@ function parseBlocks(markdown: string): Block[] {
   return blocks;
 }
 
-const inline = /(`[^`\n]+`|\*\*[^*\n]+\*\*|\[[^\]\n]+\]\([^)\s]+\))/g;
-const linkSyntax = /^\[([^\]]+)\]\(([^)\s]+)\)$/;
+/**
+ * Every quantifier is bounded: with an open-ended one, a long run of an opening
+ * bracket costs time quadratic in its length, and the report is not ours.
+ */
+const inline = /(`[^`\n]{1,500}`|\*\*[^*\n]{1,200}\*\*|\[[^\]\n]{1,200}\]\([^)\s]{1,2000}\))/g;
+const linkSyntax = /^\[([^\]]{1,200})\]\(([^)\s]{1,2000})\)$/;
+
+/** The most report text rendered, so a report from a third party cannot freeze the tab. */
+const maxReportLength = 64 * 1024;
+
+/** The report up to the cap, cut at a line end when there is one, and whether it was cut. */
+function limitReport(markdown: string): { text: string; shortened: boolean } {
+  if (markdown.length <= maxReportLength) {
+    return { text: markdown, shortened: false };
+  }
+  const head = markdown.slice(0, maxReportLength);
+  const lineEnd = head.lastIndexOf("\n");
+
+  return { text: lineEnd > 0 ? head.slice(0, lineEnd) : head, shortened: true };
+}
 
 /**
  * Code, bold and https links. Everything else is text, and so is a link to
@@ -119,7 +137,8 @@ function renderInline(text: string): ReactNode[] {
  * PDS manages settings through the operator and runs nothing for the reader.
  */
 export function Report({ markdown }: { markdown: string }) {
-  const blocks = parseBlocks(markdown);
+  const { text, shortened } = limitReport(markdown);
+  const blocks = parseBlocks(text);
 
   return (
     <div className="space-y-3 text-sm" data-testid="sixta-report">
@@ -158,6 +177,11 @@ export function Report({ markdown }: { markdown: string }) {
             ) : null;
         }
       })}
+      {shortened ? (
+        <p className="text-xs text-muted-foreground">
+          This report is long, so only the first part is shown.
+        </p>
+      ) : null}
     </div>
   );
 }

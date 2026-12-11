@@ -263,6 +263,7 @@ function TokenForm() {
   const id = useId();
   const [token, setToken] = useState("");
   const save = useSaveSixtaToken();
+  const [refused, setRefused] = useState<string>();
   const trimmed = token.trim();
 
   return (
@@ -273,7 +274,14 @@ function TokenForm() {
         if (trimmed === "") {
           return;
         }
-        save.mutate(trimmed, { onSuccess: () => toast.success("Sixta connected") });
+        setRefused(undefined);
+        // The mutation keeps its variable, the token, for as long as it is
+        // held. Reset it once it settles and keep the refusal sentence here.
+        save.mutate(trimmed, {
+          onSuccess: () => toast.success("Sixta connected"),
+          onError: (error) => setRefused(error.message),
+          onSettled: () => save.reset(),
+        });
         setToken("");
       }}
     >
@@ -294,7 +302,7 @@ function TokenForm() {
           />
         )}
       </Field>
-      <InlineError message={save.error?.message} />
+      <InlineError message={refused} />
       <div className="flex flex-wrap items-center gap-3">
         <Button
           type="submit"
