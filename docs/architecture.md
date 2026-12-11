@@ -1373,12 +1373,19 @@ check still runs. A MySQL database needs `performance_schema` on and its
 on its heartbeat (see [Alerts on the heartbeat](#alerts-on-the-heartbeat)). It
 keeps, for each Team and environment, which firings it has seen, by fingerprint
 and start time. An alert it has not seen starts a read, and one still firing an
-hour after it started gets one more. A repeat notification, a resolve, a beat on
-which monitoring could not be read and a list the agent cut short never start
-one. On the first reading after a restart only an alert that started in the last
-ten minutes counts as new. An alert is read for the database its labels name,
-and one that maps to no database is not read. Alerts that fire together on one
-database share one read.
+hour after it started gets one more. A repeat notification, a resolve and a beat
+on which monitoring could not be read never start one. On the first reading
+after a restart only an alert that started in the last ten minutes counts as
+new. An alert is read for the database its labels name, and one that maps to no
+database is not read. Alerts that fire together on one database share one read.
+
+The list is the agent's word, so the watcher bounds what it keeps. While the
+technical preview is off or the Organization's connection is not enabled it
+remembers nothing. It keeps at most 1,000 firings for an environment, the newest,
+and forgets any firing that is not in the latest list, whatever total the agent
+claims. A database is read at most once every ten minutes because an alert
+started, so an alert that flaps does not read each time. The one more read at an
+hour is made once for each alert and is not held back by that wait.
 
 The control plane writes the symptom: the alert lines, the backup schedule and
 the last day's changes from History, at most 2,000 characters. It rides onto the
@@ -1399,9 +1406,9 @@ Named fields only, chosen by fixed queries. Each is an output of the envelope in
 | `settings` | Agent | The value of a fixed list of settings: 41 PostgreSQL ones from `pg_settings`, 32 MySQL ones from `SHOW GLOBAL VARIABLES`. A setting that can hold a credential is on neither list | The list |
 | `transaction_id_age` | Agent, PostgreSQL | One number: the oldest `datfrozenxid` age | One row |
 | `table_stats` | Agent | Schema and table names with counts and timestamps: live and dead rows, scans, inserts, updates, deletes and vacuum times on PostgreSQL; estimated rows, sizes and create and update times on MySQL. No row is read | 5,000 tables |
-| `statement_stats` | Agent | Normalised statement shapes of the database's SELECT, INSERT, UPDATE, DELETE and WITH statements, and MERGE on PostgreSQL and REPLACE on MySQL, with calls, total and mean time and rows. PostgreSQL reads `pg_stat_statements.query` and MySQL `DIGEST_TEXT`, never `QUERY_SAMPLE_TEXT`. A statement that mentions a password is left out, and MySQL also leaves out `identified` and the server's own schema | 200 by total time |
-| `catalog_ddl` | Agent | `CREATE TABLE` statements built from the catalog (column names, types and NOT NULL, no defaults, generated or check expressions or comments) and index definitions. No routine, view or trigger. A MySQL key part that is an expression is written as `(expression)` | 5,000 tables, 10,000 indexes |
-| `innodb_status` | Agent, MySQL health check | The lines of the buffer pool and memory, log and file I/O sections of `SHOW ENGINE INNODB STATUS`, and the history list length. No transaction line | None of its own |
+| `statement_stats` | Agent | Normalised statement shapes of the database's SELECT, INSERT, UPDATE, DELETE and WITH statements, and MERGE on PostgreSQL and REPLACE on MySQL, with calls, total and mean time and rows. PostgreSQL reads `pg_stat_statements.query` and MySQL `DIGEST_TEXT`, never `QUERY_SAMPLE_TEXT`. A statement that mentions a password is left out, and MySQL also leaves out `identified` and the server's own schema. PostgreSQL keeps comments in the statement text, so the agent takes block and line comments out, and drops a statement it cannot scan to its end | 200 by total time |
+| `catalog_ddl` | Agent | `CREATE TABLE` statements built from the catalog (column names, types and NOT NULL, no defaults, generated or check expressions or comments) and index definitions. An `enum` or `set` column is its type name without its members. No routine, view or trigger. An index key part that is an expression is written as `(expression)` on both engines, and a PostgreSQL partial index ends in `WHERE (predicate)`, because either can hold a constant | 5,000 tables, 10,000 indexes |
+| `innodb_status` | Agent, MySQL health check | From the buffer pool and memory, log and file I/O sections of `SHOW ENGINE INNODB STATUS`, the lines that are a counter, a size or a ratio the server prints, and the history list length. No transaction line. A section header that a query printed in the transactions section is not believed: the last header of a name counts, and a line of any other shape is dropped | None of its own |
 | `metric_series` | Agent, alert read | The last hour of the database's monitoring series at one minute. Read from monitoring, not from the database | None of its own |
 | `symptom` | Hub, alert read | What the alert read is about, described above | 2,000 characters |
 
@@ -1434,7 +1441,10 @@ Size limits, so a read cannot swamp a beat:
   256 KiB, and a cut output is marked `truncated`.
 - A beat carries a result with inputs only while its whole body stays under 960
   KiB, which is the hub's 1 MiB limit less a margin. A result that does not fit
-  waits for the next beat.
+  waits for the next beat. One that would not fit an empty beat is sent as an
+  error without its inputs, which makes the hub stop handing the item out. The
+  agent holds one result for each item, and the hub takes each item once for
+  each beat.
 - The agent spends at most 25 seconds on one collection and 30 seconds on a
   beat's collections. An item it did not reach stays in flight on the hub and is
   handed out again after two minutes.
@@ -1461,11 +1471,23 @@ Each stored read also leaves one line in the database's History, of kind
 action, so Activity does not carry a line a day for every database. History
 lines are not deleted with the reads.
 
+What Sixta answers is cut before it is kept, because it is stored and shown to
+customers. A finding keeps at most 200 characters of title, 4,000 of detail and
+recommendation, 500 of object, and a report keeps 64 KiB. A finding's `sql` is
+kept only when it is one `CREATE INDEX`, `CREATE UNIQUE INDEX` or `DROP INDEX`
+statement of at most 2,000 characters on one line, with no backslash, comment,
+second statement, or control, bidirectional or invisible character. Otherwise it
+is stored empty and the finding stays. The link to Sixta for more reads is kept
+only when it is an https address. Both are checked in the Connect client
+(`adapter/internal/client/sixta/validate.go`), so nothing downstream sees an
+unchecked value.
+
 #### Errors and the allowance
 
 `service.SixtaReads` makes each read in the background, so a heartbeat never
 waits for Sixta: four reads at once, each bounded to five minutes and each call
-to 60 seconds. A read that cannot be made is skipped until the next event,
+to 60 seconds. At most 64 collections run or wait, and one that arrives past that
+is dropped and logged. A read that cannot be made is skipped until the next event,
 logged and never shown, and the last stored read stays.
 
 | Connect answers | The control plane |

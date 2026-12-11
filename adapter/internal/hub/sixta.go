@@ -35,13 +35,19 @@ func (s *Service) QueueSixtaCollect(id string, read sixtainputs.Read) error {
 // has to be called before the beat's results are acknowledged: an item leaves
 // the queue then. A result that failed, carries no inputs, answers an item that
 // is not a collection or one this environment was never asked, or collected
-// another read than the one asked for, is left out.
+// another read than the one asked for, is left out. An item is taken once, however
+// many results arrive for it in one beat.
 func (s *Service) SixtaCollections(environment string, results []WorkResult) []SixtaCollection {
 	var out []SixtaCollection
+	taken := map[string]struct{}{}
 	for _, result := range results {
 		if result.Inputs == nil || result.Error != "" {
 			continue
 		}
+		if _, again := taken[result.ID]; again {
+			continue
+		}
+		taken[result.ID] = struct{}{}
 		item, found := s.work.Lookup(environment, result.ID)
 		if !found || item.Kind != WorkSixtaCollect || item.Read != result.Inputs.Read {
 			continue

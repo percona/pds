@@ -32,6 +32,22 @@ type queuer struct {
 	asked  []string
 	queued bool
 	err    error
+	// off says alert reads are not on: the preview is off or the connection is not
+	// enabled.
+	off bool
+}
+
+func (q *queuer) Watching(context.Context) bool {
+	q.mu.Lock()
+	defer q.mu.Unlock()
+
+	return !q.off
+}
+
+func (q *queuer) switchOff(off bool) {
+	q.mu.Lock()
+	defer q.mu.Unlock()
+	q.off = off
 }
 
 func (q *queuer) QueueCollect(_ context.Context, h *hub.Service, databaseID string, read sixtainputs.Read) (bool, error) {
@@ -170,6 +186,12 @@ func TestAnAlertThatResolvesIsNotReadAndOneThatFiresAgainIs(t *testing.T) {
 	assert.Equal(t, 1, w.reads_(), "a resolve is not a reason to read")
 
 	w.now = w.now.Add(time.Minute)
+	flapping := diskAlert(w.now.Add(-30 * time.Second))
+	w.beat(flapping)
+	assert.Equal(t, 1, w.reads_(), "an alert that flaps is not read each time it fires")
+
+	w.beat()
+	w.now = w.now.Add(sixtaCooldown)
 	again := diskAlert(w.now.Add(-30 * time.Second))
 	w.beat(again)
 	assert.Equal(t, 2, w.reads_(), "the same alert with a new start time is a new alert")
@@ -225,17 +247,20 @@ func TestABeatThatCouldNotReadMonitoringNeitherReadsNorResolves(t *testing.T) {
 	assert.Equal(t, 1, w.reads_(), "the alert never left, so it did not start again")
 }
 
-func TestAnAgentThatCutItsListDoesNotResolveTheAlertsItLeftOut(t *testing.T) {
+func TestAnAlertTheListLeavesOutIsForgottenWhateverTheListSaysItsTotalIs(t *testing.T) {
 	w := newAlertsWorld(t)
 	alert := diskAlert(w.now.Add(-time.Minute))
 	w.beat(alert)
+	require.Equal(t, 1, w.reads_())
 
-	w.now = w.now.Add(time.Minute)
-	w.beatWith(&hub.HeartbeatAlerts{At: w.now, Total: 2, Items: []hub.HeartbeatAlert{}})
+	// An agent can claim a total above what it sent to have the watcher keep
+	// every alert it left out for ever.
+	w.now = w.now.Add(sixtaCooldown + time.Minute)
+	w.beatWith(&hub.HeartbeatAlerts{At: w.now, Total: 5000, Items: []hub.HeartbeatAlert{}})
 	w.now = w.now.Add(time.Minute)
 	w.beat(alert)
 
-	assert.Equal(t, 1, w.reads_())
+	assert.Equal(t, 2, w.reads_(), "it was not remembered, so it starts again")
 }
 
 func TestAnAlertAlreadyOldWhenTheControlPlaneFirstSeesItIsNotReadAtFiring(t *testing.T) {
@@ -331,6 +356,86 @@ func TestTwoTeamsWithAnEnvironmentOfTheSameNameAreWatchedApart(t *testing.T) {
 	w.beat(alert)
 
 	assert.Equal(t, 2, w.reads_(), "another Team's alert is its own")
+}
+
+// sixtaCooldown is the least time between two reads of one database that an alert
+// starting asks for.
+const sixtaCooldown = 10 * time.Minute
+
+func TestAlertsFiringWhileTheReadsAreOffAreNeitherRememberedNorAsked(t *testing.T) {
+	w := newAlertsWorld(t)
+	w.reads.switchOff(true)
+	alert := diskAlert(w.now.Add(-time.Minute))
+
+	for range 3 {
+		w.now = w.now.Add(15 * time.Second)
+		w.beat(alert)
+	}
+	require.Zero(t, w.reads_(), "no read is asked for while they are off")
+
+	w.reads.switchOff(false)
+	w.now = w.now.Add(15 * time.Second)
+	w.beat(alert)
+
+	assert.Equal(t, 1, w.reads_(), "an alert seen while off was not remembered, so it is new when they come on")
+}
+
+func TestAnotherAlertOnTheSameDatabaseWithinTheCooldownIsNotReadButOneAfterItIs(t *testing.T) {
+	w := newAlertsWorld(t)
+	first := diskAlert(w.now.Add(-time.Minute))
+	w.beat(first)
+	require.Equal(t, 1, w.reads_())
+
+	w.now = w.now.Add(2 * time.Minute)
+	second := diskAlert(w.now)
+	second.Fingerprint = "fp-two"
+	w.beat(first, second)
+	assert.Equal(t, 1, w.reads_(), "a second alert two minutes later is held back")
+
+	w.now = w.now.Add(sixtaCooldown)
+	third := diskAlert(w.now)
+	third.Fingerprint = "fp-three"
+	w.beat(first, second, third)
+	assert.Equal(t, 2, w.reads_(), "the cooldown is over")
+}
+
+func TestTheCooldownIsPerDatabase(t *testing.T) {
+	w := newAlertsWorld(t)
+	users := engine.Instance{ID: "spoke-a/pds.users", Name: "users", Namespace: "pds", Environment: "spoke-a", Engine: "postgresql"}
+	first := diskAlert(w.now)
+	other := diskAlert(w.now)
+	other.Fingerprint = "fp-users"
+	other.Labels = map[string]string{"cluster": "users", "namespace": "pds", "node_name": "users-pg-db-0"}
+	beat := hub.Heartbeat{
+		Environment: "spoke-a", Namespace: "pds", At: w.now, Instances: []engine.Instance{orders(), users},
+		Alerts: &hub.HeartbeatAlerts{At: w.now, Total: 2, Items: []hub.HeartbeatAlert{first, other}},
+	}
+	w.inv.ApplyHeartbeat(beat)
+
+	w.watch.Observe(w.ctx, w.hub, beat)
+
+	assert.ElementsMatch(t, []string{alertsDatabase + " diagnose", "spoke-a/pds.users diagnose"}, w.reads.asked)
+}
+
+func TestTheHoursRecheckIsNotHeldBackByTheCooldown(t *testing.T) {
+	w := newAlertsWorld(t)
+	startsAt := w.now.Add(-time.Minute)
+	first := diskAlert(startsAt)
+	w.beat(first)
+	require.Equal(t, 1, w.reads_())
+
+	// A second alert starts 55 minutes on and is read, so the first alert's hour
+	// comes five minutes after a read of the same database.
+	w.now = startsAt.Add(55 * time.Minute)
+	second := diskAlert(w.now)
+	second.Fingerprint = "fp-two"
+	w.beat(first, second)
+	require.Equal(t, 2, w.reads_())
+
+	w.now = startsAt.Add(time.Hour)
+	w.beat(first, second)
+
+	assert.Equal(t, 3, w.reads_(), "the recheck is made once for the alert, whatever the cooldown says")
 }
 
 func TestABeatWithNoTeamOrNoHubReadsNothing(t *testing.T) {

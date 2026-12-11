@@ -157,7 +157,7 @@ func TestAMySQLDigestOfARealDatabaseCarriesNoValueAndNoDefault(t *testing.T) {
 	schema, server := liveMySQL(t)
 	mysqlExec(t, schema,
 		"CREATE TABLE orders (id int NOT NULL PRIMARY KEY, email varchar(100) NOT NULL DEFAULT 'secret-default@example.com' COMMENT 'secret-comment', total decimal(10,2), "+
-			"status enum('open','closed') NOT NULL DEFAULT 'open', INDEX orders_total_idx (total DESC), UNIQUE KEY orders_email_prefix (email(20)), CONSTRAINT total_positive CHECK (total < 424242))",
+			"status enum('open','secret-status') NOT NULL DEFAULT 'open', tags set('vip','ceo@acme.com'), qty int unsigned, INDEX orders_total_idx (total DESC), UNIQUE KEY orders_email_prefix (email(20)), CONSTRAINT total_positive CHECK (total < 424242))",
 		"CREATE VIEW open_orders AS SELECT id FROM orders",
 		"CREATE TRIGGER orders_secret_trigger BEFORE INSERT ON orders FOR EACH ROW SET NEW.email = 'trigger-secret@example.com'",
 		"INSERT INTO orders (id, email, total) VALUES (1, 'row-value@example.com', 9.5)",
@@ -175,11 +175,11 @@ func TestAMySQLDigestOfARealDatabaseCarriesNoValueAndNoDefault(t *testing.T) {
 	ddl := outputNamed(t, in, OutputCatalogDDL)
 	require.Equal(t, StatusOK, ddl.Status, ddl.Reason)
 	schemaName := strings.TrimPrefix(strings.TrimPrefix(schema, server), "/")
-	assert.Contains(t, ddl.Text, "CREATE TABLE `"+schemaName+"`.`orders` (`id` int NOT NULL, `email` varchar(100) NOT NULL, `total` decimal(10,2), `status` enum('open','closed') NOT NULL);")
+	assert.Contains(t, ddl.Text, "CREATE TABLE `"+schemaName+"`.`orders` (`id` int NOT NULL, `email` varchar(100) NOT NULL, `total` decimal(10,2), `status` enum NOT NULL, `tags` set, `qty` int unsigned);")
 	assert.Contains(t, ddl.Text, "ALTER TABLE `"+schemaName+"`.`orders` ADD PRIMARY KEY (`id`);")
 	assert.Contains(t, ddl.Text, "CREATE INDEX `orders_total_idx` USING BTREE ON `"+schemaName+"`.`orders` (`total` DESC);")
 	assert.Contains(t, ddl.Text, "CREATE UNIQUE INDEX `orders_email_prefix` USING BTREE ON `"+schemaName+"`.`orders` (`email`(20));")
-	for _, left := range []string{"secret-default", "secret-comment", "424242", "trigger-secret", "open_orders", "TRIGGER", "VIEW"} {
+	for _, left := range []string{"secret-default", "secret-comment", "424242", "secret-status", "ceo@acme.com", "trigger-secret", "open_orders", "TRIGGER", "VIEW"} {
 		assert.NotContains(t, ddl.Text, left, "defaults, comments, checks, views and triggers are not read")
 	}
 

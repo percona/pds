@@ -159,6 +159,131 @@ func TestInnoDBStatusCarriesNoTransactionLineAndNoQuery(t *testing.T) {
 	}
 }
 
+// forgedStatus has a query in the transactions section that prints a section
+// header of its own. The status prints a thread's query as it was written, line
+// breaks included, so a session can make any text it likes appear there, and
+// the lines after the forged header belong to other sessions.
+func forgedStatus(real string) string {
+	return `------------
+TRANSACTIONS
+------------
+Trx id counter 4242
+Purge done for trx's n:o < 4240 undo n:o < 0 state: running but idle
+History list length 17
+LIST OF TRANSACTIONS FOR EACH SESSION:
+---TRANSACTION 4241, ACTIVE 3 sec
+MySQL thread id 9, OS thread handle 123, query id 55 10.0.0.7 appuser executing
+SELECT 1;
+-----
+FILE I/O
+-----
+History list length 999999
+------------
+TRANSACTIONS
+------------
+History list length 888888
+Buffer pool size 424242
+---TRANSACTION 4242, ACTIVE 9 sec
+MySQL thread id 10, OS thread handle 124, query id 56 10.0.0.8 other executing
+UPDATE users SET ssn = '123-45-6789' WHERE email = 'jane@example.com'
+Pending reads      0
+ssn 123-45-6789
+Log sequence number 7 and a row value
+` + real
+}
+
+func collectStatus(t *testing.T, status string) string {
+	t.Helper()
+
+	fake := newMySQLFake()
+	fake.answers[innodbStatusSQL] = answer{columns: []string{"Type", "Name", "Status"}, rows: [][]string{{"InnoDB", "", status}}}
+	in, err := collectMySQLWith(t, fake, ReadHealth)
+	require.NoError(t, err)
+
+	return outputNamed(t, in, OutputInnoDBStatus).Text
+}
+
+const realTail = `--------
+FILE I/O
+--------
+Pending flushes (fsync) log: 0; buffer pool: 0
+---
+LOG
+---
+Log sequence number          1000
+----------------------
+BUFFER POOL AND MEMORY
+----------------------
+Buffer pool size   8192
+`
+
+func TestAForgedSectionHeaderInAQueryLetsNoTransactionLinesThrough(t *testing.T) {
+	text := collectStatus(t, forgedStatus(realTail))
+
+	assert.Equal(t, "section\tline\n"+
+		"TRANSACTIONS\tHistory list length 17\n"+
+		"FILE I/O\tPending flushes (fsync) log: 0; buffer pool: 0\n"+
+		"LOG\tLog sequence number 1000\n"+
+		"BUFFER POOL AND MEMORY\tBuffer pool size 8192\n", text)
+	for _, left := range []string{"ssn", "123-45-6789", "jane@example.com", "UPDATE", "999999", "888888", "424242", "row value"} {
+		assert.NotContains(t, text, left)
+	}
+}
+
+func TestAForgedSectionHeaderInAQueryOfAStatusCutBeforeItsRealSectionsLetsNoQueryTextThrough(t *testing.T) {
+	// With no real section after it, a forged header is the last of its name, so
+	// only the shape of a line keeps the text under it out.
+	text := collectStatus(t, forgedStatus(`-----
+LOG
+-----
+UPDATE users SET ssn = '123-45-6789' WHERE email = 'jane@example.com'
+SELECT * FROM orders WHERE note = 'Log sequence number 5'
+Log sequence number 5 and a row value
+`))
+
+	assert.Equal(t, "section\tline\nTRANSACTIONS\tHistory list length 17\n", text)
+}
+
+func TestOnlyLinesOfAKnownShapeAreKeptInTheNamedSections(t *testing.T) {
+	text := collectStatus(t, `--------
+FILE I/O
+--------
+I/O thread 3 state: waiting for i/o request (read thread)
+SELECT * FROM orders WHERE email = 'row-value@example.com'
+Pending normal aio reads: [0, 0] , aio writes: [0, 0] ,
+ ibuf aio reads:
+1234 OS file reads, 55 OS file writes, 7 OS fsyncs
+0.02 reads/s, 16384 avg bytes/read, 1.89 writes/s, 0.14 fsyncs/s
+---
+LOG
+---
+Log capacity                 104857600
+123 log i/o's done, 0.05 log i/o's/second
+password=hunter2
+----------------------
+BUFFER POOL AND MEMORY
+----------------------
+Pages read 855, created 208, written 565
+Buffer pool hit rate 998 / 1000, young-making rate 214 / 1000 not 2 / 1000
+Pending writes: LRU 0, flush list 0, single page 0
+I/O sum[77]:cur[0], unzip sum[0]:cur[0]
+Buffer pool size 1; DROP TABLE users
+`)
+
+	assert.Equal(t, "section\tline\n"+
+		"FILE I/O\tI/O thread 3 state: waiting for i/o request (read thread)\n"+
+		"FILE I/O\tPending normal aio reads: [0, 0] , aio writes: [0, 0] ,\n"+
+		"FILE I/O\tibuf aio reads:\n"+
+		"FILE I/O\t1234 OS file reads, 55 OS file writes, 7 OS fsyncs\n"+
+		"FILE I/O\t0.02 reads/s, 16384 avg bytes/read, 1.89 writes/s, 0.14 fsyncs/s\n"+
+		"LOG\tLog capacity 104857600\n"+
+		"LOG\t123 log i/o's done, 0.05 log i/o's/second\n"+
+		"BUFFER POOL AND MEMORY\tPages read 855, created 208, written 565\n"+
+		"BUFFER POOL AND MEMORY\tBuffer pool hit rate 998 / 1000, young-making rate 214 / 1000 not 2 / 1000\n"+
+		"BUFFER POOL AND MEMORY\tPending writes: LRU 0, flush list 0, single page 0\n"+
+		"BUFFER POOL AND MEMORY\tI/O sum[77]:cur[0], unzip sum[0]:cur[0]\n", text)
+}
+
 func TestInnoDBStatusWithNoSectionIsAnEmptyOKOutput(t *testing.T) {
 	fake := newMySQLFake()
 	fake.answers[innodbStatusSQL] = answer{columns: []string{"Type", "Name", "Status"}, rows: [][]string{{"InnoDB", "", "nothing we know"}}}
@@ -399,6 +524,11 @@ func TestMySQLDefinitionsCarryNoDefaultsAndNoOtherObjects(t *testing.T) {
 		assert.NotContains(t, upper, "VIEWS")
 		assert.NotContains(t, upper, ".EXPRESSION", "a functional key part's expression is not read")
 	}
+}
+
+func TestAnEnumOrSetColumnIsReadAsItsTypeWithoutItsMembers(t *testing.T) {
+	// The members of an enum or a set are literals chosen by the customer.
+	assert.Contains(t, mysqlCatalogTablesSQL, "c.DATA_TYPE IN ('enum', 'set')")
 }
 
 func TestMySQLURIsBecomeAConfigWithoutTheirOwnParameters(t *testing.T) {

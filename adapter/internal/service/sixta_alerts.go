@@ -3,6 +3,7 @@ package service
 import (
 	"context"
 	"fmt"
+	"slices"
 	"sort"
 	"strings"
 	"sync"
@@ -28,10 +29,20 @@ const (
 	// what changed before an alert, and how many lines of it are kept.
 	sixtaRecentChanges    = 24 * time.Hour
 	sixtaRecentChangeRows = 8
+	// sixtaAlertsKept is the most alerts the watcher remembers for one
+	// environment. A list is agent-controlled, so memory must not follow its length.
+	sixtaAlertsKept = 1000
+	// sixtaAlertCooldown is the least time between two reads of one database that
+	// an alert starting caused. The hour's recheck of an alert is not held back by
+	// it, because it is made once for each alert.
+	sixtaAlertCooldown = 10 * time.Minute
 )
 
 // SixtaAlertReads is the pipeline as the alert watcher uses it.
 type SixtaAlertReads interface {
+	// Watching says whether alert reads are on for the Team in ctx: the technical
+	// preview is on and its Organization's connection is enabled.
+	Watching(ctx context.Context) bool
 	QueueCollect(ctx context.Context, h *hub.Service, databaseID string, read sixtainputs.Read) (bool, error)
 }
 
@@ -47,6 +58,14 @@ type SixtaAlerts struct {
 
 	mu           sync.Mutex
 	environments map[sixtaEnvironment]*sixtaWatched
+	// lastRead is when each database was last read for an alert starting.
+	lastRead map[sixtaDatabase]time.Time
+}
+
+// sixtaDatabase names a database of one Team.
+type sixtaDatabase struct {
+	team uint
+	id   string
 }
 
 // sixtaEnvironment names an environment of one Team: two Teams may each have one
@@ -73,6 +92,13 @@ type sixtaAlertState struct {
 	rechecked bool
 }
 
+// sixtaDueAlert is an alert to read, and whether it is the hour's recheck of an
+// alert already read rather than one that has just started.
+type sixtaDueAlert struct {
+	alert   hub.HeartbeatAlert
+	recheck bool
+}
+
 // NewSixtaAlerts returns the watcher. history is where a database's recent
 // changes come from, and may be nil. now is the clock, and nil means time.Now.
 func NewSixtaAlerts(reads SixtaAlertReads, history *Activity, now func() time.Time) *SixtaAlerts {
@@ -80,7 +106,10 @@ func NewSixtaAlerts(reads SixtaAlertReads, history *Activity, now func() time.Ti
 		now = time.Now
 	}
 
-	return &SixtaAlerts{reads: reads, history: history, now: now, environments: map[sixtaEnvironment]*sixtaWatched{}}
+	return &SixtaAlerts{
+		reads: reads, history: history, now: now,
+		environments: map[sixtaEnvironment]*sixtaWatched{}, lastRead: map[sixtaDatabase]time.Time{},
+	}
 }
 
 // Observe takes a beat the hub has accepted and queues the alert reads it calls
@@ -102,13 +131,23 @@ func (a *SixtaAlerts) Observe(ctx context.Context, h *hub.Service, beat hub.Hear
 		return
 	}
 
-	instances := h.LastInstances(beat.Environment)
-	due := a.due(sixtaEnvironment{team: team, name: beat.Environment}, reading, a.now())
+	key := sixtaEnvironment{team: team, name: beat.Environment}
+	// With nothing firing there is nothing to read, so only a list that has alerts
+	// in it asks whether reads are on. When they are not, nothing is remembered.
+	if len(reading.Items) > 0 && !a.reads.Watching(ctx) {
+		a.forget(key)
 
-	byDatabase := map[string][]hub.HeartbeatAlert{}
+		return
+	}
+
+	now := a.now()
+	instances := h.LastInstances(beat.Environment)
+	due := a.due(key, reading, now)
+
+	byDatabase := map[string][]sixtaDueAlert{}
 	var order []string
 	for _, alert := range due {
-		id := mapToDatabase(alert.Labels, instances)
+		id := mapToDatabase(alert.alert.Labels, instances)
 		if id == "" {
 			continue
 		}
@@ -119,14 +158,58 @@ func (a *SixtaAlerts) Observe(ctx context.Context, h *hub.Service, beat hub.Hear
 	}
 
 	for _, id := range order {
-		a.diagnose(ctx, h, id, byDatabase[id], instances)
+		alerts := byDatabase[id]
+		if !slices.ContainsFunc(alerts, func(d sixtaDueAlert) bool { return d.recheck }) && a.coolingDown(team, id, now) {
+			continue
+		}
+		items := make([]hub.HeartbeatAlert, len(alerts))
+		for i, d := range alerts {
+			items[i] = d.alert
+		}
+		if a.diagnose(ctx, h, id, items, instances) {
+			a.markRead(team, id, now)
+		}
 	}
+}
+
+// forget drops what is remembered of an environment's alerts.
+func (a *SixtaAlerts) forget(key sixtaEnvironment) {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+
+	delete(a.environments, key)
+}
+
+// coolingDown says whether the database had an alert read less than the cooldown
+// ago.
+func (a *SixtaAlerts) coolingDown(team uint, databaseID string, now time.Time) bool {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+
+	at, read := a.lastRead[sixtaDatabase{team: team, id: databaseID}]
+
+	return read && now.Sub(at) < sixtaAlertCooldown
+}
+
+// markRead notes a read of the database, and forgets the reads that are past the
+// cooldown, which no longer hold anything back.
+func (a *SixtaAlerts) markRead(team uint, databaseID string, now time.Time) {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+
+	for k, at := range a.lastRead {
+		if now.Sub(at) >= sixtaAlertCooldown {
+			delete(a.lastRead, k)
+		}
+	}
+	a.lastRead[sixtaDatabase{team: team, id: databaseID}] = now
 }
 
 // due moves the watcher on by one reading and returns the alerts to read: those
 // that were not firing in the last reading, and those that have now been firing
-// for an hour and were not read again yet.
-func (a *SixtaAlerts) due(key sixtaEnvironment, reading *hub.HeartbeatAlerts, now time.Time) []hub.HeartbeatAlert {
+// for an hour and were not read again yet. What is remembered is the alerts of
+// this reading and nothing else, at most sixtaAlertsKept of them, the newest.
+func (a *SixtaAlerts) due(key sixtaEnvironment, reading *hub.HeartbeatAlerts, now time.Time) []sixtaDueAlert {
 	a.mu.Lock()
 	defer a.mu.Unlock()
 
@@ -136,10 +219,20 @@ func (a *SixtaAlerts) due(key sixtaEnvironment, reading *hub.HeartbeatAlerts, no
 		a.environments[key] = watched
 	}
 
-	var due []hub.HeartbeatAlert
-	firing := make(map[sixtaAlertKey]struct{}, len(reading.Items))
-	for _, item := range reading.Items {
+	items := reading.Items
+	if len(items) > sixtaAlertsKept {
+		items = slices.Clone(items)
+		slices.SortStableFunc(items, func(x, y hub.HeartbeatAlert) int { return y.StartsAt.Compare(x.StartsAt) })
+		items = items[:sixtaAlertsKept]
+	}
+
+	var due []sixtaDueAlert
+	firing := make(map[sixtaAlertKey]struct{}, len(items))
+	for _, item := range items {
 		k := sixtaAlertKey{fingerprint: item.Fingerprint, startsAt: item.StartsAt.UnixNano()}
+		if _, repeated := firing[k]; repeated {
+			continue
+		}
 		firing[k] = struct{}{}
 
 		state, seen := watched.alerts[k]
@@ -150,24 +243,23 @@ func (a *SixtaAlerts) due(key sixtaEnvironment, reading *hub.HeartbeatAlerts, no
 			// was dealt with before it started, and the recheck below is its only
 			// read. One that was old when its agent came back is read once now.
 			if known || now.Sub(item.StartsAt) <= sixtaAlertFreshFor {
-				due = append(due, item)
+				due = append(due, sixtaDueAlert{alert: item})
 			}
 		}
 		if !state.rechecked && !now.Before(state.recheckAt) {
 			state.rechecked = true
 			if seen {
-				due = append(due, item)
+				due = append(due, sixtaDueAlert{alert: item, recheck: true})
 			}
 		}
 	}
 
-	// An agent that cut its list leaves out alerts that are still firing, so a
-	// missing one is not known to have resolved.
-	if reading.Total <= len(reading.Items) {
-		for k := range watched.alerts {
-			if _, ok := firing[k]; !ok {
-				delete(watched.alerts, k)
-			}
+	// An alert that is not in the list is not firing, or is not one this process
+	// keeps. The list's own count of what monitoring holds is the agent's word,
+	// and nothing is kept on it.
+	for k := range watched.alerts {
+		if _, ok := firing[k]; !ok {
+			delete(watched.alerts, k)
 		}
 	}
 
@@ -175,17 +267,18 @@ func (a *SixtaAlerts) due(key sixtaEnvironment, reading *hub.HeartbeatAlerts, no
 }
 
 // diagnose queues the alert read of one database for the alerts that are due on
-// it, and gives the read its symptom. The symptom is set after the read is
-// queued, so a database that is not read leaves none behind.
-func (a *SixtaAlerts) diagnose(ctx context.Context, h *hub.Service, databaseID string, alerts []hub.HeartbeatAlert, instances []engine.Instance) {
+// it, and gives the read its symptom, and says whether it queued one. The symptom
+// is set after the read is queued, so a database that is not read leaves none
+// behind.
+func (a *SixtaAlerts) diagnose(ctx context.Context, h *hub.Service, databaseID string, alerts []hub.HeartbeatAlert, instances []engine.Instance) bool {
 	queued, err := a.reads.QueueCollect(ctx, h, databaseID, sixtainputs.ReadDiagnose)
 	if err != nil {
 		log.FromContext(ctx).Warn("an alert read was skipped", "database", databaseID, "error", err)
 
-		return
+		return false
 	}
 	if !queued {
-		return
+		return false
 	}
 
 	var instance *engine.Instance
@@ -195,6 +288,8 @@ func (a *SixtaAlerts) diagnose(ctx context.Context, h *hub.Service, databaseID s
 		}
 	}
 	h.SetSixtaSymptom(databaseID, a.symptom(ctx, databaseID, alerts, instance))
+
+	return true
 }
 
 // symptom is what an alert read is about, within what Sixta takes: the alerts in

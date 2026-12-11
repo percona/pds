@@ -352,6 +352,15 @@ func TestStatementStatisticsAreTopLevelDMLWithoutPasswordsLimitedToTwoHundred(t 
 	assert.Contains(t, statementStatsSQL, "(select|insert|update|delete|merge|with)")
 }
 
+func TestIndexDefinitionsAreBuiltFromTheCatalogAndNeverPrintAnExpressionOrAPredicate(t *testing.T) {
+	assert.NotContains(t, catalogIndexesSQL, "pg_get_indexdef", "it prints partial index predicates and expression constants")
+	assert.NotContains(t, catalogIndexesSQL, "pg_get_expr")
+	assert.NotContains(t, catalogIndexesSQL, "indexprs")
+	assert.NotContains(t, catalogIndexesSQL, "pg_get_", "no catalog function prints an expression")
+	assert.Contains(t, catalogIndexesSQL, "(expression)")
+	assert.Contains(t, catalogIndexesSQL, "WHERE (predicate)")
+}
+
 func TestDefinitionsCarryNoDefaultsAndNoOtherObjects(t *testing.T) {
 	assert.NotContains(t, catalogTablesSQL, "pg_get_expr", "a default's expression is not read")
 	assert.NotContains(t, catalogTablesSQL, "pg_attrdef")

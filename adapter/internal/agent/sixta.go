@@ -140,10 +140,16 @@ func hasInputs(results []hub.WorkResult) bool {
 	return false
 }
 
+// tooLarge is what a result says when its inputs alone cannot ride any beat. The
+// hub lets go of an item that has an error, so it is not handed out again.
+const tooLarge = "the collected inputs were too large to send"
+
 // fitResults splits results into those that ride this beat and those that wait
 // for the next. base is the beat with no results on it. A result that carries
 // inputs is sent only while the whole body stays within maxBeatBytes, and the
-// others, which are a line each, always ride.
+// others, which are a line each, always ride. A result that would not fit an
+// otherwise empty beat never will, so it rides as an error without its inputs
+// rather than being held for ever.
 func fitResults(base hub.Heartbeat, results []hub.WorkResult) (send, held []hub.WorkResult) {
 	base.Results = nil
 	baseBody, err := json.Marshal(base)
@@ -160,6 +166,11 @@ func fitResults(base hub.Heartbeat, results []hub.WorkResult) (send, held []hub.
 
 			continue
 		}
+		if result.Inputs != nil && len(baseBody)+len(body)+1 > maxBeatBytes {
+			send = append(send, hub.WorkResult{ID: result.ID, Error: tooLarge})
+
+			continue
+		}
 		if result.Inputs != nil && used+len(body)+1 > maxBeatBytes {
 			held = append(held, result)
 
@@ -170,4 +181,21 @@ func fitResults(base hub.Heartbeat, results []hub.WorkResult) (send, held []hub.
 	}
 
 	return send, held
+}
+
+// withoutRepeats keeps the first result of each item. The hub hands an item out
+// again while it waits for the answer, so a result held for a later beat can be
+// collected a second time.
+func withoutRepeats(results []hub.WorkResult) []hub.WorkResult {
+	seen := make(map[string]struct{}, len(results))
+	out := results[:0:0]
+	for _, result := range results {
+		if _, repeated := seen[result.ID]; repeated {
+			continue
+		}
+		seen[result.ID] = struct{}{}
+		out = append(out, result)
+	}
+
+	return out
 }

@@ -685,10 +685,10 @@ func beat(ctx context.Context, opts Options, pending []hub.WorkResult) ([]hub.Wo
 	results := append(held, runSupportWork(ctx, opts, supportItems)...)
 	results = append(results, runSixtaWork(ctx, opts, sixtaItems)...)
 	if opts.Databases == nil {
-		return results, nil
+		return withoutRepeats(results), nil
 	}
 
-	return append(results, applyWork(ctx, opts.Logger, opts.Databases, opts.Credentials, databaseItems)...), nil
+	return withoutRepeats(append(results, applyWork(ctx, opts.Logger, opts.Databases, opts.Credentials, databaseItems)...)), nil
 }
 
 // applyWork runs what the hub asked for and reports on each item, so the hub

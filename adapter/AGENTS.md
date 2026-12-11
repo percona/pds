@@ -291,7 +291,20 @@ easy to break:
   passing test says the code matches the fake and nothing more.
 - The detection state of the three events (the health check's waiting changes,
   the alert watcher, the digest's asked set and the alert symptoms) is in
-  memory and assumes one hub replica.
+  memory and assumes one hub replica. The alert watcher holds no state unless
+  `SixtaReads.Watching` says reads are on, never more than 1,000 firings for an
+  environment, and never trusts the agent's total to keep one. An alert read for a
+  starting alert waits ten minutes after the last read of that database, and the
+  hour's recheck does not wait.
+- What Sixta answers is checked once, in `internal/client/sixta/validate.go`, and
+  every later reader gets the checked value: field lengths, a finding's `sql` only
+  as one index statement, the link only as https. A new field that Sixta sends and
+  the control plane stores or shows is checked there.
+- A collector that returns text a customer or a session wrote, such as a statement
+  or the InnoDB status, never returns it as it was printed. PostgreSQL statement
+  text has its comments taken out, a catalog statement never prints an expression,
+  a predicate or an enum member, and the InnoDB status keeps only lines of a known
+  shape.
 - The collectors' live tests skip without `ADAPTER_TEST_DATABASE_URL` and
   `ADAPTER_TEST_MYSQL_URL`. CI provides both.
 

@@ -251,6 +251,7 @@ func decodeToolResult(op, token string, raw []byte) (*Result, error) {
 	if err := json.Unmarshal(resp.Result.StructuredContent, &result); err != nil {
 		return nil, fmt.Errorf("sixta: %s: %w: structured content does not match", op, ErrBadResponse)
 	}
+	result.sanitise()
 
 	return &result, nil
 }
