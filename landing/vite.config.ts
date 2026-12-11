@@ -9,6 +9,9 @@ export default defineConfig({
   // so it is fixed when the build runs rather than read in the browser.
   define: { __BUILD_YEAR__: JSON.stringify(new Date().getFullYear()) },
   plugins: [react(), tailwindcss(), osanoEssential()],
+  // The Cost on AWS page imports the generated price file from the console's
+  // tree, which is outside this package. The dev server serves it from here.
+  server: { fs: { allow: [".."] } },
   resolve: {
     alias: {
       "@": fileURLToPath(new URL("./src", import.meta.url)),

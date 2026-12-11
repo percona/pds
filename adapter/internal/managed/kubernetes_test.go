@@ -222,3 +222,22 @@ func TestARevokedRoleParksAnUpgradeToo(t *testing.T) {
 
 	assert.Equal(t, store.RunPaused, l.run(run.ID).Status)
 }
+
+func TestAKubernetesUpgradeLeavesTheNodeGroupToTheStacksOwnValues(t *testing.T) {
+	l := newSizedLab(t, "m6i.large", 5)
+	l.ready("0.1.0")
+	l.cloud.stacks = []aws.StackState{before("1.33"), before("1.33"), updated("1.34")}
+	l.cloud.clusters = []aws.KubernetesState{{Exists: true, Status: "ACTIVE", Version: "1.34"}}
+	e := l.kindEngine(managed.KubernetesKind(l.deps))
+	run := l.startWith(e, toNextMinor)
+
+	l.work(e)
+
+	require.Equal(t, store.RunSucceeded, l.run(run.ID).Status, l.run(run.ID).Message)
+	require.Len(t, l.cloud.updates, 1)
+	assert.NotContains(t, l.cloud.updates[0].Parameters, "NodeInstanceType", "an unnamed parameter keeps the value the stack was built with")
+	assert.NotContains(t, l.cloud.updates[0].Parameters, "NodeCount")
+	assert.Zero(t, l.cloud.count("ensure-stack"))
+	assert.Equal(t, 5, l.record().NodeCount, "the stored size is not touched")
+	assert.Equal(t, "m6i.large", l.record().NodeType)
+}

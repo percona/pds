@@ -28,6 +28,9 @@ type Environment struct {
 	// Monitoring is true once the environment's last beat named a
 	// MonitoringConfig. A database created before then has no monitoring.
 	Monitoring bool `json:"monitoring"`
+	// Capacity is the nodes the agent last reported. Nil means it reports none,
+	// as an agent that predates the report does.
+	Capacity *EnvironmentCapacity `json:"capacity,omitempty"`
 }
 
 // Heartbeat is the observed state a spoke agent posts.
@@ -90,6 +93,10 @@ type Heartbeat struct {
 	// one: a connected environment has no such release, and an older agent
 	// predates it.
 	Release *HeartbeatRelease `json:"release,omitempty"`
+	// Capacity is the environment's nodes, with what pods already request on
+	// each. Nil means the agent does not report it, which is unknown, not an
+	// environment with no nodes.
+	Capacity *EnvironmentCapacity `json:"capacity,omitempty"`
 	// SecretResults answers the secret reads the previous reply asked for. The
 	// handler takes them off the beat before anything else sees it, because
 	// they carry credentials.
@@ -568,6 +575,7 @@ func (i *Inventory) view(name string, cur registered, now time.Time) Environment
 	}
 	c.LastSeen = cur.last.At
 	c.Monitoring = cur.last.MonitoringConfig != ""
+	c.Capacity = cur.last.Capacity
 	if now.Sub(cur.last.At) <= i.staleAfter {
 		c.Status = StatusConnected
 	}
@@ -629,6 +637,7 @@ func stripHeartbeat(beat Heartbeat) Heartbeat {
 	// inventory snapshot is the databases, not the log.
 	beat.Events = nil
 	beat.Usage = nil
+	beat.Capacity = boundedCapacity(beat.Capacity)
 	beat = bindHeartbeat(beat)
 	if len(beat.Instances) == 0 {
 		beat.Instances = nil

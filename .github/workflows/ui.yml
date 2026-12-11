@@ -10,6 +10,8 @@ on:
     branches: [main]
     paths:
       - "apps/ui/**"
+      - "scripts/aws-prices.sh"
+      - "scripts/aws-prices_test.sh"
       - "package.json"
       - "package-lock.json"
       - "tsconfig.base.json"
@@ -20,6 +22,8 @@ on:
   pull_request:
     paths:
       - "apps/ui/**"
+      - "scripts/aws-prices.sh"
+      - "scripts/aws-prices_test.sh"
       - "package.json"
       - "package-lock.json"
       - "tsconfig.base.json"
@@ -54,6 +58,13 @@ jobs:
 
       - name: vitest
         run: npm -w @pds/ui test
+
+      # The script that writes apps/ui/src/lib/aws-prices.ts. Its test answers
+      # as a fake Pricing API, so it needs no AWS credentials.
+      - name: aws price script
+        run: |
+          shellcheck --severity=warning scripts/aws-prices.sh scripts/aws-prices_test.sh
+          bash scripts/aws-prices_test.sh
 
       - name: vite build
         run: npm -w @pds/ui run build

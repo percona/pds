@@ -220,6 +220,91 @@ func TestHeartbeatThenListConnected(t *testing.T) {
 	assert.Equal(t, "connected", row["status"])
 }
 
+func beatWithBody(t *testing.T, srv http.Handler, body map[string]any) {
+	t.Helper()
+
+	payload, err := json.Marshal(body)
+	require.NoError(t, err)
+	req := httptest.NewRequest(http.MethodPost, "/api/internal/environments/spoke-a/heartbeat", bytes.NewReader(payload))
+	req.Header.Set("Authorization", "Bearer secret")
+	req.Header.Set("Content-Type", "application/json")
+	rec := httptest.NewRecorder()
+	srv.ServeHTTP(rec, req)
+	require.Equal(t, http.StatusOK, rec.Code)
+}
+
+func TestEnvironmentAnswersWithTheCapacityItsAgentReported(t *testing.T) {
+	srv := newHubTestServer(t, "secret")
+	beatWithBody(t, srv, map[string]any{
+		"environment": "spoke-a",
+		"namespace":   "pds",
+		"at":          time.Date(2026, 12, 7, 12, 0, 0, 0, time.UTC),
+		"capacity": map[string]any{
+			"at": time.Date(2026, 12, 7, 12, 0, 0, 0, time.UTC),
+			"nodes": []map[string]any{{
+				"instanceType": "m6i.xlarge", "region": "eu-west-1",
+				"allocatableCpuMillis": 3920, "allocatableMemoryBytes": 15032385536,
+				"requestedCpuMillis": 1200, "requestedMemoryBytes": 3221225472,
+			}, {
+				"allocatableCpuMillis": 8000, "allocatableMemoryBytes": 17179869184,
+				"requestedCpuMillis": 0, "requestedMemoryBytes": 0,
+			}},
+		},
+	})
+	want := map[string]any{
+		"at": "2026-12-07T12:00:00Z",
+		"nodes": []any{
+			map[string]any{
+				"instanceType": "m6i.xlarge", "region": "eu-west-1",
+				"allocatableCpuMillis": float64(3920), "allocatableMemoryBytes": float64(15032385536),
+				"requestedCpuMillis": float64(1200), "requestedMemoryBytes": float64(3221225472),
+			},
+			map[string]any{
+				"allocatableCpuMillis": float64(8000), "allocatableMemoryBytes": float64(17179869184),
+				"requestedCpuMillis": float64(0), "requestedMemoryBytes": float64(0),
+			},
+		},
+	}
+
+	one := do(t, srv, http.MethodGet, "/api/environments/spoke-a", nil)
+	require.Equal(t, http.StatusOK, one.Code)
+	assert.Equal(t, want, decodeBody(t, one)["capacity"])
+
+	list := do(t, srv, http.MethodGet, "/api/environments", nil)
+	require.Equal(t, http.StatusOK, list.Code)
+	rows := decodeBody(t, list)["environments"].([]any)
+	require.Len(t, rows, 1)
+	assert.Equal(t, want, rows[0].(map[string]any)["capacity"])
+}
+
+func TestEnvironmentWhoseAgentReportsNoCapacityHasNoCapacityField(t *testing.T) {
+	srv := newHubTestServer(t, "secret")
+	beatHub(t, srv, "secret")
+
+	one := do(t, srv, http.MethodGet, "/api/environments/spoke-a", nil)
+	require.Equal(t, http.StatusOK, one.Code)
+	assert.NotContains(t, decodeBody(t, one), "capacity")
+
+	list := do(t, srv, http.MethodGet, "/api/environments", nil)
+	rows := decodeBody(t, list)["environments"].([]any)
+	require.Len(t, rows, 1)
+	assert.NotContains(t, rows[0], "capacity")
+}
+
+func TestEnvironmentWithNoNodesReportsAnEmptyListNotNull(t *testing.T) {
+	srv := newHubTestServer(t, "secret")
+	beatWithBody(t, srv, map[string]any{
+		"environment": "spoke-a",
+		"at":          time.Date(2026, 12, 7, 12, 0, 0, 0, time.UTC),
+		"capacity":    map[string]any{"at": time.Date(2026, 12, 7, 12, 0, 0, 0, time.UTC)},
+	})
+
+	one := do(t, srv, http.MethodGet, "/api/environments/spoke-a", nil)
+
+	capacity := decodeBody(t, one)["capacity"].(map[string]any)
+	assert.Equal(t, []any{}, capacity["nodes"])
+}
+
 func TestCreateRequiresEnvironmentInHubMode(t *testing.T) {
 	srv := newHubTestServer(t, "secret")
 	beatHub(t, srv, "secret")

@@ -106,11 +106,12 @@ export function putMonitoring(
 /**
  * Asks PDS to build an environment in one of the Team's AWS accounts. The answer
  * comes before anything exists in AWS: the environment is already creating and
- * its run is queued.
+ * its run is queued. A create that names no node type or count builds the
+ * control plane's default size.
  */
 export function createManagedEnvironment(
   connectionId: string,
-  input: { name: string; region: string },
+  input: { name: string; region: string; nodeType?: string; nodeCount?: number },
   team?: string,
   signal?: AbortSignal,
 ): Promise<ManagedCreated> {

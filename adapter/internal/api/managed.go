@@ -138,6 +138,10 @@ type runStartedResponse struct {
 type managedCreateRequest struct {
 	Name   string `json:"name" validate:"required"`
 	Region string `json:"region" validate:"required"`
+	// NodeType and NodeCount are the node group. Leaving either out keeps the
+	// default for it, so a client that knows no sizes builds 3 x m6i.xlarge.
+	NodeType  string `json:"nodeType"`
+	NodeCount *int   `json:"nodeCount"`
 }
 
 type managedCreatedResponse struct {
@@ -228,6 +232,7 @@ func connectedState(connected bool) string {
 func withManaged(row environmentResponse, env managed.Managed, connected bool) environmentResponse {
 	row.Name, row.Origin = env.Record.Name, originManaged
 	row.ConnectionID, row.Region = env.Record.ConnectionID, env.Record.Region
+	row.NodeType, row.NodeCount = env.Record.NodeType, env.Record.NodeCount
 	if row.Status == "" {
 		row.Status = "pending"
 	}
@@ -284,6 +289,7 @@ func (s *Server) handleCreateManagedEnvironment(w http.ResponseWriter, r *http.R
 	}
 	created, err := s.managedCreate.Create(r.Context(), scope, managed.CreateInput{
 		ConnectionID: chi.URLParam(r, "id"), Name: strings.TrimSpace(req.Name), Region: strings.TrimSpace(req.Region),
+		NodeType: req.NodeType, NodeCount: req.NodeCount,
 	})
 	if err != nil {
 		s.failManaged(w, r, managedEvent(service.ActionEnvironmentCreate, strings.TrimSpace(req.Name), ""), managedError(err))
@@ -656,6 +662,7 @@ func managedError(err error) error { return managedErrorFor(err, invalidCreate) 
 // API's errors. Every sentence says what to do next, and none carries AWS text.
 // invalid is the sentence for a request that makes no sense on this route.
 func managedErrorFor(err error, invalid string) error {
+	var notOffered *managed.NotOfferedError
 	switch {
 	case err == nil:
 		return nil
@@ -663,6 +670,16 @@ func managedErrorFor(err error, invalid string) error {
 		return NotFound("That managed environment does not exist.").WithCause(err)
 	case errors.Is(err, store.ErrManagedEnvironmentExists):
 		return Conflict("An environment with that name already exists in your team. Choose another name.").WithCause(err)
+	case errors.Is(err, managed.ErrNodeType):
+		return Validation(fmt.Sprintf("That node size is not available. Choose one of %s.", strings.Join(managed.NodeTypes, ", "))).WithCause(err)
+	case errors.Is(err, managed.ErrNodeCount):
+		return Validation(fmt.Sprintf("Choose a node count from %d to %d. Three nodes keep a database's members on different nodes.",
+			managed.MinNodeCount, managed.MaxNodeCount)).WithCause(err)
+	case errors.As(err, &notOffered):
+		return Validation(fmt.Sprintf("The node size %s is not offered in %s. Choose another node size, or another region.",
+			notOffered.NodeType, notOffered.Region)).WithCause(err)
+	case errors.Is(err, managed.ErrOfferingUnknown):
+		return Downstream("PDS could not ask AWS whether that node size is offered in the region. Try again in a moment.", err)
 	case errors.Is(err, managed.ErrInvalid):
 		return Validation(invalid).WithCause(err)
 	case errors.Is(err, managed.ErrUnavailable):

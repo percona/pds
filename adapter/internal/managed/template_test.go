@@ -10,6 +10,7 @@ import (
 	"sigs.k8s.io/yaml"
 
 	"github.com/percona/pds/adapter/internal/managed"
+	"github.com/percona/pds/adapter/internal/store"
 )
 
 type template struct {
@@ -63,6 +64,16 @@ func TestTemplateTakesTheParametersTheCreateStepPasses(t *testing.T) {
 			assert.Contains(t, managed.StackParameterNames, name, "a parameter with no default must be one the step passes")
 		}
 	}
+}
+
+func TestTemplateNodeGroupParametersMatchWhatACreateAccepts(t *testing.T) {
+	params := parsed(t).Parameters
+
+	assert.Equal(t, store.DefaultNodeType, params["NodeInstanceType"]["Default"])
+	assert.Contains(t, managed.NodeTypes, store.DefaultNodeType, "the default is a type a person may choose too")
+	assert.EqualValues(t, store.DefaultNodeCount, params["NodeCount"]["Default"])
+	assert.EqualValues(t, managed.MinNodeCount, params["NodeCount"]["MinValue"])
+	assert.EqualValues(t, managed.MaxNodeCount, params["NodeCount"]["MaxValue"])
 }
 
 func TestEveryTaggableResourceCarriesTheOwnershipTag(t *testing.T) {

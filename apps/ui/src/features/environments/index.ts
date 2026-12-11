@@ -22,6 +22,7 @@ export { RunScreen, showsRunScreen } from "./run-screen";
 export { LifecyclePanel } from "./lifecycle-panel";
 export { LostPanel } from "./lost-panel";
 export { ManagedDeleteDialog } from "./managed-delete-dialog";
+export { nodeGroupLabel } from "./node-size";
 export { DisconnectDialog } from "./disconnect-dialog";
 export {
   environmentPill,
@@ -34,7 +35,9 @@ export { MonitoringPanel } from "./monitoring-panel";
 export { awsCleanupPath, joinDatabaseNamespace, joinOwnershipTag } from "./aws-cleanup";
 export { GuideRefusal, Mono, Step, useGuideTarget } from "./guide";
 export { openEverestPath } from "./openeverest";
+export * from "./sizing";
 export { updatePath } from "./update-path";
+export { environmentRegion } from "./region";
 export {
   deleteEnvironmentCommand,
   isEnvironmentName,
@@ -44,7 +47,9 @@ export {
 export type {
   Drift,
   Environment,
+  EnvironmentCapacity,
   EnvironmentSnapshot,
+  NodeCapacity,
   Lifecycle,
   MaintenanceWindow,
   Remains,

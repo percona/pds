@@ -219,7 +219,7 @@ plugins/pds/      The pds plugin for Claude Code and Cursor, with the two market
 landing/          Public landing page, served at / on pds.percona.com
 adapter/          Go adapter: cmd/adapter is the binary, internal/ the packages
 charts/pds/       Helm chart, values files for each shape, the version pin
-scripts/          Bring-up (up.sh) and CI checks
+scripts/          Bring-up (up.sh), CI checks and the AWS price generator (aws-prices.sh)
 deploy/compose/   A hub on one host with Docker Compose
 lab/              Seed Git tree for the lab
 docs/             Architecture, deployment and the compatibility contract
@@ -341,11 +341,37 @@ runs. Both appear on the Environments page.
    IAM roles. It creates one CloudFormation stack, and the account is Ready once
    the control plane's check passes. Running the command again is always safe and
    is how an account moves to a newer template.
-2. **Create the environment.** Pick the AWS account, a Region and a name. The
+2. **Create the environment.** Pick the AWS account, a Region and a name, then
+   choose a size: Small (3 x m6i.large), Medium (3 x m6i.xlarge), Large
+   (3 x m6i.2xlarge) or Custom, with the node size and a node count from 3 to 12
+   under Advanced. Nothing is selected when the page opens, and Create stays off
+   until a size is picked. A grid of counters shows how many Dev, Staging and Prod
+   databases the size holds, and a monthly estimate of the AWS bill changes with
+   every edit. The counters are for planning and are not saved or enforced. The
    page shows four phases and Retry on a failed step. Delete asks for the typed
    name, and shows Delete blocked with what remains if AWS still holds
    resources.
-3. **Create a database** on it as on any environment.
+3. **Create a database** on it as on any environment. The form shows what the
+   database adds to the AWS bill each month, and warns when it will not fit on the
+   environment's current nodes. It is a warning: the database is created, and stays
+   pending until nodes are added.
+
+The size is stored with the environment. A Kubernetes upgrade keeps it, a rebuild
+builds it again, and the hourly check reports a node group that no longer
+matches it as drift. A create that names no size, such as one from the MCP tools,
+builds 3 x m6i.xlarge. Resizing an existing environment is not built.
+
+The estimates are AWS on-demand list prices from `apps/ui/src/lib/aws-prices.ts`,
+which `scripts/aws-prices.sh` generates from the AWS Pricing API. The Create
+environment estimate covers the EKS control plane, the nodes and their disks, the
+NAT gateway and its public IP, and the disks of the databases planned. The database
+form's covers its disks, a load balancer and, for public access, two public IP
+addresses. Both leave out backups and data transfer, and the first leaves out load
+balancers. A region the file does not cover still builds, and its estimate shows
+quantities without prices. The file is dated, and a test fails once it is more than
+180 days old. How to regenerate it is in [apps/ui/AGENTS.md](apps/ui/AGENTS.md), and
+how the estimates and the fit math work is in
+[docs/architecture.md](docs/architecture.md#sizes-estimates-and-the-price-file).
 
 The control plane needs settings before it accepts a create:
 `HUB_CLOUD_PRINCIPAL_ARN`, `HUB_MANAGED_OUTGOING_CIDRS` and

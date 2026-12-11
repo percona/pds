@@ -19,6 +19,7 @@ import (
 	"github.com/percona/pds/adapter/internal/config"
 	"github.com/percona/pds/adapter/internal/engine"
 	"github.com/percona/pds/adapter/internal/hub"
+	"github.com/percona/pds/adapter/internal/platform"
 	"github.com/percona/pds/adapter/internal/service"
 )
 
@@ -96,9 +97,17 @@ type Options struct {
 	// environment. Nil means the environment has none, as a connected one does,
 	// and the beat carries no release.
 	Release func(ctx context.Context) (*hub.HeartbeatRelease, error)
+	// Capacity reads the environment's nodes and what pods request on each. Nil
+	// means this agent does not report capacity, and the beat leaves it out.
+	Capacity func(ctx context.Context) ([]platform.NodeCapacity, error)
+	// CapacityEvery is how long a capacity reading stands before the nodes are
+	// read again. Zero means capacityEvery.
+	CapacityEvery time.Duration
 	// BackupKey keeps the environment's backup key. Nil means this environment
 	// keeps its key some other way, as a connected one does.
 	BackupKey func(ctx context.Context) error
+	// capacity is the last reading Capacity gave and when it was taken.
+	capacity *capacitySeen
 	// backupKeyErr is the last error BackupKey returned, logged once.
 	backupKeyErr *string
 	// releaseErr is the last error Release returned, so a read that keeps
@@ -255,6 +264,9 @@ func Run(ctx context.Context, opts Options) error {
 	}
 	if opts.backupKeyErr == nil {
 		opts.backupKeyErr = new(string)
+	}
+	if opts.capacity == nil {
+		opts.capacity = &capacitySeen{}
 	}
 	if opts.monitoring == nil {
 		opts.monitoring = &monitoringSeen{}
@@ -607,6 +619,7 @@ func beat(ctx context.Context, opts Options, pending []hub.WorkResult) ([]hub.Wo
 		Events:            events,
 		Usage:             usage,
 		Release:           reportedRelease(ctx, opts),
+		Capacity:          reportedCapacity(ctx, opts, now),
 	})
 	if err != nil {
 		return pending, err

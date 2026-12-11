@@ -5,11 +5,15 @@ import { Button } from "@/components/ui/button";
 import { formatTimestamp } from "@/lib/format";
 import { startRun } from "./api";
 import { environmentsKey } from "./environment-context";
+import { nodeGroupLabel } from "./node-size";
+import type { NodeSize } from "./node-size";
 import type { Lifecycle } from "./types";
 
 type LostPanelProps = {
   environment: string;
   lifecycle: Lifecycle;
+  /** The stored node group, which Rebuild creates again. */
+  size?: NodeSize;
   /** Opens the Remove from PDS only dialog. */
   onRemove: () => void;
 };
@@ -18,7 +22,7 @@ type LostPanelProps = {
  * An environment whose network and Kubernetes cluster are gone from AWS. PDS
  * cannot run anything on it, so the person rebuilds it or forgets it.
  */
-export function LostPanel({ environment, lifecycle, onRemove }: LostPanelProps) {
+export function LostPanel({ environment, lifecycle, size = {}, onRemove }: LostPanelProps) {
   const queryClient = useQueryClient();
   const rebuild = useMutation({
     mutationFn: () => startRun(environment, { kind: "rebuild" }),
@@ -50,8 +54,9 @@ export function LostPanel({ environment, lifecycle, onRemove }: LostPanelProps) 
         </div>
       </div>
       <p className="text-sm text-muted-foreground">
-        Rebuild creates a new network and Kubernetes cluster in the AWS account, which cost money.
-        Remove from PDS only forgets the environment and deletes nothing in AWS.
+        Rebuild creates a new network and Kubernetes cluster with{" "}
+        <span className="font-mono">{nodeGroupLabel(size)}</span> worker nodes in the AWS account,
+        which cost money. Remove from PDS only forgets the environment and deletes nothing in AWS.
       </p>
       <div className="flex items-center gap-2">
         <Button

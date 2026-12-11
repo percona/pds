@@ -61,10 +61,12 @@ type lifecycleLab struct {
 // sundayNight is inside the default maintenance window: Sunday 02:30 UTC.
 var sundayNight = time.Date(2026, time.November, 22, 2, 30, 0, 0, time.UTC)
 
-func newLifecycleLab(t *testing.T) *lifecycleLab {
+func newLifecycleLab(t *testing.T) *lifecycleLab { return newSizedLifecycleLab(t, "", 0) }
+
+func newSizedLifecycleLab(t *testing.T, nodeType string, nodeCount int) *lifecycleLab {
 	t.Helper()
 
-	l := newLab(t)
+	l := newSizedLab(t, nodeType, nodeCount)
 	runs := &fakeLifecycleRuns{busy: map[string]bool{}}
 	ll := &lifecycleLab{lab: l, runs: runs, who: auth.Scope{UserID: 3, Team: auth.Team{ID: l.team}}, now: sundayNight}
 	ll.life = managed.NewLifecycle(l.deps, ownRecords{l.db.ManagedEnvironments(), l.team}, runs, paths, managed.LifecycleOptions{Now: func() time.Time { return ll.now }})
@@ -758,4 +760,58 @@ func TestARoleThatCannotBeAssumedDoesNotMarkTheEnvironmentLost(t *testing.T) {
 	require.NoError(t, l.life.Check(t.Context()))
 
 	assert.Nil(t, l.record().LostAt)
+}
+
+func nodesOf(nodeType string, count int32) aws.NodeGroupState {
+	group := healthyNodes()
+	group.InstanceTypes, group.Min, group.Desired, group.Max = []string{nodeType}, count, count, count
+
+	return group
+}
+
+func TestDriftComparesTheNodeGroupWithTheStoredSizeAndNotTheStacksParameters(t *testing.T) {
+	l := newSizedLifecycleLab(t, "m6i.large", 5)
+	l.ready("0.1.0")
+	l.hub.connected.Store(true)
+	l.cloud.stackState = &aws.StackState{Exists: true, Status: "CREATE_COMPLETE", Parameters: map[string]string{
+		"NodeCount": "3", "NodeInstanceType": "m6i.xlarge",
+	}}
+	l.cloud.clusters = []aws.KubernetesState{{Exists: true, Status: "ACTIVE", Version: "1.33", NodeGroups: []aws.NodeGroupState{nodesOf("m6i.large", 5)}}}
+
+	require.NoError(t, l.life.Check(t.Context()))
+
+	assert.Empty(t, l.drift(), "a node group that is what was stored is not drift, whatever the stack's parameters say")
+}
+
+func TestDriftOnAChangedNodeCountIsReported(t *testing.T) {
+	l := newSizedLifecycleLab(t, "m6i.large", 5)
+	l.ready("0.1.0")
+	l.hub.connected.Store(true)
+	l.cloud.clusters = []aws.KubernetesState{{Exists: true, Status: "ACTIVE", Version: "1.33", NodeGroups: []aws.NodeGroupState{nodesOf("m6i.large", 7)}}}
+
+	require.NoError(t, l.life.Check(t.Context()))
+
+	assert.Equal(t, []store.DriftItem{{Resource: "EKS node group pds-nodes size", Detail: "Changed outside PDS"}}, l.drift())
+}
+
+func TestDriftOnAChangedNodeTypeIsReported(t *testing.T) {
+	l := newSizedLifecycleLab(t, "m6i.large", 5)
+	l.ready("0.1.0")
+	l.hub.connected.Store(true)
+	l.cloud.clusters = []aws.KubernetesState{{Exists: true, Status: "ACTIVE", Version: "1.33", NodeGroups: []aws.NodeGroupState{nodesOf("m6i.xlarge", 5)}}}
+
+	require.NoError(t, l.life.Check(t.Context()))
+
+	assert.Equal(t, []store.DriftItem{{Resource: "EKS node group pds-nodes instance type", Detail: "Changed outside PDS"}}, l.drift())
+}
+
+func TestAnEnvironmentFromBeforeSizesExistedDriftsAgainstTheDefault(t *testing.T) {
+	l := newLifecycleLab(t)
+	l.ready("0.1.0")
+	l.hub.connected.Store(true)
+	l.cloud.clusters = []aws.KubernetesState{{Exists: true, Status: "ACTIVE", Version: "1.33", NodeGroups: []aws.NodeGroupState{nodesOf("m6i.xlarge", 4)}}}
+
+	require.NoError(t, l.life.Check(t.Context()))
+
+	assert.Equal(t, []store.DriftItem{{Resource: "EKS node group pds-nodes size", Detail: "Changed outside PDS"}}, l.drift())
 }

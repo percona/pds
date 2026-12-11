@@ -7,6 +7,7 @@ import { z } from "zod";
 import { Button } from "@/components/ui/button";
 import { Field } from "@/components/ui/field";
 import { Input } from "@/components/ui/input";
+import type { EnvironmentCapacity } from "@/features/environments";
 import { ProfilePicker, defaultProfileId, findProfile, resourceBounds } from "@/features/profiles";
 import { ContactSupportDialog, publicSupportPortalUrl } from "@/features/support";
 import { productName } from "@/lib/product";
@@ -20,6 +21,8 @@ import {
   visibleEngines,
 } from "../engines";
 import type { CreateDatabaseInput, DatabaseAccessChoice, DatabaseEngine } from "../types";
+import { DatabaseCostEstimate } from "./database-cost-estimate";
+import { DatabaseFitWarning } from "./database-fit-warning";
 import { EngineIcon } from "./engine-icon";
 
 // A DNS-1035 label: the engine names a Kubernetes Service after the database,
@@ -106,6 +109,20 @@ function boundedInteger(field: string, unit: string, min: number, max: number) {
     }, message);
 }
 
+// An override that is a whole number inside its bounds. A half-typed or
+// out-of-bounds value is the schema's to report, not the estimate's or the fit
+// warning's to guess at.
+function validOverride(override: string, bounds: { min: number; max: number }): number | undefined {
+  const parsed = Number(override.trim());
+  const valid =
+    override.trim() !== "" &&
+    Number.isInteger(parsed) &&
+    parsed >= bounds.min &&
+    parsed <= bounds.max;
+
+  return valid ? parsed : undefined;
+}
+
 type CreateDatabaseFormProps = {
   onSubmit: (input: CreateDatabaseInput) => void;
   submitting?: boolean;
@@ -118,6 +135,10 @@ type CreateDatabaseFormProps = {
   supportPortalUrl?: string;
   /** The environment this database is created on. */
   environment: string;
+  /** The AWS region the environment runs in, when it is known. The estimate needs it. */
+  region?: string;
+  /** What the environment's nodes last reported. Without it the fit is not checked. */
+  capacity?: EnvironmentCapacity;
 };
 
 /**
@@ -135,6 +156,8 @@ export function CreateDatabaseForm({
   supportConnected = true,
   supportPortalUrl = publicSupportPortalUrl,
   environment,
+  region,
+  capacity,
 }: CreateDatabaseFormProps) {
   const [advancedOpen, setAdvancedOpen] = useState(false);
   const [supportOpen, setSupportOpen] = useState(false);
@@ -172,9 +195,13 @@ export function CreateDatabaseForm({
   const name = watch("name");
   const access = watch("access");
   const sourceRanges = watch("sourceRanges");
+  const storageOverride = watch("storage");
+  const cpuOverride = watch("cpu");
+  const memoryOverride = watch("memory");
   const profile = findProfile(profileId);
   const accessId = useId();
   const parsedRanges = parseSourceRanges(sourceRanges).ranges;
+  const storageGb = validOverride(storageOverride, resourceBounds.storage) ?? profile.storageGb;
   const openToAnyAddress = access === "public" && allowsAnyAddress(parsedRanges);
 
   return (
@@ -404,6 +431,21 @@ export function CreateDatabaseForm({
             </div>
           ) : null}
         </div>
+
+        <DatabaseFitWarning
+          capacity={capacity}
+          engine={engine}
+          profile={profileId}
+          cpuCores={validOverride(cpuOverride, resourceBounds.cpu)}
+          memoryGb={validOverride(memoryOverride, resourceBounds.memory)}
+        />
+
+        <DatabaseCostEstimate
+          members={profile.members}
+          storageGb={storageGb}
+          access={access}
+          region={region}
+        />
 
         {error ? (
           <div

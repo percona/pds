@@ -121,6 +121,8 @@ type Infra struct {
 	quotas  func(sdkaws.Config) quotasAPI
 	regions func(sdkaws.Config) regionsAPI
 	buckets func(sdkaws.Config) bucketAPI
+	// offerings is the read a create makes of a region's node types.
+	offerings func(sdkaws.Config) offeringsAPI
 	// changes and nodes are the calls an update, a drift check and a read of the
 	// node groups use besides the create steps' own.
 	changes func(sdkaws.Config) changeAPI
@@ -143,6 +145,7 @@ func NewInfra(base sdkaws.Config) *Infra {
 		eks:          func(cfg sdkaws.Config) eksAPI { return eks.NewFromConfig(cfg) },
 		quotas:       func(cfg sdkaws.Config) quotasAPI { return servicequotas.NewFromConfig(cfg) },
 		regions:      func(cfg sdkaws.Config) regionsAPI { return ec2.NewFromConfig(cfg) },
+		offerings:    func(cfg sdkaws.Config) offeringsAPI { return ec2.NewFromConfig(cfg) },
 		buckets:      func(cfg sdkaws.Config) bucketAPI { return s3.NewFromConfig(cfg) },
 		changes:      func(cfg sdkaws.Config) changeAPI { return cloudformation.NewFromConfig(cfg) },
 		nodes:        func(cfg sdkaws.Config) nodegroupAPI { return eks.NewFromConfig(cfg) },

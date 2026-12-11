@@ -406,6 +406,7 @@ var sdkActions = map[string][]string{
 	"eks.ListNodegroups":                               {"eks:ListNodegroups"},
 	"eks.DescribeNodegroup":                            {"eks:DescribeNodegroup"},
 	"ec2.DescribeRegions":                              {"ec2:DescribeRegions"},
+	"ec2.DescribeInstanceTypeOfferings":                {"ec2:DescribeInstanceTypeOfferings"},
 	"ec2.DeleteVolume":                                 {"ec2:DeleteVolume"},
 	"ec2.DeleteSnapshot":                               {"ec2:DeleteSnapshot"},
 	"ec2.DeleteNetworkInterface":                       {"ec2:DeleteNetworkInterface"},

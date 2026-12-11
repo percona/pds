@@ -1,28 +1,98 @@
 import { Article, ArticleSection, DataTable } from "@/components/article";
 import { textLink } from "@/lib/utils";
+import { awsPrices, awsPricesGeneratedOn } from "../../../apps/ui/src/lib/aws-prices";
 
-// Prices are on-demand, us-east-1, read from the AWS pricing pages on the date
-// below. A month is 730 hours.
-const pricesChecked = "2026-12-01";
+// The prices are the generated file the console reads too, so the two cannot
+// disagree. They are on-demand, us-east-1. A month is 730 hours.
+const prices = awsPrices["us-east-1"];
+const hoursPerMonth = 730;
+const nodeCount = 4;
+const nodeVolumeGb = 80;
+const exampleVolumeGb = 100;
+
+const nodeHour = prices.nodeHour["t3.2xlarge"];
+if (nodeHour === undefined) {
+  throw new Error("The AWS price file has no t3.2xlarge price for us-east-1");
+}
+
+const dollars = (amount: number, digits = 2) =>
+  `$${amount.toLocaleString("en-US", { minimumFractionDigits: digits, maximumFractionDigits: digits })}`;
+
+// A rate keeps the digits AWS prices it with, and at least two.
+const rate = (amount: number) =>
+  `$${amount.toFixed(Math.max(2, (String(amount).split(".")[1] ?? "").length))}`;
+
+const month = (hourly: number, count = 1) => dollars(hourly * count * hoursPerMonth);
+
+const nodeVolumesMonthly = nodeCount * nodeVolumeGb * prices.gp3GbMonth;
+const baseMonthly =
+  (prices.eksControlPlaneHour +
+    nodeHour * nodeCount +
+    prices.natGatewayHour +
+    prices.publicIpv4Hour) *
+    hoursPerMonth +
+  nodeVolumesMonthly;
 
 const baseRows = [
-  ["EKS control plane", "$0.10 an hour", "1", "$73.00"],
-  ["t3.2xlarge nodes (8 vCPU, 32 GiB)", "$0.3328 an hour each", "4", "$971.78"],
-  ["NAT gateway", "$0.045 an hour, plus $0.045 per GB through it", "1", "$32.85 before traffic"],
-  ["Public IPv4 address for the NAT gateway", "$0.005 an hour", "1", "$3.65"],
-  ["Node volumes (gp3)", "$0.08 per GB a month", "4 × 80 GB", "$25.60"],
-  ["S3 bucket for backups", "$0.023 per GB a month", "1", "Grows with your backups"],
+  [
+    "EKS control plane",
+    `${rate(prices.eksControlPlaneHour)} an hour`,
+    "1",
+    month(prices.eksControlPlaneHour),
+  ],
+  [
+    "t3.2xlarge nodes (8 vCPU, 32 GiB)",
+    `${rate(nodeHour)} an hour each`,
+    String(nodeCount),
+    month(nodeHour, nodeCount),
+  ],
+  [
+    "NAT gateway",
+    `${rate(prices.natGatewayHour)} an hour, plus $0.045 per GB through it`,
+    "1",
+    `${month(prices.natGatewayHour)} before traffic`,
+  ],
+  [
+    "Public IPv4 address for the NAT gateway",
+    `${rate(prices.publicIpv4Hour)} an hour`,
+    "1",
+    month(prices.publicIpv4Hour),
+  ],
+  [
+    "Node volumes (gp3)",
+    `${rate(prices.gp3GbMonth)} per GB a month`,
+    `${nodeCount} × ${nodeVolumeGb} GB`,
+    dollars(nodeVolumesMonthly),
+  ],
+  [
+    "S3 bucket for backups",
+    `${rate(prices.s3StandardGbMonth)} per GB a month`,
+    "1",
+    "Grows with your backups",
+  ],
 ] as const;
 
 const perDatabaseRows = [
-  ["Load balancer", "$0.025 an hour, plus $0.008 per GB through it", "$18.25 before traffic"],
+  [
+    "Load balancer",
+    `${rate(prices.loadBalancerHour)} an hour, plus $0.008 per GB through it`,
+    `${month(prices.loadBalancerHour)} before traffic`,
+  ],
   [
     "Public IPv4 addresses of a public load balancer",
-    "$0.005 an hour each, one for each zone it spans",
-    "$7.30 for two zones",
+    `${rate(prices.publicIpv4Hour)} an hour each, one for each zone it spans`,
+    `${month(prices.publicIpv4Hour, 2)} for two zones`,
   ],
-  ["Storage for each member (gp3)", "$0.08 per GB a month", "$8.00 for 100 GB"],
-  ["Backups in S3", "$0.023 per GB a month", "$2.30 for 100 GB"],
+  [
+    "Storage for each member (gp3)",
+    `${rate(prices.gp3GbMonth)} per GB a month`,
+    `${dollars(exampleVolumeGb * prices.gp3GbMonth)} for ${exampleVolumeGb} GB`,
+  ],
+  [
+    "Backups in S3",
+    `${rate(prices.s3StandardGbMonth)} per GB a month`,
+    `${dollars(exampleVolumeGb * prices.s3StandardGbMonth)} for ${exampleVolumeGb} GB`,
+  ],
 ] as const;
 
 export function CostOnAwsPage() {
@@ -33,8 +103,9 @@ export function CostOnAwsPage() {
       lead={
         <>
           PDS itself is $0 on the Yourself plan. What you pay is the AWS bill for the resources the
-          setup command creates in your own account. With the defaults in us-east-1, that is about
-          $1,100 a month before your first database, at on-demand prices checked {pricesChecked}.
+          setup command creates in your own account. With the defaults in us-east-1, that is about{" "}
+          {dollars(Math.round(baseMonthly / 100) * 100, 0)} a month before your first database, at
+          on-demand prices checked {awsPricesGeneratedOn}.
         </>
       }
     >
@@ -53,8 +124,8 @@ export function CostOnAwsPage() {
           rows={baseRows}
         />
         <p>
-          <strong>Total before databases: about $1,107 a month</strong>, plus NAT gateway traffic
-          and backup storage. Other regions cost a little more or less. The{" "}
+          <strong>Total before databases: about {dollars(baseMonthly, 0)} a month</strong>, plus NAT
+          gateway traffic and backup storage. Other regions cost a little more or less. The{" "}
           <a href="https://aws.amazon.com/ec2/pricing/on-demand/" className={textLink}>
             EC2
           </a>

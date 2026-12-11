@@ -569,13 +569,14 @@ func (l *Lifecycle) checkOne(ctx context.Context, rec store.ManagedEnvironment) 
 		return err
 	}
 
-	return l.records.SetDrift(ctx, rec.TeamID, rec.Name, driftItems(stack, cluster, cfn), l.opts.Now())
+	return l.records.SetDrift(ctx, rec.TeamID, rec.Name, driftItems(rec, stack, cluster, cfn), l.opts.Now())
 }
 
 // driftItems names what differs from what PDS made: the resources
 // CloudFormation found changed or deleted, and the cluster and node group,
-// which CloudFormation does not check, compared with the stack's parameters.
-func driftItems(stack aws.StackState, cluster aws.KubernetesState, cfn []aws.Drift) []store.DriftItem {
+// which CloudFormation does not check. The Kubernetes version is compared with
+// the stack's parameter, and the node group with the size stored on the record.
+func driftItems(rec store.ManagedEnvironment, stack aws.StackState, cluster aws.KubernetesState, cfn []aws.Drift) []store.DriftItem {
 	var items []store.DriftItem
 	if !stack.Exists {
 		items = append(items, store.DriftItem{Resource: "CloudFormation stack", Detail: deletedOutside})
@@ -602,10 +603,10 @@ func driftItems(stack aws.StackState, cluster aws.KubernetesState, cfn []aws.Dri
 	if group == nil {
 		return append(items, store.DriftItem{Resource: "EKS node group pds-nodes", Detail: deletedOutside})
 	}
-	if count, err := strconv.Atoi(stack.Parameters["NodeCount"]); err == nil && (int(group.Min) != count || int(group.Desired) != count || int(group.Max) != count) {
+	if count := rec.NodeCount; int(group.Min) != count || int(group.Desired) != count || int(group.Max) != count {
 		items = append(items, store.DriftItem{Resource: "EKS node group pds-nodes size", Detail: changedOutside})
 	}
-	if want := stack.Parameters["NodeInstanceType"]; want != "" && (len(group.InstanceTypes) != 1 || group.InstanceTypes[0] != want) {
+	if len(group.InstanceTypes) != 1 || group.InstanceTypes[0] != rec.NodeType {
 		items = append(items, store.DriftItem{Resource: "EKS node group pds-nodes instance type", Detail: changedOutside})
 	}
 

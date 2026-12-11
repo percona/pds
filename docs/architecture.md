@@ -614,6 +614,40 @@ long list is kept and `total` stays whole however many alerts fire. A null
 element is skipped and not counted, a body that ends early is read as an
 unreachable PMM, and bytes after the closing bracket are ignored.
 
+#### Node capacity on the heartbeat
+
+An agent with Kubernetes access lists its environment's nodes and every
+scheduled pod that has not finished, and reports one entry per node, ordered by
+node name. The control plane keeps the newest report with the heartbeat and
+returns it as `capacity` on `GET /api/environments` and
+`GET /api/environments/{name}`.
+
+| Field                                        | Meaning                                                                                                                       |
+| -------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------- |
+| `capacity` absent                            | The agent does not report capacity, or its nodes cannot be read. Unknown, not "no nodes"                                      |
+| `capacity.at`                                | When the agent read the nodes. A failed read keeps sending the last good report with its old time                             |
+| `capacity.nodes`                             | One entry per node. An environment with no nodes has an empty list                                                            |
+| `instanceType`, `region`                     | The `node.kubernetes.io/instance-type` and `topology.kubernetes.io/region` labels, absent on a node without them              |
+| `allocatableCpuMillis`                       | CPU pods may use on the node, in millicores                                                                                   |
+| `allocatableMemoryBytes`                     | Memory pods may use on the node, in bytes                                                                                     |
+| `requestedCpuMillis`, `requestedMemoryBytes` | What the pods scheduled on the node request: the larger of a pod's containers and its biggest init container, plus overhead   |
+
+The agent reads at most once a minute and repeats the report between reads,
+because the read lists every pod in the cluster. More than 250 nodes report
+none, so a heartbeat stays inside its 1 MiB limit. The control plane drops a
+label value Kubernetes would refuse and turns a negative figure into zero. The
+chart's `<release>-capacity` ClusterRole gives the agent `get` and `list` on
+`nodes` and `pods`, and nothing else. An environment gets that ClusterRole with
+its next chart upgrade, and until then its agent logs one warning and reports no
+capacity.
+
+The console reads `capacity` in two places, both on the database create form
+(see [Sizes, estimates and the price file](#sizes-estimates-and-the-price-file)):
+the fit warning, and the AWS region of an environment that has no `region` of its
+own, taken from the first node that reports one. An environment with no capacity
+is not checked, and its estimate says it does not know the region. The Create
+environment page does not read it: its counters are planning only.
+
 #### Serving alerts
 
 The hub keeps the newest heartbeat per environment, `alerts` included, and
@@ -762,11 +796,37 @@ connected one. `internal/managed` holds the create run, and
 - **Request.** `managed.Creator` refuses before anything exists in AWS: no
   declared outgoing addresses (`HUB_MANAGED_OUTGOING_CIDRS`), no published chart
   or agent image, a name that is not an environment name, a region the
-  connection does not allow, or a connection whose check fails. Then it records
-  the environment (`hub_managed_environments`: its id, connection and region)
-  and queues the create run. The id is the value of the `percona.com/pds` tag
-  on everything the environment owns, and part of its stack name
+  connection does not allow, a node type that is not on the curated list
+  (`managed.NodeTypes`), a node count outside 3 to 12, a node type the region
+  does not offer, or a connection whose check fails. Then it records
+  the environment (`hub_managed_environments`: its id, connection, region and
+  size, see Size below) and queues the create run. The id
+  is the value of the `percona.com/pds` tag on everything the environment owns, and part of its stack name
   `pds-env-<id>` and its Kubernetes cluster name `pds-<id>`.
+- **Size.** The node group's size is two columns of `hub_managed_environments`,
+  `node_type` and `node_count`, and both answers of an environment carry them as
+  `nodeType` and `nodeCount`. A connected environment has neither. A request may
+  name either, and a field it leaves out takes its own default alone,
+  `store.DefaultNodeType` (m6i.xlarge) and `store.DefaultNodeCount` (3), so a
+  create that names no size builds 3 x m6i.xlarge. The MCP tools send no size and
+  so always build that. The same defaults are the column defaults, which is why
+  an environment recorded before sizes existed reads as 3 x m6i.xlarge, what its
+  stack was created with. `managed.sizeOf` checks the shape first: the type has
+  to be on `managed.NodeTypes` and the count from `MinNodeCount` to
+  `MaxNodeCount` (3 to 12, because the template keeps a database's members on
+  different nodes and refuses fewer than three). When the request names a type
+  the Creator then asks AWS whether the region offers it, as the connection's
+  role with `ec2:DescribeInstanceTypeOfferings`, which the connection's
+  `ec2:Describe*` already grants, so no connection needs a new template. A
+  refusal, and an AWS answer that cannot be had (a 502), come before the record
+  and the run. The check is per region, not per Availability Zone, so a type
+  missing in one zone can still fail in the stack. The stack is built from the
+  stored size, as `NodeInstanceType` and `NodeCount`, by a create and by a
+  rebuild alike. No route changes the size of an existing environment. The curated list is written in
+  `managed.NodeTypes` and, for the price file, in `scripts/aws-prices.sh`, and
+  nothing compares them: change both together. `managed.VCPUsPerNode` holds
+  each type's vCPUs for the preflight and a test requires one for every listed
+  type.
 - **Stack.** `internal/managed/templates/network_cluster.yaml` is embedded and
   run only through the connection's service role: a dedicated VPC, an EKS
   cluster with `authenticationMode` API, no creator admin rights and a private
@@ -785,9 +845,9 @@ connected one. `internal/managed` holds the create run, and
   never reports fails in Finishing, and Retry only waits again. `assume-role`
   also runs a best-effort preflight: a Region the account has not enabled, or a
   Service Quotas limit below what one environment takes (the VPC, internet
-  gateway, NAT gateway and Elastic IP quotas, and 12 vCPUs for the default node
-  group), fails the step before anything exists. A read that fails, or a role
-  that cannot be assumed, never blocks the run, and a limit is compared with what
+  gateway, NAT gateway and Elastic IP quotas, and the stored node count times the
+  node type's vCPUs for the On-Demand Standard vCPU quota), fails the step before
+  anything exists. A read that fails, or a role that cannot be assumed, never blocks the run, and a limit is compared with what
   one environment needs and not with what the account already uses.
 - **Worker.** Every replica claims create runs under a lease and sweeps once a
   minute: it closes the Access window of a run that is no longer live, resumes
@@ -843,12 +903,16 @@ connected one. `internal/managed` holds the create run, and
   User upgrades early or a newer version is listed. A User may defer a version
   once, for 1 to 30 days. `upgrade_kubernetes` updates the stack through a change
   set to the template this release embeds, moving the cluster and its node group
-  one minor version when asked. Starting it reads the change set first and
+  one minor version when asked; it names no node parameter, so the stack keeps the
+  node group it was built with. Starting it reads the change set first and
   refuses one that would replace the VPC or the EKS cluster, or the node group
   without a confirm; the run checks again before executing. The hourly check
   runs CloudFormation drift detection and reads the cluster and node groups
   with the SDK, since drift detection skips them, and records what changed
-  outside PDS without changing it. A stale heartbeat plus a cluster EKS reports
+  outside PDS without changing it. The node group's count and instance type
+  are compared with the size stored on the environment's record, so a node group
+  resized in AWS shows as drift against the size it was created with, and the
+  Kubernetes version with the stack's parameter. A stale heartbeat plus a cluster EKS reports
   missing marks the environment Lost; only a User's `rebuild` run builds it
   again, from the stacks and at the chart version it ran.
 - **Backups.** `create-bucket` makes `pds-<account>-<environment id>` in the
@@ -927,6 +991,90 @@ connected one. `internal/managed` holds the create run, and
     from `oci://ghcr.io/percona/charts`, the agent image from `HUB_AGENT_IMAGE` and the Flux
     manifest from GitHub, so a control plane that cannot reach them cannot create one.
 
+### Sizes, estimates and the price file
+
+The size of a managed environment is chosen on the Create environment page and
+stored with the environment (see Size under Managed environments). Everything
+below runs in the browser, from code in `apps/ui/src` and one generated file. The
+control plane prices nothing, and it never sees the counters.
+
+**Choose size.** Step 4 of the page, after the account and the region. Nothing is
+selected when the page opens and Create stays off until a size is picked. Small,
+Medium and Large are 3 x m6i.large, 3 x m6i.xlarge and 3 x m6i.2xlarge
+(`sizing/environment-size.ts`). Custom starts from the size in hand, or from
+3 x m6i.xlarge when none is picked. Advanced offers a node size from the curated
+list (`sizing/node-specs.ts`) and a node count from 3 to 12, and any edit there
+makes the size Custom, even one that lands on Small, Medium or Large. Create sends
+`nodeType` and `nodeCount`, and the control plane checks both again. The vCPUs of
+the size are what the page says the account's On-Demand Standard vCPU quota has to
+allow, the same number the preflight compares.
+
+**Counters and fit.** Under the size, a grid of counters (Dev, Staging and Prod
+for each engine the console offers) shows what the size holds. It is planning
+only: nothing about it is saved, sent or enforced, and it lives in component
+state. A counter's plus turns off when one more database would not fit, and
+picking a smaller size removes databases, the one that needs most first, and says
+what it removed. `sizing/fit.ts` holds the math and its tests state what each size
+holds: Small holds Dev databases only (three MySQL, fewer PostgreSQL), Medium one
+Staging, Large one Prod and one Staging. Its rules:
+
+- A database's pods come from the console's profiles (`@/features/profiles`).
+  A database's members go on different nodes, one per node. A PostgreSQL database
+  also reserves a proxy replica for each member, and a MySQL database's proxy and
+  sidecars reserve nothing.
+- A node's room is what it can schedule, less the platform's share, less 10% kept
+  spare for uneven placement. The platform's total is split evenly across the
+  nodes. It is the top of the range measured on environments built by the join
+  script, and is written in `fit.ts`.
+- What a node can schedule comes from `nodeAllocatable`, a formula for EKS's CPU
+  hold-back and its memory reservation. Only a t3.2xlarge was read from a real
+  node; every other type, including the m6i family, is the formula's figure.
+- Prod is not measured: the math uses its profile.
+- Pods are packed biggest first, each on the node with the most CPU left. It is an
+  estimate, and the scheduler may place pods differently.
+
+**Monthly estimate on Create environment.** `sizing/environment-cost.ts` adds up
+the EKS control plane, the nodes, 20 GB of gp3 for each node's disk (the
+template sets no disk size, so this is EKS's default and was not read from a built
+node group), the NAT gateway with its public IPv4 address, and the gp3 disks of
+the databases in the counters. It leaves out backups, data transfer and load
+balancers, which depend on use, and says so under the total. A month is 730 hours.
+The estimate follows every edit of the size, the region and the counters. A region
+the price file does not list, or a node type missing from a listed region, keeps
+the rows with their quantities and drops the prices and the total, with one
+sentence saying prices are not available. Such a region still builds.
+
+**Database create.** `features/databases/cost.ts` prices what a new database adds
+each month: a gp3 disk for every member, one load balancer, and two public IPv4
+addresses when access is public (one for each of two zones). Backups are named
+with their price per GB and stay out of the total because they grow with the data.
+Nodes are not there, because the environment already pays for them. The region is
+the environment's own `region`, or else the first one its nodes report in
+`capacity` (`environmentRegion`). With no region, or one the file does not list,
+every row loses its price together, since every rate depends on the region.
+
+The same form warns, and does not refuse, when the new database will not fit
+(`features/databases/fit-warning.ts`). It builds one room per node in `capacity`,
+which is allocatable less requested less the 10% spare, and runs the same packing
+on the new database's pods. The chosen profile counts, and so do valid CPU and
+memory overrides, which apply to members and not to a proxy. A database that does
+not fit stays pending until nodes are added. An environment that reports no
+capacity is not checked, and one that reports no nodes does not fit anything.
+
+**The price file.** `apps/ui/src/lib/aws-prices.ts` is generated by
+`scripts/aws-prices.sh` from the AWS Pricing API, and committed. For eight regions
+(`us-east-1`, `us-east-2`, `us-west-1`, `us-west-2`, `sa-east-1`, `eu-west-1`,
+`eu-central-1`, `ap-southeast-1`) it holds the on-demand hour of each node type
+on the curated list, the EKS control plane hour, the NAT gateway hour, the gp3
+GB-month, the public IPv4 hour, the load balancer hour and the S3 standard
+GB-month, with the day it was generated. A node type AWS does not sell in a region
+is left out of it. The console reads it for both estimates, and so does the
+landing page's Cost on AWS page, which prices the join script's environment in
+us-east-1, so the two cannot disagree. `apps/ui/src/lib/aws-prices.test.ts` fails
+once the file is more than 180 days old, so the `ui` check goes red until the
+script is rerun. `scripts/aws-prices_test.sh` runs the script against a fake `aws`. The
+file is regenerated, never edited: see `apps/ui/AGENTS.md`.
+
 ### Cloud connection and managed environment routes
 
 All of them are in the session group above and sit behind the `clusters` surface. A write needs a
@@ -941,7 +1089,7 @@ as minting a join token. Another Team's id answers 404.
 | `DELETE /api/cloud-connection-tokens/{id}`                                                | Cancels the command, and drops the connection it started if that was never Ready                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                      |
 | `POST /api/cloud-connections {accountId, region?, allowedRegions}`                                | The path with no script: a Pending connection for a typed account, answering the ExternalId and stack name once. `region` is where the stack is created: it defaults to the first allowed region and is required when `allowedRegions` is `["*"]`. Console only                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                         |
 | `DELETE /api/cloud-connections/{id} {confirm}`                                            | Forgets an AWS account in PDS after its typed name (the alias, or the account number). Refused while managed environments run through it. Nothing is deleted in the account                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                           |
-| `POST /api/cloud-connections/{id}/environments {name, region}`                            | `managed.Creator.Create`. Answers 202 with the environment already `creating` and its run                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                             |
+| `POST /api/cloud-connections/{id}/environments {name, region, nodeType, nodeCount}`       | `managed.Creator.Create`. Answers 202 with the environment already `creating`, carrying `nodeType` and `nodeCount`, and its run. Both are optional: left out, each is the template default (m6i.xlarge, 3). A `nodeType` off the curated list, a `nodeCount` outside 3 to 12 and a type the region does not offer are refused with 400                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                |
 | `GET /api/environments`, `GET /api/environments/{name}`                                   | An ordinary environment, with `origin` (`connected` or `managed`), `state` (`creating`, `ready`, `degraded`, `failed`, `deleting`, `lost`) and, for a managed one, `provisioning`: the latest run, its four phases, and for a failed run `failure` with the safe sentence, one action and the typed refusal, and `lifecycle`: `chartVersion`, `pendingChartVersion`, `skippedChartVersion`, `deferred` and `deferredUntil`, `maintenanceWindow` (`day` 0 for Sunday, `hour`, `timeZone`, `nextStart`, `nextEnd`), `templateRevision`, `latestTemplateRevision`, `templateOutOfDate` and `templateSummary`, `kubernetesVersion` and `kubernetesUpgradeAvailable` (older than the version a new environment starts on), `drift` (resource and detail), and `lost` with `lostReason` "Infrastructure missing". It reads no AWS: the hourly check wrote the revision, the version, the drift and the loss |
 | `POST /api/environments/{name}/runs {kind, kubernetesVersion?, confirmNodeGroupReplace?}` | `upgrade_pds`, `upgrade_kubernetes` or `rebuild`, started through `managed.Lifecycle`. Without `kubernetesVersion`, `upgrade_kubernetes` updates only the stack's template. A run already unfinished, nothing newer, a lost or unready environment, an update that would replace the network or the Kubernetes cluster, and a node group replacement without the confirm each answer 409 with one sentence. Run, retry, delete and the routes below that change an environment leave an activity entry                                                                                                                                                                                                                                                                                                                                                                                                |
 | `POST /api/environments/{name}/upgrades/defer {days}`                                     | Puts the pending chart version off for 1 to 30 days, once per version. Answers the `lifecycle` object                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                 |

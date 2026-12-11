@@ -1148,6 +1148,7 @@ func environmentOptions(ctx context.Context, cfg config.Config, environment *kub
 	opts.MonitoringAddress = monitoringAddress(environment, cfg.PodNamespace)
 	opts.Credentials = newUsersSecrets(environment)
 	opts.Support = environment
+	opts.Capacity = environment.NodeCapacity
 	opts.Cleanup = func(ctx context.Context, namespace, name string) (int, error) {
 		return environment.DeleteSecrets(ctx, namespace, postgresql.LeftoverSecrets(name))
 	}
