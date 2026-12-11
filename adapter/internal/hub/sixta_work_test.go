@@ -152,3 +152,15 @@ func TestSixtaCollectionsIgnoresAnItemOfAnotherKind(t *testing.T) {
 
 	assert.Empty(t, svc.SixtaCollections("spoke-a", []hub.WorkResult{collectResult(work[0].ID, sixtainputs.ReadHealth)}))
 }
+
+func TestSixtaCollectionsTakesEachItemOnceWhenTheSameResultArrivesTwice(t *testing.T) {
+	svc, _, _ := newHub(t)
+	require.NoError(t, svc.QueueSixtaCollect("spoke-a/pds.orders", sixtainputs.ReadDigest))
+	work := svc.TakeWork("spoke-a")
+	require.Len(t, work, 1)
+	result := collectResult(work[0].ID, sixtainputs.ReadDigest)
+
+	got := svc.SixtaCollections("spoke-a", []hub.WorkResult{result, result, result})
+
+	assert.Len(t, got, 1, "an agent that sends one item's result three times is read once")
+}

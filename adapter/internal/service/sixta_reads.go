@@ -45,6 +45,11 @@ const sixtaReadTimeout = 5 * time.Minute
 // collections does not become a burst of calls to Sixta.
 const sixtaConcurrentReads = 4
 
+// sixtaQueuedReads bounds the collections held while they wait for a read slot,
+// each of which can hold 256 KiB of inputs. A collection that arrives when this
+// many are held is dropped and logged, and its read is made on the next event.
+const sixtaQueuedReads = 64
+
 // SixtaCalls turns the inputs a read collected into the Connect calls that read
 // them. Each read the control plane makes provides one: it names the tools and
 // the arguments, and the pipeline sends them, stores what comes back and keeps
@@ -93,6 +98,8 @@ type SixtaReads struct {
 	history *Activity
 	opts    SixtaReadsOptions
 	slots   chan struct{}
+	// held counts the collections that are running or waiting for a slot.
+	held chan struct{}
 }
 
 // NewSixtaReads returns the pipeline. history is where each read's line goes,
@@ -103,12 +110,29 @@ func NewSixtaReads(connect SixtaCaller, reads SixtaReadStore, history *Activity,
 	}
 
 	return &SixtaReads{
-		connect: connect, reads: reads, history: history, opts: opts, slots: make(chan struct{}, sixtaConcurrentReads),
+		connect: connect, reads: reads, history: history, opts: opts,
+		slots: make(chan struct{}, sixtaConcurrentReads), held: make(chan struct{}, sixtaQueuedReads),
 	}
 }
 
 func (r *SixtaReads) previewOn(ctx context.Context) bool {
 	return r.opts.Enabled == nil || r.opts.Enabled(ctx)
+}
+
+// Watching says whether alert reads are on for the Team in ctx: the preview is
+// on, the read has a plan, and the Organization's connection is enabled. Nothing
+// about alerts is worth remembering when it is false.
+func (r *SixtaReads) Watching(ctx context.Context) bool {
+	if r == nil || !r.previewOn(ctx) || r.opts.Calls[sixtainputs.ReadDiagnose] == nil {
+		return false
+	}
+	organization, err := r.organization(ctx)
+	if err != nil {
+		return false
+	}
+	enabled, err := r.connect.Enabled(ctx, organization)
+
+	return err == nil && enabled
 }
 
 // QueueCollect asks the agent of a database's environment to collect the inputs
@@ -162,12 +186,29 @@ func (r *SixtaReads) Collected(ctx context.Context, collections []hub.SixtaColle
 	}
 
 	for _, c := range collections {
+		select {
+		case r.held <- struct{}{}:
+		default:
+			log.FromContext(ctx).Warn("a sixta read was dropped because too many were waiting for Sixta",
+				"database", c.DatabaseID, "read", string(c.Read))
+
+			continue
+		}
+
 		go func() {
+			defer func() { <-r.held }()
 			readCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), sixtaReadTimeout)
 			defer cancel()
 
-			r.slots <- struct{}{}
-			defer func() { <-r.slots }()
+			select {
+			case r.slots <- struct{}{}:
+				defer func() { <-r.slots }()
+			case <-readCtx.Done():
+				log.FromContext(readCtx).Warn("a sixta read was dropped after waiting too long for Sixta",
+					"database", c.DatabaseID, "read", string(c.Read))
+
+				return
+			}
 
 			if err := r.Record(readCtx, c); err != nil {
 				log.FromContext(readCtx).Warn("a sixta read was skipped",

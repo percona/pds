@@ -144,6 +144,35 @@ ANALYZE orders`)
 	}
 }
 
+func TestIndexDefinitionsOfARealDatabaseCarryNoLiteral(t *testing.T) {
+	connection, _ := liveDatabase(t)
+	exec(t, connection, `CREATE TABLE orders (id integer PRIMARY KEY, email text, region text, total numeric(10,2), note text);
+CREATE INDEX orders_ceo_idx ON orders (id) WHERE email = 'ceo@acme.com';
+CREATE INDEX orders_region_idx ON orders (COALESCE(region, 'N/A'), total DESC);
+CREATE UNIQUE INDEX orders_lower_email ON orders (lower(email)) INCLUDE (note) WHERE note <> 'secret-note';
+CREATE INDEX "Orders Odd ""Name""" ON orders USING hash (email);
+CREATE INDEX orders_total_idx ON orders (total DESC, id) INCLUDE (region)`)
+
+	in, err := NewPostgreSQL().Collect(t.Context(), connection, ReadDigest)
+
+	require.NoError(t, err)
+	ddl := outputNamed(t, in, OutputCatalogDDL)
+	require.Equal(t, StatusOK, ddl.Status, ddl.Reason)
+	for _, want := range []string{
+		"CREATE UNIQUE INDEX orders_pkey ON public.orders USING btree (id);",
+		"CREATE INDEX orders_ceo_idx ON public.orders USING btree (id) WHERE (predicate);",
+		"CREATE INDEX orders_region_idx ON public.orders USING btree ((expression), total DESC);",
+		"CREATE UNIQUE INDEX orders_lower_email ON public.orders USING btree ((expression)) INCLUDE (note) WHERE (predicate);",
+		`CREATE INDEX "Orders Odd ""Name""" ON public.orders USING hash (email);`,
+		"CREATE INDEX orders_total_idx ON public.orders USING btree (total DESC, id) INCLUDE (region);",
+	} {
+		assert.Contains(t, ddl.Text, want)
+	}
+	for _, left := range []string{"ceo@acme.com", "N/A", "secret-note", "COALESCE", "lower(", "<>"} {
+		assert.NotContains(t, ddl.Text, left, "no constant of an index leaves the database")
+	}
+}
+
 func TestADigestOfARealDatabaseWithStatementStatistics(t *testing.T) {
 	connection, admin := liveDatabase(t)
 	var libraries string
@@ -161,6 +190,8 @@ CREATE TABLE orders (id integer PRIMARY KEY, email text)`)
 		"SELECT * FROM orders WHERE email = 'literal-value@example.com'",
 		"SELECT 'my password is hunter2'",
 		"CREATE ROLE sixta_literal_role PASSWORD 'hunter2'",
+		"/* user_id=42 */ SELECT id FROM orders -- ceo@acme.com\nWHERE id = 7 /* trace=abc123 */",
+		"SELECT email FROM orders /* application:checkout,customer:jane@example.com */ WHERE id = 8",
 	} {
 		_, _ = conn.Exec(t.Context(), sql)
 	}
@@ -176,4 +207,8 @@ CREATE TABLE orders (id integer PRIMARY KEY, email text)`)
 	assert.NotContains(t, statements.Text, "literal-value@example.com")
 	assert.NotContains(t, strings.ToLower(statements.Text), "password", "a statement that mentions a password is left out")
 	assert.NotContains(t, statements.Text, "CREATE ROLE", "only DML is read")
+	assert.Contains(t, statements.Text, "SELECT email FROM orders WHERE id = $1", "a comment is taken out and the statement stays")
+	for _, comment := range []string{"/*", "*/", "--", "customer:jane", "application:checkout", "ceo@acme.com", "trace=abc123"} {
+		assert.NotContains(t, statements.Text, comment, "no comment leaves the database")
+	}
 }

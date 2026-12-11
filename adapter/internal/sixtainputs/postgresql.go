@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"slices"
 	"strings"
 
 	"github.com/go-sql-driver/mysql"
@@ -87,9 +88,11 @@ FROM pg_stat_user_tables ORDER BY n_live_tup DESC, schemaname, relname LIMIT 500
 	// every constant is already a placeholder, for this database's top level
 	// SELECT, INSERT, UPDATE, DELETE and MERGE statements, and for the WITH
 	// statements that wrap them. A statement that mentions a password is left out.
+	// The text comes back with its line breaks, which tell where a line comment
+	// ends: statementStats takes the comments out before the lines are joined.
 	statementStatsSQL = `SELECT queryid::text AS queryid, calls::text AS calls,
   round(total_exec_time::numeric, 3)::text AS total_ms, round(mean_exec_time::numeric, 3)::text AS mean_ms,
-  rows::text AS rows, regexp_replace(query, '\s+', ' ', 'g') AS query
+  rows::text AS rows, query::text AS query
 FROM pg_stat_statements
 WHERE dbid = (SELECT oid FROM pg_database WHERE datname = current_database())
   AND toplevel
@@ -109,10 +112,29 @@ JOIN pg_attribute a ON a.attrelid = c.oid AND a.attnum > 0 AND NOT a.attisdroppe
 WHERE c.relkind IN ('r', 'p') AND n.nspname !~ '^pg_' AND n.nspname <> 'information_schema'
 GROUP BY n.nspname, c.relname ORDER BY n.nspname, c.relname LIMIT 5000`
 
-	catalogIndexesSQL = `SELECT pg_get_indexdef(i.indexrelid) || ';' AS statement
+	// catalogIndexesSQL builds each CREATE INDEX from pg_index and pg_attribute:
+	// the method, uniqueness, key columns with their sort direction, and included
+	// columns. pg_get_indexdef is not used, because it prints an expression key
+	// part and a partial index's predicate, and either can hold a constant. Those
+	// say only that they are there, as "(expression)" and "WHERE (predicate)".
+	catalogIndexesSQL = `SELECT format('CREATE %sINDEX %I ON %I.%I USING %s (%s)%s%s;',
+  CASE WHEN i.indisunique THEN 'UNIQUE ' ELSE '' END, ic.relname, n.nspname, c.relname, am.amname,
+  parts.key_columns,
+  CASE WHEN parts.include_columns IS NULL THEN '' ELSE ' INCLUDE (' || parts.include_columns || ')' END,
+  CASE WHEN i.indpred IS NULL THEN '' ELSE ' WHERE (predicate)' END) AS statement
 FROM pg_index i
+JOIN pg_class ic ON ic.oid = i.indexrelid
 JOIN pg_class c ON c.oid = i.indrelid
 JOIN pg_namespace n ON n.oid = c.relnamespace
+JOIN pg_am am ON am.oid = ic.relam
+CROSS JOIN LATERAL (
+  SELECT
+    string_agg(CASE WHEN k.attnum = 0 THEN '(expression)' ELSE quote_ident(a.attname::text) END ||
+      CASE WHEN (k.options & 1) = 1 THEN ' DESC' ELSE '' END, ', ' ORDER BY k.position) FILTER (WHERE k.position <= i.indnkeyatts) AS key_columns,
+    string_agg(quote_ident(a.attname::text), ', ' ORDER BY k.position) FILTER (WHERE k.position > i.indnkeyatts AND k.attnum <> 0) AS include_columns
+  FROM unnest(i.indkey::int2[], i.indoption::int2[]) WITH ORDINALITY AS k(attnum, options, position)
+  LEFT JOIN pg_attribute a ON a.attrelid = i.indrelid AND a.attnum = k.attnum
+) AS parts
 WHERE c.relkind IN ('r', 'p') AND n.nspname !~ '^pg_' AND n.nspname <> 'information_schema'
 ORDER BY n.nspname, c.relname, i.indexrelid LIMIT 10000`
 )
@@ -208,7 +230,31 @@ func statementStats(ctx context.Context, s session) (Output, error) {
 		return failedOutput(ctx, OutputStatementStats, err)
 	}
 
-	return Output{Name: OutputStatementStats, Status: StatusOK, Text: table(columns, rows)}, nil
+	return Output{Name: OutputStatementStats, Status: StatusOK, Text: table(columns, withoutComments(columns, rows))}, nil
+}
+
+// withoutComments strips the comments out of the query column of statement
+// rows and drops a row whose text could not be scanned.
+func withoutComments(columns []string, rows [][]string) [][]string {
+	at := slices.Index(columns, "query")
+	if at < 0 {
+		return rows
+	}
+
+	kept := make([][]string, 0, len(rows))
+	for _, row := range rows {
+		if at < len(row) {
+			text, ok := stripSQLComments(row[at])
+			if !ok {
+				continue
+			}
+			row = slices.Clone(row)
+			row[at] = text
+		}
+		kept = append(kept, row)
+	}
+
+	return kept
 }
 
 // catalogDDL reads the CREATE TABLE statements, then the CREATE INDEX

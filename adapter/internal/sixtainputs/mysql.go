@@ -3,6 +3,8 @@ package sixtainputs
 import (
 	"context"
 	"errors"
+	"regexp"
+	"slices"
 	"strings"
 
 	"github.com/go-sql-driver/mysql"
@@ -96,9 +98,10 @@ ORDER BY SUM_TIMER_WAIT DESC LIMIT 200`
 	// mysqlCatalogTablesSQL builds each CREATE TABLE from the catalog: column
 	// names, types and NOT NULL, and nothing else. SHOW CREATE TABLE is not used,
 	// because it also prints defaults, comments, generated and check expressions,
-	// any of which can hold a literal.
+	// any of which can hold a literal. An enum or a set is its type name alone,
+	// because its members are literals the customer chose.
 	mysqlCatalogTablesSQL = `SELECT CONCAT('CREATE TABLE ` + "`" + `', REPLACE(c.TABLE_SCHEMA, '` + "`" + `', '` + "``" + `'), '` + "`.`" + `', REPLACE(c.TABLE_NAME, '` + "`" + `', '` + "``" + `'), '` + "` (" + `',
-  GROUP_CONCAT(CONCAT('` + "`" + `', REPLACE(c.COLUMN_NAME, '` + "`" + `', '` + "``" + `'), '` + "` " + `', c.COLUMN_TYPE, IF(c.IS_NULLABLE = 'NO', ' NOT NULL', ''))
+  GROUP_CONCAT(CONCAT('` + "`" + `', REPLACE(c.COLUMN_NAME, '` + "`" + `', '` + "``" + `'), '` + "` " + `', IF(c.DATA_TYPE IN ('enum', 'set'), c.DATA_TYPE, c.COLUMN_TYPE), IF(c.IS_NULLABLE = 'NO', ' NOT NULL', ''))
     ORDER BY c.ORDINAL_POSITION SEPARATOR ', '), ');') AS statement
 FROM information_schema.COLUMNS c
 JOIN information_schema.TABLES t ON t.TABLE_SCHEMA = c.TABLE_SCHEMA AND t.TABLE_NAME = c.TABLE_NAME
@@ -193,7 +196,7 @@ func innodbStatusOutput(ctx context.Context, s session) (Output, error) {
 // the row operations, and none of those is read.
 const (
 	sectionTransactions = "TRANSACTIONS"
-	historyListLength   = "History list length"
+	transactionList     = "LIST OF TRANSACTIONS FOR EACH SESSION:"
 )
 
 var innodbKeptSections = map[string]bool{
@@ -202,33 +205,92 @@ var innodbKeptSections = map[string]bool{
 	"FILE I/O":               true,
 }
 
-// innodbStatusLines returns a section and line pair for each line of a kept
-// section, and for the history list length, the only line kept from the
-// transactions section.
+// historyListLength is the one line of the transactions section a read keeps.
+var historyListLength = regexp.MustCompile(`^History list length \d+$`)
+
+// innodbStatusLines returns a section and line pair for the history list length,
+// the only line kept from the transactions section, and for each line of a kept
+// section that has the shape of a known line.
+//
+// The status prints a thread's query as it was written, line breaks included,
+// so a session can make a section header appear inside the transactions
+// section, and the lines after it are other sessions' queries. Three things
+// keep them out. The history list length is taken only from the head of the
+// first transactions section, which ends where the list of transactions begins.
+// A kept section is the last one of its name, because the sections after the
+// transactions hold no query text, so a forged header always comes before the
+// real one. And a kept line is only ever a number, a ratio or a fixed phrase
+// around them, so a status cut before its real sections still lets no text
+// through.
 func innodbStatusLines(status string) [][]string {
 	lines := strings.Split(status, "\n")
-	var kept [][]string
-	section := ""
+
+	type header struct {
+		name       string
+		start, end int // the header's lines, and where its body ends
+	}
+	var headers []header
 	for i := 0; i < len(lines); i++ {
 		if name, ok := innodbSectionHeader(lines, i); ok {
-			section = name
+			headers = append(headers, header{name: name, start: i, end: len(lines)})
 			i += 2
+		}
+	}
+	for i := range headers[:max(len(headers)-1, 0)] {
+		headers[i].end = headers[i+1].start
+	}
+
+	type kept struct {
+		at   int
+		rows [][]string
+	}
+	var found []kept
+	for i, h := range headers {
+		if h.name == sectionTransactions {
+			if !slices.ContainsFunc(found, func(k kept) bool { return k.rows[0][0] == sectionTransactions }) {
+				if line, ok := historyListLengthLine(lines[h.start+3 : h.end]); ok {
+					found = append(found, kept{at: h.start, rows: [][]string{{sectionTransactions, line}}})
+				}
+			}
 
 			continue
 		}
-		line := strings.TrimSpace(lines[i])
-		switch {
-		case line == "":
-		case section == sectionTransactions:
-			if strings.HasPrefix(line, historyListLength) {
-				kept = append(kept, []string{section, line})
+		if !innodbKeptSections[h.name] || slices.ContainsFunc(headers[i+1:], func(later header) bool { return later.name == h.name }) {
+			continue
+		}
+		var rows [][]string
+		for _, line := range lines[h.start+3 : h.end] {
+			if line = strings.TrimSpace(line); knownInnoDBLine(line) {
+				rows = append(rows, []string{h.name, line})
 			}
-		case innodbKeptSections[section]:
-			kept = append(kept, []string{section, line})
+		}
+		if len(rows) > 0 {
+			found = append(found, kept{at: h.start, rows: rows})
 		}
 	}
 
-	return kept
+	var out [][]string
+	for _, k := range found {
+		out = append(out, k.rows...)
+	}
+
+	return out
+}
+
+// historyListLengthLine finds the history list length in the head of a
+// transactions section, before the list of sessions' transactions.
+func historyListLengthLine(body []string) (string, bool) {
+	for _, line := range body {
+		line = strings.TrimSpace(line)
+		if line == transactionList {
+			return "", false
+		}
+		if historyListLength.MatchString(line) {
+			return line, true
+		}
+	}
+
+	return "", false
 }
 
 // innodbSectionHeader recognises a section's three line header: a rule of
@@ -250,6 +312,71 @@ func isRule(line string, char byte) bool {
 	line = strings.TrimSpace(line)
 
 	return len(line) >= 3 && strings.Trim(line, string(char)) == ""
+}
+
+var (
+	innodbNumber = regexp.MustCompile(`\d+(?:\.\d+)?`)
+	// innodbNumbers is a run of numbers in a list, such as the aio counts.
+	innodbNumbers = regexp.MustCompile(`N(?:, N)+`)
+	innodbThread  = regexp.MustCompile(`^I/O thread N state: (?:waiting for i/o request|waiting for completed aio requests|` +
+		`complete io for (?:buf page|log|ibuf)|doing (?:file|log) i/o) \((?:insert buffer|read|write|log) thread\)$`)
+)
+
+// innodbLines are the lines of the buffer pool, log and file I/O sections with
+// every number read as N. They hold counters and sizes and the words around
+// them, and nothing a customer wrote. A line that is not one of them, from a
+// server that prints more, is not read.
+var innodbLines = map[string]bool{
+	"Pending normal aio reads: [N] , aio writes: [N] ,": true,
+	"ibuf aio reads:": true,
+	"ibuf aio reads: N, log i/o's: N, sync i/o's: N":      true,
+	"Pending flushes (fsync) log: N; buffer pool: N":      true,
+	"N OS file reads, N OS file writes, N OS fsyncs":      true,
+	"N reads/s, N avg bytes/read, N writes/s, N fsyncs/s": true,
+	"Log capacity N":                                                true,
+	"Log capacity used N":                                           true,
+	"Log sequence number N":                                         true,
+	"Log buffer assigned up to N":                                   true,
+	"Log buffer completed up to N":                                  true,
+	"Log written up to N":                                           true,
+	"Log flushed up to N":                                           true,
+	"Added dirty pages up to N":                                     true,
+	"Pages flushed up to N":                                         true,
+	"Last checkpoint at N":                                          true,
+	"Log minimum file id is N":                                      true,
+	"Log maximum file id is N":                                      true,
+	"N pending log flushes, N pending chkp writes":                  true,
+	"N log i/o's done, N log i/o's/second":                          true,
+	"Total large memory allocated N":                                true,
+	"Total memory allocated N; in additional pool allocated N":      true,
+	"Dictionary memory allocated N":                                 true,
+	"Buffer pool size N":                                            true,
+	"Buffer pool size, bytes N":                                     true,
+	"Free buffers N":                                                true,
+	"Database pages N":                                              true,
+	"Old database pages N":                                          true,
+	"Modified db pages N":                                           true,
+	"Pending reads N":                                               true,
+	"Pending writes: LRU N, flush list N, single page N":            true,
+	"Pages made young N, not young N":                               true,
+	"N youngs/s, N non-youngs/s":                                    true,
+	"Pages read N, created N, written N":                            true,
+	"N reads/s, N creates/s, N writes/s":                            true,
+	"Buffer pool hit rate N / N":                                    true,
+	"Buffer pool hit rate N / N, young-making rate N / N not N / N": true,
+	"No buffer pool page gets since the last printout":              true,
+	"Pages read ahead N/s, evicted without access N/s, Random read ahead N/s": true,
+	"LRU len: N, unzip_LRU len: N":                                            true,
+	"I/O sum[N]:cur[N], unzip sum[N]:cur[N]":                                  true,
+}
+
+// knownInnoDBLine says whether a line of a kept section is one the server
+// prints around its counters.
+func knownInnoDBLine(line string) bool {
+	shape := innodbNumber.ReplaceAllString(strings.Join(strings.Fields(line), " "), "N")
+	shape = innodbNumbers.ReplaceAllString(shape, "N")
+
+	return innodbLines[shape] || innodbThread.MatchString(shape)
 }
 
 // mysqlStatementStats reads the statement digests when the server keeps them,
