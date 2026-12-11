@@ -214,6 +214,9 @@ func run() error {
 		return err
 	}
 
+	sixtaReads := newSixtaReads(sixtaConnection, state, activity, flags)
+	startSixtaDigests(ctx, sixtaReads, databases, db)
+
 	server := api.NewServer(api.Deps{
 		Config:              cfg,
 		Version:             version,
@@ -224,7 +227,7 @@ func run() error {
 		Support:             support,
 		Connections:         connections,
 		Sixta:               sixtaConnection,
-		SixtaReads:          newSixtaReads(sixtaConnection, state, activity, flags),
+		SixtaReads:          sixtaReads,
 		CloudConnections:    cloudConnections,
 		ManagedEnvironments: managedEnvironments,
 		Managed:             managedManager,
@@ -354,9 +357,9 @@ func newSixtaService(cfg config.Config, state *store.Lazy, activity *service.Act
 }
 
 // newSixtaReads builds the pipeline that stores what Sixta finds on databases and
-// serves it. It is nil wherever the connection service is. It carries no plan
-// yet: a read is queued and stored only once its event gives the Connect calls
-// that read its inputs, in SixtaReadsOptions.Calls.
+// serves it. It is nil wherever the connection service is. A read is queued and
+// stored only once its event gives the Connect calls that read its inputs, in
+// SixtaReadsOptions.Calls.
 func newSixtaReads(connection *service.Sixta, state *store.Lazy, activity *service.Activity, flags *features.Set) *service.SixtaReads {
 	if connection == nil {
 		return nil
@@ -365,6 +368,7 @@ func newSixtaReads(connection *service.Sixta, state *store.Lazy, activity *servi
 	return service.NewSixtaReads(connection, state.SixtaReads(), activity, service.SixtaReadsOptions{
 		Calls: map[sixtainputs.Read]service.SixtaCalls{
 			sixtainputs.ReadHealth:   service.SixtaHealthCalls,
+			sixtainputs.ReadDigest:   service.SixtaDigestCalls,
 			sixtainputs.ReadDiagnose: service.SixtaDiagnoseCalls,
 		},
 		Enabled: func(ctx context.Context) bool { return flags.Enabled(ctx, features.Sixta) },

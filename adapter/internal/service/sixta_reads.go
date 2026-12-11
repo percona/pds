@@ -50,7 +50,9 @@ const sixtaConcurrentReads = 4
 // the arguments, and the pipeline sends them, stores what comes back and keeps
 // the History line. A plan is called again with fewer rows when Sixta refuses
 // the payload as too large, so it must read from the inputs it is given. Meta
-// need not be set: the pipeline adds the event and the database.
+// need not be set: the pipeline adds the event and the database. A plan that
+// returns no calls says the inputs hold nothing worth a read, such as a quiet
+// database: nothing is sent, stored or logged.
 type SixtaCalls func(in *sixtainputs.Inputs) []sixta.ToolCall
 
 // SixtaCaller is the Sixta service as the pipeline uses it. *Sixta is the
@@ -208,6 +210,9 @@ func (r *SixtaReads) Record(ctx context.Context, c hub.SixtaCollection) error {
 
 	meta := map[string]string{"event": event.kind, "environment": environment, "database": c.DatabaseID}
 	answer, err := r.ask(ctx, organization, plan, c.Inputs, meta)
+	if errors.Is(err, errSixtaNothingToRead) {
+		return nil
+	}
 	if err != nil {
 		return err
 	}
@@ -243,7 +248,7 @@ func (r *SixtaReads) ask(
 
 func (r *SixtaReads) callAll(ctx context.Context, organization uint, calls []sixta.ToolCall, meta map[string]string) (sixtaAnswer, error) {
 	if len(calls) == 0 {
-		return sixtaAnswer{}, errors.New("the sixta plan made no calls")
+		return sixtaAnswer{}, errSixtaNothingToRead
 	}
 
 	var answer sixtaAnswer
@@ -259,6 +264,10 @@ func (r *SixtaReads) callAll(ctx context.Context, organization uint, calls []six
 
 	return answer, nil
 }
+
+// errSixtaNothingToRead is what a plan with no calls comes to: the read is
+// skipped until the next event.
+var errSixtaNothingToRead = errors.New("the sixta plan made no calls")
 
 func mergeMeta(planned, ours map[string]string) map[string]string {
 	out := make(map[string]string, len(planned)+len(ours))
