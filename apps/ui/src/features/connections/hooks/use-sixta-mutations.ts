@@ -29,6 +29,9 @@ export function useSaveSixtaToken() {
   return useMutation<SixtaStatus, ApiError, string>({
     mutationFn: (token) => putSixtaToken(token),
     onSuccess: keep,
+    // The variable is the pasted token. With no observer left, drop the
+    // mutation at once instead of holding the token for the default five minutes.
+    gcTime: 0,
   });
 }
 

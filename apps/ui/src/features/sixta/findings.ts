@@ -7,24 +7,36 @@ const rank = { critical: 3, warning: 2, info: 1 } as const;
 
 const day = 24 * 60 * 60 * 1000;
 
-/** The statements the console shows. Anything else Sixta sends stays unseen. */
-const indexStatement = /^(create\s+(unique\s+)?index\b|drop\s+index\b)/i;
+/** The longest statement the console shows. Longer text is not an index statement worth reading. */
+const maxStatementLength = 2000;
+
+/** One CREATE [UNIQUE] INDEX or DROP INDEX statement, with something after the keywords. */
+const indexStatement = /^(?:create\s+(?:unique\s+)?index|drop\s+index)\s+\S/i;
 
 /**
- * True when every statement in the text creates or drops an index. A setting
- * change, or an index statement with something else behind it, fails: PDS
- * manages settings through the operator, and nothing here runs a statement.
+ * Anything that can hide or change what a pasted line does: control characters,
+ * format characters (bidirectional controls, zero-width and joiner characters),
+ * line and paragraph separators, and every space except the plain one.
+ */
+const unsafeCharacter = /[\p{Cc}\p{Cf}\p{Zl}\p{Zp}]|(?! )\p{Zs}/u;
+
+/**
+ * True for exactly one CREATE [UNIQUE] INDEX or DROP INDEX statement, with at
+ * most one trailing semicolon. The text is copied and run by the reader in a
+ * SQL client, so it is held to what a client cannot read as anything else: no
+ * second statement, no backslash (psql runs a shell command after one), no
+ * comment, no line break, no control, bidirectional or zero-width character,
+ * and no more than 2000 characters. A setting change fails: PDS manages
+ * settings through the operator, and nothing here runs a statement.
  */
 export function isIndexStatement(sql: string | undefined): boolean {
-  if (!sql || sql.trim() === "") {
+  const text = sql?.trim();
+  if (!text || text.length > maxStatementLength || unsafeCharacter.test(text)) {
     return false;
   }
-  const statements = sql
-    .split(";")
-    .map((part) => part.trim())
-    .filter((part) => part !== "");
+  const body = text.endsWith(";") ? text.slice(0, -1) : text;
 
-  return statements.length > 0 && statements.every((part) => indexStatement.test(part));
+  return !/[\\;]|--|\/\*/.test(body) && indexStatement.test(body);
 }
 
 /** The statement to show for a finding, or undefined when it has none to show. */

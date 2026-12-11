@@ -132,7 +132,13 @@ const exhaustedReads = reads.map((read) =>
     : read,
 );
 
+const longReport = `## Daily read\n${Array.from(
+  { length: 3000 },
+  (_, line) => `Line ${line + 1} of a very long read about orders.`,
+).join("\n")}`;
+
 const states = {
+  longReport: { findings, reads: reads.map((read) => ({ ...read, report: longReport })) },
   findings: { findings, reads },
   empty: { findings: [], reads: [] },
   exhausted: { findings, reads: exhaustedReads },
@@ -244,6 +250,19 @@ test("the block shows the worst three findings and opens one in a panel", async 
   );
 });
 
+test("a report over 64 KiB is cut and says so once", async ({ page }) => {
+  await stubDetail(page, states.longReport);
+  await open(page);
+
+  await page.getByRole("button", { name: /See investigation: Lookups on orders/ }).click();
+  const report = page.getByRole("dialog").getByTestId("sixta-report");
+  await expect(report).toContainText("Line 1 of a very long read about orders.");
+  await expect(report).not.toContainText("Line 3000 of a very long read about orders.");
+  await expect(
+    report.getByText("This report is long, so only the first part is shown."),
+  ).toHaveCount(1);
+});
+
 test("an exhausted diagnosis carries one line on when full reads resume", async ({ page }) => {
   await stubDetail(page, states.exhausted);
   await open(page);
@@ -323,6 +342,18 @@ for (const theme of ["light", "dark"] as const) {
     await page.getByRole("button", { name: /See investigation: Connections are close/ }).click();
     await expect(page.getByRole("dialog")).toBeVisible();
     await page.screenshot({ path: `test-results/sixta-panel-setting-${theme}.png` });
+  });
+
+  test(`the shortened report line, in ${theme} mode`, async ({ page }) => {
+    await useTheme(page, theme);
+    await stubDetail(page, states.longReport);
+    await open(page);
+
+    await page.getByRole("button", { name: /See investigation: Lookups on orders/ }).click();
+    const note = page.getByText("This report is long, so only the first part is shown.");
+    await note.scrollIntoViewIfNeeded();
+    await expect(note).toBeVisible();
+    await page.screenshot({ path: `test-results/sixta-report-shortened-${theme}.png` });
   });
 
   test(`the History line, in ${theme} mode`, async ({ page }) => {
