@@ -19,6 +19,7 @@ to run it; [deployment](deployment.md) has the install procedures.
 | AWS                       | Customer accounts, optional                           | A cloud connection lets the hub assume a role in a customer's account and build a managed environment there. See [Cloud connections](#cloud-connections).                                              |
 | ServiceNow                | Percona SaaS, optional                                | Support cases through the Percona Connector API.                                                                                                                                                        |
 | AI providers              | External, optional                                    | Chat, with a key the customer pastes in the UI.                                                                                                                                                         |
+| Sixta Connect             | Sixta (hosted), optional technical preview            | Reads a PostgreSQL or MySQL database from the inputs the control plane sends and answers with findings. Nothing of Sixta runs in an environment. See [Sixta](#sixta).                                  |
 
 ### Adapter roles
 
@@ -521,7 +522,8 @@ POST            /v1/clusters/main/namespaces/{ns}/backups
   `parameters.configuration`. Only a create or a restore into a new database
   writes it. A scale or schedule change rewrites the manifest the database
   already has, so an existing database keeps its settings and is not
-  restarted. The provider has no switch that creates the extension itself.
+  restarted. The provider has no switch that creates the extension itself. The
+  [Sixta](#sixta) daily digest reads its statistics.
 - The agent only touches Instances in its namespace that carry its
   `app.kubernetes.io/managed-by` label. Anything else in the cluster is not
   PDS's to change.
@@ -555,7 +557,8 @@ it (see [Managed environments](#managed-environments)), and it then runs this sa
    reads locally, credentials stripped, with metric readings from its PMM and
    the alerts that PMM's Grafana Alertmanager has firing (see
    Alerts on the heartbeat, below). The
-   response is the work queue: backup, scale, delete, and credentials. The
+   response is the work queue: backup, scale, delete, credentials, and while
+   [Sixta](#sixta) is on, the collection of a database's inputs. The
    agent runs them against the local OpenEverest and reports on a later beat.
    Credentials is how a new MySQL database starts: the hub writes its Instance
    to Git but leaves it out of the environment's `kustomization.yaml`, and the
@@ -1239,6 +1242,304 @@ running. Its Instance files stay in Git on purpose: with `prune: true`, an
 emptied index followed by a later join of the same name would delete every
 database that Kustomization owned.
 
+### Sixta
+
+Sixta reads a PostgreSQL or MySQL database and says what it noticed: settings
+that do not fit the database's size, indexes that are missing or unused, a
+N+1 query patterns, what an alert is about. It is a technical
+preview. The surface flag `sixta` is off by default, because turning it on
+sends a customer's database metadata to Sixta as a processor. A MongoDB database
+is never read.
+
+#### Shape
+
+- **The control plane calls Sixta Connect.** Connect is Sixta's hosted service,
+  at `https://connect.sixta.ai` (`SIXTA_CONNECT_URL` points the client at
+  another host). The control plane sends one JSON-RPC `tools/call` to `/mcp`
+  with an Organization token as the bearer. Nothing else of MCP is used: no
+  `initialize`, no session, no stream. Redirects are not followed, and the base
+  URL has to be https unless it is a loopback address.
+- **Nothing of Sixta runs in an environment.** An environment needs no new
+  egress. The agent collects fixed read-only inputs from the database and
+  returns them as the result of a `sixta_collect` work item on the heartbeat.
+  The hub sends them to Connect and keeps only what Sixta answers.
+- **The token never leaves the control plane.** It is sealed in the adapter
+  database under `STATE_ENCRYPTION_KEY`, read in one place,
+  `service.Sixta.CallTool`, and never appears in a response, a log line, an
+  error or an Activity row. The agent and the browser never hold it.
+- **Sixta runs its own model.** PDS stores, sends and configures no model key
+  or endpoint for it.
+- **Percona provisions, or an admin pastes.** The Percona-hosted control plane
+  holds one partner credential (`SIXTA_PARTNER_CREDENTIAL`, from a Secret) and
+  creates a Sixta organization for each PDS Organization through Sixta's partner
+  API. A self-hosted control plane has no partner credential: an admin pastes a
+  token from Sixta. Whether the credential is set decides the mode the
+  Connections card shows, `partner` or `paste`.
+
+Where the code is:
+
+| Part | Path |
+|------|------|
+| Connect and partner API client, and the fake Connect tests use | `adapter/internal/client/sixta`, `adapter/internal/client/sixta/sixtatest` |
+| The fixed queries and their output envelope | `adapter/internal/sixtainputs` |
+| Collection on the agent, and fitting results into a beat | `adapter/internal/agent/sixta.go` |
+| The queue item, collections and the alert symptom | `adapter/internal/hub/sixta.go`, `adapter/internal/hub/sixta_symptom.go` |
+| The connection, the read pipeline, the three events and the digest schedule | `adapter/internal/service/sixta*.go` |
+| Tables | `adapter/internal/store/sixta.go`, `sixta_reads.go`, `sixta_digest.go` |
+| Routes and the heartbeat hooks | `adapter/internal/api/sixta.go`, `sixta_health.go`, and the calls in `connect.go` and `databases.go` |
+| The card and the database page | `apps/ui/src/features/connections/components/sixta-card.tsx`, `apps/ui/src/features/sixta` |
+
+#### The connection
+
+An Organization's connection is one `hub_sixta_connections` row: its state, where
+the token came from (`partner` or `pasted`), the Sixta organization id when the
+control plane made it, the sealed token, who enabled it and when, and the latest
+allowance Sixta reported. No row is `not_connected`. Only an admin changes it,
+the Organization comes from the session, and each change leaves an Activity row
+(`sixta.enable`, `sixta.pause`, `sixta.resume`, `sixta.disable`, `sixta.paste`,
+`sixta.disconnect`). A change that worked has a fixed sentence, and one that
+failed records the error, which never holds a token.
+
+| Control | Mode | What it does |
+|---------|------|--------------|
+| Enable | partner | Creates a Sixta organization named after the PDS Organization, with its id as the external id, and stores the token it returns sealed. Refused while the connection is enabled or paused. A Sixta organization whose token could not be stored is revoked again |
+| Pause | partner | Tells Sixta, then moves the state to `paused`. No event queues a read while paused, and what was found stays. Sixta answers a paused organization's calls with a conflict |
+| Resume | partner | Tells Sixta, then moves the state back to `enabled` |
+| Disable | partner | Revokes the Sixta organization, which deletes what Sixta holds, then deletes the reads PDS stored, then moves the state to `disabled` and drops the sealed token. History lines stay. A Sixta that no longer knows the organization counts as revoked. Enable starts it again |
+| Paste | paste | Stores the pasted token sealed, as `enabled`, over any earlier connection. Nothing is sent to Sixta: a token Sixta refuses is found on the first read |
+| Disconnect | paste | Deletes the reads PDS stored and forgets the token. The token stays valid at Sixta until the customer revokes it there |
+
+Pause, Resume and Disable tell Sixta first and change the state only when Sixta
+answered, so a Sixta that is away leaves both as they were. A control the mode
+does not have answers 409. Deleting a PDS Organization runs the same teardown
+(`service.Sixta.RemoveOrganization`): a Sixta organization the control plane
+made is revoked first, and the row stays if that fails, so the token is not
+forgotten while it still works. That path runs whether or not the flag is on.
+
+#### The events
+
+A read starts when one of three things happens. `service.SixtaReads.QueueCollect`
+queues the collection only while the flag is on, the Organization's connection
+is `enabled` and the database is PostgreSQL or MySQL. The work queue holds one
+outstanding item for a database and read.
+
+| Event | Starts when | Agent collects | Connect calls |
+|-------|-------------|----------------|---------------|
+| Health check | A database that PDS created, scaled or restored becomes Ready | Settings, and on PostgreSQL the transaction ID age; on MySQL the InnoDB status sections | `sixta_health_check` |
+| Daily digest | 09:00 in the environment's time zone, for each busy database | Settings, table statistics, statement statistics and catalog definitions | `sixta_health_check`, `sixta_analyze_workload`, `sixta_review_indexes`, `sixta_detect_n_plus_one` |
+| Alert diagnosis | An alert on the database starts firing, and once more if it is still firing an hour later | Nothing from the database. The agent reads the last hour of the database's monitoring series | `sixta_diagnose` |
+
+**Health check.** The API handlers that create, scale and restore a database
+tell `service.SixtaHealth` that PDS changed it, whoever asked: the console, the
+Chat or an agent. The next heartbeat that shows the database going Ready queues
+the read. A change is waited on for 12 hours after a create or a restore and 2
+hours after a scale, then forgotten, so a database that turns Ready on its own,
+after a member restarted or the operator reconciled it, is not read. The call
+names the engine, the major and minor version, the CPU cores and memory of each
+member when the last heartbeat knew them, the settings, and on PostgreSQL the
+transaction ID age. PDS records no workload for a database, so it says `mixed`.
+Without settings there is nothing to check and no call is made.
+
+**Daily digest.** `service.SixtaDigests` sweeps every minute. For each Ready
+PostgreSQL and MySQL database of a connected environment, in a Team whose
+Organization has Sixta enabled, it queues the digest once the day's 09:00 has
+passed. The zone is the one of the city of the AWS region of an environment PDS
+created (`service/sixta_digest_zones.go`), and UTC for any other environment and
+for a region the table does not know. Databases are queued one every two
+seconds. A digest that was missed, because the control plane was down or the
+database was not Ready, is still queued up to six hours after 09:00, and one
+that first shows later waits for the next day. The latest stored digest says the
+day's was made, so a restart does not repeat it.
+
+A quiet database is skipped without a trace: when the statement statistics were
+not collected, or all their `calls` add up to fewer than 300, no call is made
+and nothing is stored or logged. Statistics cut to fit the caps count as busy.
+A skipped quiet database has no stored digest, so a restart can ask for it
+again inside the same six hours. The four calls become one read: the findings
+are merged and the reports joined.
+
+A PostgreSQL digest needs statement statistics, which need two things the
+collector only checks and never creates. `pg_stat_statements` has to be in
+`shared_preload_libraries`, and the extension has to exist in the database
+(`pg_extension`). PDS writes the library into the settings of a PostgreSQL
+database it creates, or restores into a new one, and into no other: a database
+that exists keeps the settings it has. PDS does not run `CREATE EXTENSION`,
+because the provider has no switch for it. Without either, the statement
+statistics output is `unavailable` and the digest is skipped, while the health
+check still runs. A MySQL database needs `performance_schema` on and its
+`statements_digest` consumer enabled, which MySQL 8 does by default.
+
+**Alert diagnosis.** `service.SixtaAlerts` watches the alerts every agent relays
+on its heartbeat (see [Alerts on the heartbeat](#alerts-on-the-heartbeat)). It
+keeps, for each Team and environment, which firings it has seen, by fingerprint
+and start time. An alert it has not seen starts a read, and one still firing an
+hour after it started gets one more. A repeat notification, a resolve, a beat on
+which monitoring could not be read and a list the agent cut short never start
+one. On the first reading after a restart only an alert that started in the last
+ten minutes counts as new. An alert is read for the database its labels name,
+and one that maps to no database is not read. Alerts that fire together on one
+database share one read.
+
+The control plane writes the symptom: the alert lines, the backup schedule and
+the last day's changes from History, at most 2,000 characters. It rides onto the
+collection as a `symptom` output when the agent's result comes back, and any
+output of that name an agent sends is dropped. The agent adds the series as a
+`metric_series` output, one row a minute for CPU, memory, connections,
+replication lag and storage, read from monitoring with no connection to the
+database. A read with no series, because the environment has no monitoring,
+sends the symptom alone. Without a symptom there is no call.
+
+#### What leaves the environment
+
+Named fields only, chosen by fixed queries. Each is an output of the envelope in
+`adapter/internal/sixtainputs`, in tab separated text with a header row:
+
+| Output | Built by | Holds | Cap |
+|--------|----------|-------|-----|
+| `settings` | Agent | The value of a fixed list of settings: 41 PostgreSQL ones from `pg_settings`, 32 MySQL ones from `SHOW GLOBAL VARIABLES`. A setting that can hold a credential is on neither list | The list |
+| `transaction_id_age` | Agent, PostgreSQL | One number: the oldest `datfrozenxid` age | One row |
+| `table_stats` | Agent | Schema and table names with counts and timestamps: live and dead rows, scans, inserts, updates, deletes and vacuum times on PostgreSQL; estimated rows, sizes and create and update times on MySQL. No row is read | 5,000 tables |
+| `statement_stats` | Agent | Normalised statement shapes of the database's SELECT, INSERT, UPDATE, DELETE and WITH statements, and MERGE on PostgreSQL and REPLACE on MySQL, with calls, total and mean time and rows. PostgreSQL reads `pg_stat_statements.query` and MySQL `DIGEST_TEXT`, never `QUERY_SAMPLE_TEXT`. A statement that mentions a password is left out, and MySQL also leaves out `identified` and the server's own schema | 200 by total time |
+| `catalog_ddl` | Agent | `CREATE TABLE` statements built from the catalog (column names, types and NOT NULL, no defaults, generated or check expressions or comments) and index definitions. No routine, view or trigger. A MySQL key part that is an expression is written as `(expression)` | 5,000 tables, 10,000 indexes |
+| `innodb_status` | Agent, MySQL health check | The lines of the buffer pool and memory, log and file I/O sections of `SHOW ENGINE INNODB STATUS`, and the history list length. No transaction line | None of its own |
+| `metric_series` | Agent, alert read | The last hour of the database's monitoring series at one minute. Read from monitoring, not from the database | None of its own |
+| `symptom` | Hub, alert read | What the alert read is about, described above | 2,000 characters |
+
+No row value, no literal in a statement and no credential leaves. Names of
+schemas, tables, columns and indexes do, because the findings are about them.
+Every call also carries `_meta.pds` with the event, the environment and the
+database id, and Enable sends the Organization's name and id to Sixta's partner
+API.
+
+Rules the collectors keep:
+
+- Every statement is a constant. Nothing from the database, the work item or the
+  network is put into one.
+- A statement runs in a read-only transaction, in a session that is read-only by
+  default, with a 10 second statement limit and a 2 second lock wait. The
+  session's own parameters are set after the connection string is read, so a
+  string cannot loosen them.
+- The agent connects with the connection string it already lists for the
+  database, which carries its admin credentials. There is no new database user,
+  and the password never leaves the environment: the agent takes it and the
+  whole string out of an error before it reports one.
+- A query that fails, or a feature the database lacks, is an output status
+  (`unavailable` or `error`) with a fixed sentence and an error code, never the
+  database's own text. A session that cannot open or times out is an error on
+  the work result and never fails the beat.
+
+Size limits, so a read cannot swamp a beat:
+
+- Each output is cut at a row boundary to 192 KiB, and all of them together to
+  256 KiB, and a cut output is marked `truncated`.
+- A beat carries a result with inputs only while its whole body stays under 960
+  KiB, which is the hub's 1 MiB limit less a margin. A result that does not fit
+  waits for the next beat.
+- The agent spends at most 25 seconds on one collection and 30 seconds on a
+  beat's collections. An item it did not reach stays in flight on the hub and is
+  handed out again after two minutes.
+- Sixta's own limits are checked before sending: 256 KiB for a body, 192 KiB for
+  one argument and 2,000 characters for the symptom. A payload Sixta calls too
+  large is tried once more with half of each output's rows.
+
+The hub holds the inputs only for the length of the call. The snapshot it keeps
+of each heartbeat has them removed, and the hub fills in the database's sizing
+from its own last heartbeat, never from the wire.
+
+#### What the hub keeps
+
+`hub_sixta_reads` holds one row for each Team, database and kind (`health`,
+`digest` or `alert`): Sixta's findings and report, the worst severity, the
+finding count, when it was read and, for each finding id, when it was first
+seen. It never holds the inputs. The next read of a kind replaces its row, and a
+finding that is still there keeps its first-seen time. The row goes with the
+database (the heartbeat that stops listing it), on Disable and on Disconnect,
+when Sixta refuses the token, and when the Organization is deleted.
+
+Each stored read also leaves one line in the database's History, of kind
+`sixta`, such as "Sixta: daily read, 3 findings (warning)". It is not an
+action, so Activity does not carry a line a day for every database. History
+lines are not deleted with the reads.
+
+#### Errors and the allowance
+
+`service.SixtaReads` makes each read in the background, so a heartbeat never
+waits for Sixta: four reads at once, each bounded to five minutes and each call
+to 60 seconds. A read that cannot be made is skipped until the next event,
+logged and never shown, and the last stored read stays.
+
+| Connect answers | The control plane |
+|-----------------|-------------------|
+| 401 | Moves the connection to `disabled`, drops the token and deletes the stored reads. Activity records it with the system as the actor |
+| 409 (paused) | Skips the read |
+| 429 | Skips the read. Nothing retries on Sixta's `Retry-After` |
+| 5xx, no answer, a timeout | Skips the read |
+| Payload too large | Tries once with half the rows, then skips it |
+| Rejected input, a tool error, a body it cannot use | Skips the read |
+
+A partner call that fails answers 502: one sentence for a Sixta that did not
+answer and another for one that said no. What Sixta said goes to the log with
+the request id and never to the customer.
+
+Every result may carry the organization's allowance of full reads for the
+month. The control plane keeps the latest on the connection, and the card shows
+"Sixta reads: 12 of 30 this month". `synthesis` is not a field Sixta sends:
+the connection status derives it as `used < limit`, and a stored read is marked
+without synthesis when the last allowance of its calls had `used` at or above
+`limit`. That read then carries `resumesAt` and Sixta's own link
+(`talkToSixtaUrl`), and the database page shows one line on an alert finding
+saying when full reads resume. The link is followed only when it is https. PDS
+never shows a price.
+
+#### Routes
+
+Handlers are in `adapter/internal/api/sixta.go`, and the types they answer with
+in `service/sixta.go` (`SixtaStatus`) and `service/sixta_reads.go`
+(`SixtaDatabaseReads`).
+
+| Route | Who | Answers |
+|-------|-----|---------|
+| `GET /api/connections` | Any signed in login | The stored connections as before and, while the flag is on, `sixta`: `mode`, `state`, `source`, `enabledBy`, `enabledAt` and `allowance` (`used`, `limit`, `resetsAt`, `synthesis`, `talkToSixtaUrl`). The key is absent while the flag is off, and the token is never in it |
+| `POST /api/connections/sixta/enable`, `pause`, `resume`, `disable` | Admin | The status after the change. Partner mode only |
+| `PUT /api/connections/sixta/token {token}` | Admin | The status after the change. Paste mode only. A token with a space in it, or over 4,096 characters, is 400 |
+| `DELETE /api/connections/sixta` | Admin | The status after the change. A pasted connection only |
+| `GET /api/databases/{environment}/{namespace}.{name}/sixta` | Any signed in login | `findings`, the latest of every kind, worst first, each with `id`, `kind`, `title`, `severity`, `detail`, `recommendation`, `object`, `sql`, `firstSeen` and `readAt`; and `reads`, each kind's `report`, `findingCount`, `synthesis`, and `resumesAt` and `talkToSixtaUrl` once full reads ran out |
+
+Every Sixta route answers 501 while the flag is off and 501 where the control
+plane has no database. A database of another Team is 404. The write routes
+answer 409 for a change the mode or the state does not allow, 403 for a login
+that is not an admin, and 502 when the partner API does not answer. The
+console shows the Sixta card on the Connections page and a "Sixta noticed"
+block, with a full report panel, on the Overview of a PostgreSQL or MySQL
+database. An index statement in a finding is shown to copy and never run, and a
+setting finding shows the recommendation with no statement.
+
+#### Known limits
+
+- **The wire contract with Sixta is not confirmed.** The partner API routes, the
+  tool names and arguments, the result fields, the error shapes (401, 409
+  `org_paused`, 429) and the `allowance` field are read from Sixta's draft
+  integration guide. They are exercised against the fake Connect in
+  `client/sixta/sixtatest` and not yet against Sixta's sandbox. A difference on
+  Sixta's side is a change in `adapter/internal/client/sixta` and in the plans
+  in `service/sixta_health.go`, `sixta_digest_calls.go` and `sixta_diagnose.go`,
+  where the tool and argument names live.
+- **Detection state is in memory.** Which changes a health check waits on, which
+  alerts the watcher has seen, which digests the schedule asked for and the alert
+  symptoms last as long as the process, and a hub runs one replica. A restart
+  forgets a health check that was waiting, re-reads the alerts by the
+  ten minute rule above, and can ask for a quiet database's digest again inside
+  the six hour window.
+- **No chart value for the partner credential or the Connect URL.** An operator
+  sets them through `adapter.extraEnv`; see
+  [deployment](deployment.md#sixta). `adapter.features.sixta` is a value, but
+  `values.yaml` does not list `sixta` among its surfaces.
+- **Statement statistics on PostgreSQL need a database created with the library
+  loaded** and the extension created in it. An older PostgreSQL database gets the
+  health check and no digest.
+- **Proactive only.** No on-demand read, no Chat or MCP tool, no pod logs and no
+  support case attachment.
+
 ### Why it is built this way
 
 - **Desired state lives in Git, actions do not.** Replaying a backup or a
@@ -1249,6 +1550,20 @@ database that Kustomization owned.
   the control plane signs in with a one-minute token.
 - **Plain Flux controllers.** Flux is Apache-2.0 like this repository. The
   Flux Operator is AGPL-3.0, so it is not shipped into customer clusters.
+- **Sixta is hosted, and the control plane calls it.** The alternatives were a
+  Sixta pod in every environment and a customer's own Sixta reaching into its
+  monitoring. A pod per environment would put Sixta's chart, image and licence
+  into every environment and its token next to the databases; a customer's own
+  Sixta would need a route into PMM and a Sixta to run. With Connect hosted, the
+  token stays on the control plane, an environment needs no new egress, the hub
+  keeps findings and not inputs, and Sixta's own model means PDS holds no model
+  key. The cost is that a customer's database metadata goes to a processor,
+  which is why the surface is a flag that defaults off, the console shows what
+  leaves before Enable, and Sixta is named wherever its findings appear.
+- **Sixta reads on events, never on demand.** A read starts when PDS changes a
+  database, once a day for a busy one, or when an alert starts firing. There is
+  no Investigate button and no tool for the Chat or an agent. The hub keeps the
+  latest read of each database and kind, and not a history of findings.
 - **Fleet tools that were considered and rejected:**
   - Open Cluster Management: a second control plane reconciling the same
     clusters beside Flux.
@@ -1268,6 +1583,7 @@ database that Kustomization owned.
 | ServiceNow   | `/api/pellc/percona_connector/*` and the attachment API, plus the Table API to list and reply to cases                                                  | `x-sn-apikey` header and a `client_token` body field. Without both, support answers 501 and the UI hides it.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                  |
 | GitHub       | `api.github.com`: create a repository, commit through the Contents API, add a deploy key                                                                | Hub only. A GitHub App installation: the adapter signs a JWT with the App key (`HUB_GITHUB_APP_ID`, `HUB_GITHUB_APP_INSTALLATION_ID`, `HUB_GITHUB_APP_PRIVATE_KEY` or `HUB_GITHUB_APP_PRIVATE_KEY_FILE`), exchanges it for an installation token that lasts an hour, and renews it before it expires or after a 401. `HUB_GITHUB_TOKEN` is the fallback for the lab and local Compose, and setting both is a start error. Enrolled environments never receive either: their image pull Secret comes from `HUB_REGISTRY_TOKEN`, a separate credential, because an installation token would expire under a running environment. |
 | AI providers | Anthropic and Cursor                                                                                                                                    | The key an Organization pastes in the chat panel, sealed in the adapter database. There is no operator key in the chart or the environment.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                   |
+| Sixta Connect | Hub only: `POST /mcp` of `https://connect.sixta.ai` (`tools/call`), and Sixta's partner API at `/partner/v1/organizations` on the same host | An Organization token as the bearer for `/mcp`, sealed in the adapter database and read only by `service.Sixta.CallTool`. The partner API takes the partner credential, which only the Percona-hosted control plane has (`SIXTA_PARTNER_CREDENTIAL`). See [Sixta](#sixta). |
 
 ### Chat requests to Anthropic
 
@@ -1385,54 +1701,10 @@ still open old rows.
 - A release serves one named Organization, or every Organization when
   `adapter.state.organization` is `*`. Each row is keyed by Team, and connections by Organization, and a request for
   another Organization's id answers 404.
-- An Organization's Sixta connection is one row: its state (enabled, paused or
-  disabled; no row is not connected), where the token came from (the partner API
-  or a paste), the token sealed like any connection secret, the latest
-  allowance Sixta reported, and who enabled it. The `sixta` surface flag is off
-  by default. Only the Percona-hosted control plane has `SIXTA_PARTNER_CREDENTIAL`,
-  read from a Secret, and there Enable, Pause, Resume and Disable call Sixta's
-  partner API. Without it an admin pastes a token and can only disconnect it.
-  `SIXTA_CONNECT_URL` points the client at another Connect. The token is read in
-  one place, `service.Sixta.CallTool`, which also disables the connection when
-  Sixta refuses the token, and it never appears in a response, a log line or an
-  Activity row.
-- A Sixta read goes through one pipeline, `service.SixtaReads`. `QueueCollect`
-  puts a `sixta_collect` item for a PostgreSQL or MySQL database on the
-  environment's queue, only while the preview is on and the Organization's
-  connection is enabled. The agent answers on a heartbeat, and the heartbeat
-  route resolves the result against the queue (`hub.Service.SixtaCollections`,
-  before the beat acknowledges the item) and hands it to `Collected`, which calls
-  Connect in the background with the plan registered for that read. The hub keeps
-  only what Sixta answers, never the inputs: one `hub_sixta_reads` row for each
-  Team, database and kind (health, digest or alert) holding the findings, the
-  report, the worst severity, when it was read and when each finding was first
-  seen. The next read of a kind replaces its row, a finding that is still there
-  keeps its first-seen time, and the row goes when a heartbeat stops listing the
-  database, on Disable and Disconnect, when the token is refused and when the
-  Organization is deleted. Each read leaves one History line of kind `sixta`.
-  A 409, a 429, a 5xx or a refused payload skips the read until the next event
-  (a payload Sixta calls too large is tried once more with half the rows), is
-  logged and never shown, and the row of the last good read stays; a 401 disables
-  the connection. `GET /api/databases/{environment}/{namespace}.{name}/sixta`
-  answers `findings` (the latest of every kind, worst first, each with `kind`,
-  `severity`, `firstSeen` and `readAt`) and `reads` (each kind's `report`,
-  `findingCount`, `synthesis`, and `resumesAt` and `talkToSixtaUrl` when full
-  reads ran out), 501 while the preview is off and 404 for another Team's
-  database.
-- An alert read (`sixta_diagnose`, kept as the `alert` kind) is queued by
-  `service.SixtaAlerts`, which the heartbeat route calls once a beat is
-  accepted. It keeps, for each Team and environment, which firing alerts it has
-  seen, by fingerprint and start time. An alert it has not seen starts a read,
-  and one still firing an hour after it started gets one more. A repeat
-  notification, a resolve, a beat on which monitoring could not be read and a
-  list the agent cut short never start one. On the first reading after a restart
-  only an alert that started in the last ten minutes counts as new. The agent
-  reads the last hour of the database's PMM series at a one minute step as a
-  `metric_series` output, with no connection to the database. The control plane
-  writes the symptom (the alert line, the backup schedule and the last day's
-  changes from History, at most 2,000 characters) onto the collection as a
-  `symptom` output when it comes back, and drops any output of that name an
-  agent sends.
+- Sixta keeps two tables: `hub_sixta_connections`, one row per Organization
+  with its token sealed like any connection secret, and `hub_sixta_reads`, the
+  latest read of each database and kind for a Team. What each holds and when it
+  goes is in [Sixta](#sixta).
 - A provisioning run is the record of one create, upgrade, rebuild or delete of a
   managed environment: ordered steps with a status, an attempt count and a safe
   failure sentence, written before a step starts and after it ends. It never holds

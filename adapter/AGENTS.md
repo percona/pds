@@ -262,6 +262,39 @@ The OpenEverest boundary:
 - The hub runs one replica. The work queue and the inventory cache are per
   process.
 
+## Sixta
+
+What it does is in [docs/architecture.md](../docs/architecture.md#sixta), and the
+settings are in [docs/deployment.md](../docs/deployment.md#sixta). Rules that are
+easy to break:
+
+- The Organization token is read in one place, `service.Sixta.CallTool`. Nothing
+  else opens it, and it is never put in a log line, an error, an Activity row, a
+  response or a `_meta` field. The client redacts the token and the partner
+  credential from the text Sixta sends back before it keeps any.
+- Nothing Sixta said reaches a customer. A skipped read is logged, and the last
+  stored read stays. Customer copy comes from fixed sentences.
+- Every statement in `internal/sixtainputs` is a constant that selects named
+  fields. Never interpolate anything into one, never read a row's values, a
+  literal or a credential, and keep it in a read-only transaction. A new field
+  that leaves an environment is a change to the data statement in the console
+  card and to the list in the architecture document, in the same change.
+- The agent never says what a database is sized at or what an alert was about:
+  the hub fills in `Sizing` and the `symptom` output after the result arrives
+  and drops what an agent sends under those names.
+- Connect's tool names, argument names and result fields live in
+  `internal/client/sixta` and the plans in `internal/service/sixta_health.go`,
+  `sixta_digest_calls.go` and `sixta_diagnose.go`, and nowhere else.
+- Test against `internal/client/sixta/sixtatest`, the fake Connect. No test
+  calls Sixta. The wire contract is not confirmed against Sixta's sandbox: the
+  routes, tools, fields and error shapes come from Sixta's draft guide, so a
+  passing test says the code matches the fake and nothing more.
+- The detection state of the three events (the health check's waiting changes,
+  the alert watcher, the digest's asked set and the alert symptoms) is in
+  memory and assumes one hub replica.
+- The collectors' live tests skip without `ADAPTER_TEST_DATABASE_URL` and
+  `ADAPTER_TEST_MYSQL_URL`. CI provides both.
+
 ## ServiceNow
 
 The instance comes from `SN_URL`, which has no default: without it support
