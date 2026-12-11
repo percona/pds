@@ -20,10 +20,10 @@ describe("Hero", () => {
     expect(screen.getByRole("link", { name: "Sign in" })).toHaveAttribute("href", "/app/");
   });
 
-  it("carries an Experimental stamp beside the headline, in place of Alpha", () => {
+  it("carries a Technical Preview stamp beside the headline, in place of Alpha", () => {
     render(<Hero />);
 
-    expect(screen.getByText("Experimental")).toBeVisible();
+    expect(screen.getByText("Technical Preview")).toBeVisible();
     expect(screen.queryByText("Alpha")).not.toBeInTheDocument();
   });
 

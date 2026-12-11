@@ -103,11 +103,11 @@ describe("Landing page text and motion", () => {
     );
   });
 
-  it("carries the experimental disclaimer in the footer", () => {
+  it("carries the technical preview disclaimer in the footer", () => {
     const { container } = render(<App />);
     const footer = container.querySelector("footer")!;
 
-    expect(footer).toHaveTextContent("Percona Database Service is an experimental project.");
+    expect(footer).toHaveTextContent("Percona Database Service is a technical preview.");
     expect(footer).toHaveTextContent("PDS is not covered by Percona support commitments,");
     expect(footer).toHaveTextContent(
       "For now, it's not recommended for production, use with caution.",

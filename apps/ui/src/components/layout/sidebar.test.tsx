@@ -160,12 +160,12 @@ describe("Sidebar organization", () => {
     expect(menu.className).toContain("absolute");
   });
 
-  it("shows the Experimental label to a user, not only to an admin", async () => {
+  it("shows the Technical Preview label to a user, not only to an admin", async () => {
     stubSession({ username: "acme", user: "Grace", organization: "Acme", role: "user" });
 
     renderSidebar();
 
-    expect(await screen.findByRole("button", { name: /Experimental/ })).toBeVisible();
+    expect(await screen.findByRole("button", { name: /Technical Preview/ })).toBeVisible();
   });
 
   it.each(["/teams", "/users", "/settings"])(
