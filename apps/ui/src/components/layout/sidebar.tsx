@@ -21,7 +21,7 @@ import type { LucideIcon } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import type { CSSProperties, ReactNode, RefObject } from "react";
 import { Link, NavLink, useLocation } from "react-router";
-import { ExperimentalNotice } from "@/components/layout/experimental-notice";
+import { TechnicalPreviewNotice } from "@/components/layout/technical-preview-notice";
 import { useSidebarPreference } from "@/components/layout/sidebar-preference";
 import { ThemeToggle } from "@/components/layout/theme-toggle";
 import { OrganizationSwitcher, SignedInAs, useIsAdmin } from "@/features/auth";
@@ -325,7 +325,7 @@ function ProductHome({ rail }: { rail: boolean }) {
         </span>
         {rail ? <RailTip label={shortenedProductName} style={tip.style} /> : null}
       </Link>
-      <ExperimentalNotice compact={rail} />
+      <TechnicalPreviewNotice compact={rail} />
     </div>
   );
 }
