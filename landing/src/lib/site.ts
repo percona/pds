@@ -13,6 +13,18 @@ export const feedbackEmail = "pds@percona.com";
 /** The public repository. */
 export const githubUrl = "https://github.com/percona/pds";
 
+/** The Percona blog posts that introduce PDS, linked from the footer. */
+export const blogPosts = [
+  {
+    href: "https://www.percona.com/blog/percona-database-service-pds/",
+    label: "Introducing Percona® Database Service (PDS)",
+  },
+  {
+    href: "https://www.percona.com/blog/percona-database-service-open-source/",
+    label: "Percona® Database Service is now open source",
+  },
+] as const;
+
 /** In-page anchors, shared by the header nav and the sections they point at. */
 export const sectionIds = {
   tryIt: "try-it",
