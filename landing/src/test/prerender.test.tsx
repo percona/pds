@@ -25,7 +25,7 @@ describe("prerendered pages", () => {
   it("puts the home page's heading, prices and every FAQ answer in the markup", () => {
     const text = textOf(renderPage(pages[0]));
 
-    expect(text).toContain("MySQL and PostgreSQL on Amazon EKS, with Percona behind you.");
+    expect(text).toContain("MySQL, PostgreSQL, and MongoDB on Amazon EKS, backed by Percona.");
     expect(text).toContain("$0");
     expect(text).toContain("Compare plans");
     for (const { q, a } of faqs) {

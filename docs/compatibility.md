@@ -84,11 +84,14 @@ must match.
 | PXC operator | 1.20.0 | Installed by the PXC provider chart |
 | PostgreSQL provider | 0.6.0 | `provider-percona-postgresql` (`provider-postgresql`) |
 | PostgreSQL operator | 3.0.0 | Installed by the PostgreSQL provider chart |
+| MongoDB provider | 0.4.0 | `provider-percona-server-mongodb` (`provider-mongodb`). See [the MongoDB provider pin](#the-mongodb-provider-pin) |
+| MongoDB operator | 1.22.0 | Installed by the MongoDB provider chart |
 | PMM chart | 1.9.1 | Optional; app 3.9.1 |
 | Instance CRD | core.openeverest.io/v1alpha1 | Adapter client constant |
 | Backup and Restore CRDs | backup.openeverest.io/v1alpha1 | Adapter client constant |
 | MySQL (Percona XtraDB Cluster) | operator-default | The adapter does not set an engine image |
 | PostgreSQL (Percona PostgreSQL) | operator-default | The adapter does not set an engine image |
+| MongoDB (Percona Server for MongoDB) | operator-default | The adapter does not set an engine image. The provider's default is mongod 8.0.12-4 |
 
 ## Managed environments
 
@@ -149,6 +152,23 @@ chart rather than the pin.
   action is checked. An installation that turns RBAC on must grant that action
   to the account the adapter signs in as.
 
+## The MongoDB provider pin
+
+The MongoDB provider is pinned at 0.4.0, not at 0.5.0 or later. OpenEverest
+2.0.0-dev.4 rejects the newer provider charts: their BackupClass declares
+`.spec.supportsImport`, a field dev.4 does not have in its schema, so the
+provider never registers. The pin moves to 0.5.0 when OpenEverest ships that
+field. Provider 0.4.0 installs the operator 1.22.0 as its own dependency.
+
+MongoDB runs as a replica set only. A three member replica set needs three
+schedulable nodes, and each member also reserves a backup sidecar of 300m CPU and 1G of memory on top of the
+engine's own requests.
+
+An environment that joined before this pin gets the provider with the join
+script's `--update`, which installs everything the chart carries. MongoDB has
+no entry in `support.update.from`, since no earlier version exists. An
+environment without the provider can still run MySQL and PostgreSQL.
+
 ## MCP server releases
 
 The MCP server (`apps/mcp`) is released on its own, from a GitHub Release tagged `mcp-v` and
@@ -171,8 +191,9 @@ lifecycle contract before merge:
    renders the pinned platform.
 3. Dispatch [`.github/workflows/smoke.yml`](../.github/workflows/smoke.yml)
    (`hub-smoke`) against the branch and keep the run URL on the PR. A pin
-   change needs all four suites green: `mysql`, `postgresql`, `mcp` and `flux`, which
-   run in parallel, each on its own lab. The `mysql` and `postgresql` suites
+   change needs all five suites green: `mysql`, `postgresql`, `mongodb`, `mcp`
+   and `flux`, which run in parallel, each on its own lab. The `mysql`,
+   `postgresql` and `mongodb` suites
    are the lifecycle contract. Each brings up a hub and one connected
    kind cluster. The `mysql` suite creates a MySQL Dev database and waits until Ready,
    waits until monitoring reads MySQL connections for it, makes the hub's alerts route
@@ -182,7 +203,12 @@ lifecycle contract before merge:
    `scripts/hub-smoke.sh --engine postgresql` on a lab of its own: a PostgreSQL
    Dev database through create, Ready, scale, schedule, backup, restore
    and delete. The alert and unmodeled
-   field steps are MySQL only. Both suites then update the connected environment
+   field steps are MySQL only. The `mongodb` suite runs
+   `scripts/hub-smoke.sh --engine mongodb` the same way for a MongoDB Dev
+   database, and also writes a document before the backup, then checks that
+   the restore copy has passwords of its own and holds the document, and that
+   the delete leaves no Secrets or volume claims. The three lifecycle suites
+   then update the connected environment
    in place with `--update` on the same pin and check the databases they made
    are still Ready. The `mcp` suite brings up a lab with
    `scripts/hub-smoke.sh --lab-only`, creates no lifecycle, and runs the MCP
@@ -205,7 +231,7 @@ lifecycle contract before merge:
    field: each key is OpenEverest or a provider the pin has, and each value is
    a `>=` constraint.
 
-The nightly `hub-smoke` workflow runs the same four suites. Do not treat a
+The nightly `hub-smoke` workflow runs the same five suites. Do not treat a
 green lint job as enough. `hub-smoke` never gates a pull request.
 
 This repository has no required status checks. The reviewer is the gate:
@@ -222,7 +248,7 @@ with the pin using kubectl.
    N+1 Percona Database Service chart, and connect one environment. Confirm the API serves Instance, Backup, and Restore
    on the CRD versions in the pin. Confirm the adapter still talks to that
    API.
-2. **Provider.** Confirm the N+1 PXC and PostgreSQL provider charts install
+2. **Provider.** Confirm the N+1 PXC, PostgreSQL and MongoDB provider charts install
    on the connected environment and reconcile Instance objects in `pds`.
 3. **Operator.** Point kubectl at the connected environment and confirm the operator versions the
    providers deploy match the pin:

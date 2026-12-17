@@ -19,9 +19,9 @@ export const pages: readonly Page[] = [
   {
     id: "home",
     path: "/",
-    title: "Percona Database Service: MySQL and PostgreSQL on EKS",
+    title: "Percona Database Service: MySQL, PostgreSQL, MongoDB on EKS",
     description:
-      "Open source MySQL and PostgreSQL on Amazon EKS in your AWS account, set up from one command, with backups to S3 and AI agent tools. In technical preview.",
+      "Open source MySQL, PostgreSQL, and MongoDB on Amazon EKS in your AWS account, set up from one command, with S3 backups and AI agent tools. In technical preview.",
     label: "Home",
   },
   {

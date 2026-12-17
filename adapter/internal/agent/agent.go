@@ -49,7 +49,10 @@ type Options struct {
 	Namespace   string
 	// Storage is the BackupStorage name this environment has registered, so the
 	// hub writes manifests that name an object this spoke actually has.
-	Storage   string
+	Storage string
+	// Engines are the engines this agent serves. The hub creates a database
+	// only for an engine the environment has named.
+	Engines   []string
 	Interval  time.Duration
 	Databases SpokeAPI
 	// Secrets answers the secret reads the hub asks for. Nil means this agent
@@ -59,6 +62,10 @@ type Options struct {
 	Logger  *slog.Logger
 	// Collect reads events and usage for the beat. Nil skips both.
 	Collect func(ctx context.Context, namespace string, items []engine.Instance) ([]hub.HeartbeatEvent, []hub.HeartbeatUsage)
+	// Volumes replaces the storage size of the databases whose provider does
+	// not report the size their volumes really have, in place. Nil leaves the
+	// sizes the instances list carries.
+	Volumes func(ctx context.Context, items []engine.Instance)
 	// Monitor reads the local PMM for one database. It runs only for the
 	// databases whose usage sample is due, so PMM is queried once per sample
 	// rather than once per beat. Nil means this environment has no PMM.
@@ -83,12 +90,27 @@ type Options struct {
 	// Cleanup removes the Secrets the database platform leaves behind for a
 	// database that is gone, and returns how many it removed. Nil means this
 	// agent cannot, and leaves them.
-	Cleanup func(ctx context.Context, namespace, name string) (int, error)
+	Cleanup func(ctx context.Context, engineID, namespace, name string) (int, error)
+	// Retain deletes the scheduled backups beyond the count each listed
+	// database's schedule keeps, for an engine whose provider does not prune
+	// them, and returns how many it deleted. Nil means this agent cannot, and
+	// leaves them.
+	Retain func(ctx context.Context, items []engine.Instance) (int, error)
+	// BackupAgents deletes the stale backup agent statuses that keep a
+	// MongoDB database from leaving Updating after its members went down,
+	// and returns how many it deleted for each database. Nil means this agent
+	// cannot, and leaves them.
+	BackupAgents func(ctx context.Context, items []engine.Instance) (map[string]int, error)
 	// Credentials writes a new MySQL database's users Secret before the
 	// operator generates one, so its passwords hold nothing the monitoring
 	// exporter misreads. Nil means this agent cannot, and says so: the hub
 	// then releases the database to the operator's own passwords.
 	Credentials func(ctx context.Context, namespace, name string) error
+	// Rotate writes new passwords into the users Secret of a MongoDB database
+	// restored from a backup, once the restore has finished, and answers
+	// engine.ErrRestoreInProgress until then. Nil means this agent cannot, and
+	// says so: the hub keeps the copy from reading as ready.
+	Rotate func(ctx context.Context, namespace, name string) error
 	// Support runs support access windows on this environment. Nil means this
 	// agent cannot, and says nothing about them.
 	Support SupportWorkloads
@@ -503,6 +525,11 @@ func beat(ctx context.Context, opts Options, pending []hub.WorkResult) ([]hub.Wo
 				instances = append(instances, item)
 			}
 			sweepDeleted(ctx, opts, instances)
+			if opts.Volumes != nil {
+				opts.Volumes(ctx, instances)
+			}
+			retainBackups(ctx, opts, instances)
+			sweepBackupAgents(ctx, opts, instances)
 		}
 	}
 
@@ -594,6 +621,7 @@ func beat(ctx context.Context, opts Options, pending []hub.WorkResult) ([]hub.Wo
 		Environment:       opts.Environment,
 		Namespace:         opts.Namespace,
 		BackupStorage:     opts.Storage,
+		Engines:           opts.Engines,
 		MonitoringConfig:  reportedMonitoring(ctx, opts, now),
 		Results:           pending,
 		At:                now,
@@ -669,7 +697,7 @@ func beat(ctx context.Context, opts Options, pending []hub.WorkResult) ([]hub.Wo
 		return results, nil
 	}
 
-	return append(results, applyWork(ctx, opts.Logger, opts.Databases, opts.Credentials, databaseItems)...), nil
+	return append(results, applyWork(ctx, opts.Logger, opts.Databases, opts.Credentials, opts.Rotate, databaseItems)...), nil
 }
 
 // applyWork runs what the hub asked for and reports on each item, so the hub
@@ -688,6 +716,7 @@ func applyWork(
 	logger *slog.Logger,
 	databases workDatabases,
 	credentials func(ctx context.Context, namespace, name string) error,
+	rotate func(ctx context.Context, namespace, name string) error,
 	items []hub.Work,
 ) []hub.WorkResult {
 	if len(items) == 0 {
@@ -729,6 +758,15 @@ func applyWork(
 				StorageGB: item.StorageGB,
 				Replicas:  item.Replicas,
 			})
+		case hub.WorkRotate:
+			err = runRotate(ctx, rotate, item)
+			if errors.Is(err, engine.ErrRestoreInProgress) {
+				// Nothing to report yet. The item stays in flight and the hub
+				// hands it out again.
+				cancel()
+
+				continue
+			}
 		default:
 			logger.WarnContext(ctx, "unknown hub work", slog.String("kind", item.Kind))
 			results = append(results, hub.WorkResult{ID: item.ID, Error: "unknown kind " + item.Kind})
@@ -750,6 +788,18 @@ func applyWork(
 	}
 
 	return results
+}
+
+func runRotate(ctx context.Context, rotate func(context.Context, string, string) error, item hub.Work) error {
+	if rotate == nil {
+		return errors.New("this agent cannot write secrets on this Kubernetes cluster")
+	}
+	namespace, name, ok := strings.Cut(item.Database, ".")
+	if !ok || namespace == "" || name == "" {
+		return fmt.Errorf("database %q does not name a namespace", item.Database)
+	}
+
+	return rotate(ctx, namespace, name)
 }
 
 // prepareCredentials writes the users Secret for one "namespace.name"

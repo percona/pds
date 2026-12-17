@@ -13,6 +13,9 @@ import {
   connectBlockedReason,
   forwardedCliCommand,
   maskedConnectionUri,
+  mongodbAccountNote,
+  mongodbDirectNote,
+  mongodbNote,
   passwordFromUri,
   portForwardCommand,
   readSecretCommand,
@@ -149,7 +152,7 @@ function FromLaptop({ database }: { database: Database }) {
  */
 function PublicLaptop({ database }: { database: Database }) {
   const ranges = database.access?.sourceRanges ?? [];
-  const client = database.engine === "postgresql" ? "psql" : "mysql";
+  const client = clientName(database);
   const copyCredential = (take: (uri: string) => string, done: string, empty: string) =>
     copyToClipboard(
       async () => take(await fetchDatabaseCredential(database.id)),
@@ -180,7 +183,11 @@ function PublicLaptop({ database }: { database: Database }) {
         value={maskedConnectionUri(database)}
         empty="The connection string cannot be shown here. Copy it to get the real one."
         copyWhenEmpty
-        note="The password is hidden. Copy the string to get the real one."
+        note={
+          database.engine === "mongodb"
+            ? `The password is hidden. Copy the string to get the real one. ${mongodbNote(database)}`
+            : "The password is hidden. Copy the string to get the real one."
+        }
         copyLabel="Copy connection string"
         onCopy={() =>
           copyCredential(
@@ -217,6 +224,8 @@ function PublicLaptop({ database }: { database: Database }) {
           }
         />
       </div>
+      {/* The string's note above already says what the account can do. */}
+      <MemberAddresses database={database} withAccountNote={false} />
       {ranges.length > 0 ? (
         <p className="text-xs text-muted-foreground">
           Accepts connections from{" "}
@@ -225,6 +234,17 @@ function PublicLaptop({ database }: { database: Database }) {
       ) : null}
     </>
   );
+}
+
+function clientName(database: Database): string {
+  if (database.engine === "postgresql") {
+    return "psql";
+  }
+  if (database.engine === "mongodb") {
+    return "mongosh";
+  }
+
+  return "mysql";
 }
 
 function CopyButton({
@@ -312,6 +332,7 @@ function KubectlSteps({ database }: { database: Database }) {
         Step {steps.length} asks for the password from step 2. Your kubeconfig may call the context
         something other than <span className="font-mono">{environment}</span>.
       </p>
+      <MemberAddresses database={database} withAccountNote />
       {visibilityOf(database) === "cluster" ? (
         <div className="flex items-start gap-3 rounded-lg border border-border bg-card px-4 py-3">
           <Info
@@ -370,6 +391,21 @@ function FromApp({ database }: { database: Database }) {
           )}
         </dd>
       </dl>
+      {database.engine === "mongodb" && reachability === "internal" ? (
+        <div className="space-y-1.5">
+          <p className="text-sm text-muted-foreground">
+            Connection string for a workload on {database.environment}
+          </p>
+          <p className="break-all rounded-md bg-muted px-3 py-2 font-mono text-xs">
+            {maskedConnectionUri(database)}
+          </p>
+          <p className="text-xs text-muted-foreground">
+            Put the password from the Secret in place of the dots, and write characters such as @ :
+            / ? # as %40 %3A %2F %3F %23. {mongodbAccountNote}
+          </p>
+        </div>
+      ) : null}
+      <MemberAddresses database={database} withAccountNote />
       <p className="text-xs text-muted-foreground">
         A Secret is read only in its own namespace. For an app in another namespace, copy the Secret
         there or use your secret manager.
@@ -426,6 +462,41 @@ function FromAgent({ database }: { database: Database }) {
         <Link to="/agents">Set up an agent</Link>
       </Button>
     </>
+  );
+}
+
+/**
+ * Every member of a MongoDB database behind its own load balancer, and why a
+ * string from outside reaches only the first. A client that needs the primary
+ * swaps the address in itself, so each one is shown in full. Nothing for any
+ * other database.
+ */
+function MemberAddresses({
+  database,
+  withAccountNote,
+}: {
+  database: Database;
+  withAccountNote: boolean;
+}) {
+  const members = database.connection?.members ?? [];
+  if (database.engine !== "mongodb" || reachabilityOf(database) !== "external") {
+    return null;
+  }
+
+  return (
+    <div className="space-y-1.5">
+      <p className="text-xs text-muted-foreground">{mongodbDirectNote}</p>
+      <ul className="space-y-1">
+        {members.map((member) => (
+          <li key={member} className="break-all font-mono text-xs">
+            {member}
+          </li>
+        ))}
+      </ul>
+      {withAccountNote ? (
+        <p className="text-xs text-muted-foreground">{mongodbNote(database)}</p>
+      ) : null}
+    </div>
   );
 }
 

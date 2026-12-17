@@ -98,7 +98,8 @@ describe("DatabasesPage", () => {
       screen.getByText(
         (_, element) =>
           element?.tagName === "P" &&
-          element.textContent === "Create the first MySQL or PostgreSQL database on spoke-a.",
+          element.textContent ===
+            "Create the first MySQL, PostgreSQL, or MongoDB database on spoke-a.",
       ),
     ).toBeInTheDocument();
 

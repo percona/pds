@@ -12,13 +12,7 @@ import { ContactSupportDialog, publicSupportPortalUrl } from "@/features/support
 import { productName } from "@/lib/product";
 import { cn } from "@/lib/utils";
 import { allowsAnyAddress, defaultSourceRange, parseSourceRanges } from "../access";
-import {
-  engineChoicePhrase,
-  engines,
-  postgresqlNameLimit,
-  postgresqlNameReason,
-  visibleEngines,
-} from "../engines";
+import { createNameLimits, engineChoicePhrase, engines, visibleEngines } from "../engines";
 import type { CreateDatabaseInput, DatabaseAccessChoice, DatabaseEngine } from "../types";
 import { EngineIcon } from "./engine-icon";
 
@@ -30,14 +24,32 @@ const databaseName = /^[a-z]([-a-z0-9]*[a-z0-9])?$/;
 const databaseNameMessage =
   "Use lowercase letters, numbers, and dashes. Start with a letter and end with a letter or number.";
 
-const accessChoices: ReadonlyArray<{ value: DatabaseAccessChoice; label: string }> = [
+/**
+ * Where the form can put a database. Cluster is a create that sends no
+ * access, which only MongoDB offers: the other engines always get a load
+ * balancer.
+ */
+type AccessChoice = "cluster" | DatabaseAccessChoice;
+
+const loadBalancerChoices: ReadonlyArray<{ value: AccessChoice; label: string }> = [
   { value: "private", label: "Private" },
   { value: "public", label: "Public" },
 ];
 
+const mongodbAccessChoices: ReadonlyArray<{ value: AccessChoice; label: string }> = [
+  { value: "cluster", label: "Kubernetes cluster" },
+  ...loadBalancerChoices,
+];
+
+function accessChoicesFor(
+  engine: DatabaseEngine,
+): ReadonlyArray<{ value: AccessChoice; label: string }> {
+  return engine === "mongodb" ? mongodbAccessChoices : loadBalancerChoices;
+}
+
 const schema = z
   .object({
-    engine: z.enum(["mysql", "postgresql"]),
+    engine: z.enum(["mysql", "postgresql", "mongodb"]),
     profile: z.enum(["dev", "staging", "prod"]),
     name: z
       .string()
@@ -53,15 +65,16 @@ const schema = z
       resourceBounds.storage.min,
       resourceBounds.storage.max,
     ),
-    access: z.enum(["private", "public"]),
+    access: z.enum(["cluster", "private", "public"]),
     sourceRanges: z.string(),
   })
   .superRefine((values, ctx) => {
-    if (values.engine === "postgresql" && values.name.length > postgresqlNameLimit) {
+    const nameLimit = createNameLimits[values.engine];
+    if (nameLimit && values.name.length > nameLimit.limit) {
       ctx.addIssue({
         code: "custom",
         path: ["name"],
-        message: `Use ${postgresqlNameLimit} characters or fewer for PostgreSQL. ${postgresqlNameReason}`,
+        message: `Use ${nameLimit.limit} characters or fewer for ${nameLimit.label}. ${nameLimit.reason}`,
       });
     }
     if (values.access !== "public") {
@@ -79,12 +92,12 @@ const schema = z
 
 type CreateDatabaseFormValues = z.infer<typeof schema>;
 
-// The limit is stated before anything is typed, so a PostgreSQL name is not
-// first learned to be too long from an error.
+// The limit is stated before anything is typed, so a shorter engine limit is
+// not first learned from an error.
 function nameLimitHelp(engine: DatabaseEngine): string {
-  return engine === "postgresql"
-    ? `Up to ${postgresqlNameLimit} characters for PostgreSQL.`
-    : "Up to 63 characters.";
+  const limit = createNameLimits[engine];
+
+  return limit ? `Up to ${limit.limit} characters for ${limit.label}.` : "Up to 63 characters.";
 }
 
 // Overrides arrive as text. An empty field means "keep the profile value", so
@@ -144,6 +157,7 @@ export function CreateDatabaseForm({
     control,
     formState: { errors, isValid },
     getFieldState,
+    getValues,
     handleSubmit,
     register,
     setValue,
@@ -188,7 +202,8 @@ export function CreateDatabaseForm({
           <fieldset className="space-y-3">
             <legend className="text-base font-semibold">Engine</legend>
             <p className="text-sm text-muted-foreground">
-              {productName} can run either engine. Match the one your application already uses.
+              {productName} can run any of these engines. Match the one your application already
+              uses.
             </p>
             <Controller
               control={control}
@@ -198,6 +213,15 @@ export function CreateDatabaseForm({
                   value={field.value}
                   onChange={(next) => {
                     field.onChange(next);
+                    // Only MongoDB starts inside the Kubernetes cluster, because
+                    // each of its members would get a load balancer. The other
+                    // engines always have one, private unless asked.
+                    const choices = accessChoicesFor(next);
+                    if (next === "mongodb") {
+                      setValue("access", "cluster", { shouldValidate: true });
+                    } else if (!choices.some((choice) => choice.value === getValues("access"))) {
+                      setValue("access", "private", { shouldValidate: true });
+                    }
                     // The name's length limit depends on the engine, and
                     // onTouched only checks a field again when that field
                     // changes. A name the user has left is checked against the
@@ -257,7 +281,7 @@ export function CreateDatabaseForm({
               aria-describedby={`${accessId}-help ${accessId}-choice`}
               className="inline-flex gap-1 rounded-md border border-input bg-muted p-0.5"
             >
-              {accessChoices.map((choice) => (
+              {accessChoicesFor(engine).map((choice) => (
                 <label
                   key={choice.value}
                   className={cn(
@@ -288,13 +312,17 @@ export function CreateDatabaseForm({
               ))}
             </div>
             <p id={`${accessId}-choice`} className="text-sm">
-              {access === "public"
-                ? "Reachable from the internet."
-                : "Reachable from your VPC and the networks connected to it."}
+              {accessSentence(access)}
             </p>
             <p id={`${accessId}-help`} className="text-sm text-muted-foreground">
-              Adds a load balancer in your cloud account, billed by your cloud provider.
+              {loadBalancerSentence(engine, access, profile.members)}
             </p>
+            {engine === "mongodb" && access !== "cluster" ? (
+              <p className="text-sm text-muted-foreground">
+                From outside the Kubernetes cluster, a client reaches one member at a time: it
+                writes only while that member is the primary and does not follow a failover.
+              </p>
+            ) : null}
           </div>
 
           {access === "public" ? (
@@ -457,12 +485,44 @@ function toCreateInput(values: CreateDatabaseFormValues, environment: string): C
   if (values.memory !== "") input.memory = Number(values.memory);
   if (values.storage !== "") input.storage = Number(values.storage);
 
-  input.access = values.access;
-  if (values.access === "public") {
-    input.sourceRanges = parseSourceRanges(values.sourceRanges).ranges;
+  if (values.access !== "cluster") {
+    input.access = values.access;
+    if (values.access === "public") {
+      input.sourceRanges = parseSourceRanges(values.sourceRanges).ranges;
+    }
   }
 
   return input;
+}
+
+function accessSentence(access: AccessChoice): string {
+  switch (access) {
+    case "cluster":
+      return "Reachable only from inside the Kubernetes cluster.";
+    case "public":
+      return "Reachable from the internet.";
+    default:
+      return "Reachable from your VPC and the networks connected to it.";
+  }
+}
+
+/**
+ * What the choice costs. A MongoDB member is reached directly, so each one
+ * gets its own load balancer and the count follows the profile's members.
+ */
+function loadBalancerSentence(
+  engine: DatabaseEngine,
+  access: AccessChoice,
+  members: number,
+): string {
+  if (access === "cluster") {
+    return "Apps outside the Kubernetes cluster cannot connect.";
+  }
+  if (engine === "mongodb") {
+    return `Adds one load balancer per member, ${members} in all, in your cloud account, billed by your cloud provider.`;
+  }
+
+  return "Adds a load balancer in your cloud account, billed by your cloud provider.";
 }
 
 function engineChoiceDescription(values: {

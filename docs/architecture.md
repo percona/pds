@@ -498,6 +498,153 @@ heartbeat. A PostgreSQL restore is a commit like a MySQL one: the new Instance
 carries a `dataSource` naming the source's backup, and the provider bootstraps
 the new cluster from that backup's repository.
 
+A MongoDB database is one replica set whose Instance carries the engine
+component, and a monitoring component on an environment that has a
+monitoring config, as the other engines do: no proxy. Each member pod, named
+`<database>-rs0-<n>`, then carries a pmm-client sidecar. The metrics service
+charts a MongoDB database from `mongodb_exporter`: `sum(mongodb_connections)`
+in state `current` for connections, the largest
+`mongodb_mongod_replset_member_replication_lag` for replication lag (a replica
+set of one member has no such series, and its chart is empty rather than
+failing), `mongodb_up` or node_exporter for the probe, and the volume at
+`/data/db` for disk. The series and label names are one table in
+`adapter/internal/hub/mongodb_metrics.go`. An engine the metrics service has
+no queries for charts CPU and memory only. The alert rules read the same table: a
+MongoDB database has service down (`mongodb_up`), data volume, replication lag
+and connections, with the ids, severities and hold times of the other engines,
+and the shared node down rule covers its member pods. A replica set of one
+member has no lag series, so replication behind reads no data there and stays
+quiet. Every member's exporter reports the lag of every secondary, so the rule
+reads only the series a member reports about itself (`self="1"`) and names
+the member that is behind. The heartbeat names the engines the agent serves (`engines`), and the hub refuses a
+MongoDB create on an environment whose last beat does not name it, because that
+environment needs an update to get the provider. MySQL and PostgreSQL need no
+such mark. The hub also refuses, before it writes anything, a MongoDB name over
+22 characters, which the provider would only refuse later with a Failed phase
+and no message. A MongoDB create that names no access gets no load balancer, so
+it is reachable only inside the Kubernetes cluster (the `MemberLoadBalancers`
+field of the flavor). Private or public access writes the load balancer Service
+on the engine component, which the provider gives to every member, so each
+member gets its own load balancer with the same scheme and allowed addresses.
+The operator then publishes the load balancer addresses in the connection
+Secret, but the members keep advertising their in-cluster names, because the
+provider cannot set the operator's external DNS mode. A driver that looks for
+the replica set from outside is sent to names it cannot resolve, so when the
+published members are outside addresses the plugin builds a string with
+`directConnection=true` to the first one: reads work on any member, writes only
+on the primary, and a failover is not followed. A restored copy still gets no
+load balancer. The engine
+picker and the MCP engine list offer it. The console's picker reads `enabled`
+in `apps/ui/src/features/databases/engines.ts` and the MCP registry reads
+`MongoDBEnabled` in `adapter/internal/mcp/engines.go`: both are on, and one list
+in the registry feeds the create tool's engine enum, its name limits, the prompt
+argument check, the Chat's role prompt and the guidance about MongoDB, which
+the `pds` plugin's skill is generated from. The tools that work on a database
+that exists answer for a MongoDB one whatever the switch says. A support ticket names the engine as support reads it, so one about
+a MongoDB database says MongoDB and is filed under that technology.
+
+Scale takes the same member counts (1, 3 or 5), bounds and busy rule as the
+other engines, and writes no proxy component for MongoDB. The provider reports
+Provisioning, with a message that says the database is being created, for every
+change it makes, so the plugin reads the phase against what it has seen: a
+database it has listed as Ready reads Updating while the provider says
+Provisioning, and one that was never Ready keeps Provisioning. The memory is
+per process, so a database already changing when the agent starts reads
+Provisioning until it is Ready once. The rule is the `ProvisioningIsUpdating`
+field of the MongoDB flavor and goes when the provider reports the state
+itself.
+
+A storage class that refuses to expand a volume does not stop the provider from
+accepting the new size on the Instance and staying Ready, and nothing on the
+Instance says otherwise. The operator puts its own `PerconaServerMongoDB` back
+to the size the volumes have, so each beat the agent reads that object by name
+(`mongodb.ReportVolumeSizes`) and reports its size in place of the Instance's.
+Its Role in the database namespace grants `get` on `perconaservermongodbs` and
+nothing else. Scaling down leaves the volumes of the removed members until the
+database is deleted, and scaling up again reuses them, which the scale dialog
+says.
+
+Scaling a MongoDB database down can leave it Updating for good. Each member's
+backup agent keeps a status in `admin.pbmAgents`, and the agent of a removed
+member is stopped before it deletes its status. That status was written after
+the member left the replica set, so it carries an error. The operator keeps the
+database initializing while any status carries an error, stale or not, and
+starts no backup until it is ready, while the backup tool deletes stale statuses
+only when a backup runs. So each beat the agent looks at the MongoDB databases
+that read Updating or Provisioning and reads their `PerconaServerMongoDB`.
+`mongodb.BackupAgentSweeper` acts only on one the operator holds initializing
+while its replica set is the size asked for and every member is ready. For that
+database it signs in to the replica set as the database administrator, with
+the login the agent already reads from OpenEverest for the connection panel, so
+the agent gains no Kubernetes grant. It then deletes the statuses whose
+heartbeat is more than 35 seconds behind the replica set's cluster time. That
+is the backup tool's own garbage collection rule, and every running agent
+rewrites its status every five seconds, so a live agent's status is never
+deleted. Nothing else in the database is read or written. A database it tried
+waits a minute before the next try, doubling to fifteen minutes while it stays
+stuck. The agent logs how many statuses it deleted for each database.
+
+A MongoDB backup is logical only, and it is deleted with the database: deleting
+the database deletes its backups from the backup storage. The engine version is
+the provider's default, and the console shows what the provider reports. Each
+member with backup on reserves an extra 300m CPU and 1G of memory for the
+backup agent, so a Dev member needs about 1.3 CPU and 2Gi, and a 3 member set
+needs 3 schedulable nodes.
+
+A MongoDB Instance is created with backups on and a storage, because turning
+them on in a running database restarts every member. Staging and Prod carry the
+daily schedule, and a Dev database keeps the storage with no schedule for
+on-demand backups. The schedule is written without the provider's `retention`:
+the provider's retention deletes a backup together with its data and then
+recreates it from the object that still owns it, so nothing is pruned and every
+slot runs twice. The count a schedule keeps lives on the Instance as the
+annotation `pds.percona.com/backup-copies`, and each beat the agent deletes the
+OpenEverest Backup objects of that schedule beyond the count, oldest finished
+first, counting only succeeded scheduled backups. Turning the schedule off
+stops the pruning and keeps every backup. The agent lists backups through the
+OpenEverest API, and its only grant on the objects is `delete` on `backups`
+in the database namespace. A MongoDB backup reports when it finished and
+nothing reliable about when it started, so the console shows the finish time
+alone and no duration is worked out. Deleting the database deletes its backups
+and the data they wrote to the backup storage.
+
+A MongoDB backup restores into a new database through the Instance, as a MySQL
+one does: the copy's Instance carries `spec.dataSource` naming the backup, no
+agent seeding is involved, and the copy keeps the source's profile and gets no
+load balancer. The API refuses an Instance with a data source unless backups
+are on with a storage, so the copy takes the environment's backup storage like
+any MongoDB database. The copy's name is held to the same 22 characters as any
+MongoDB name, and only a succeeded backup is accepted. The copy inherits the
+source's users Secret, and so its passwords, so the hub also owes a `rotate`
+item. The agent leaves it unreported until the Instance is Ready and its
+`DataSourceReady` condition is true, then patches fresh alphanumeric passwords
+into the `MONGODB_*_PASSWORD` keys of `everest-secrets-<copy>`, and the
+operator updates the users and the connection Secret within seconds. Until the
+item is acknowledged the hub shows a Ready copy as Restoring, an error from the
+agent leaves the item owed rather than dropping it, and deleting the copy
+cancels it. The connection Secret follows the rewrite by up to about twenty
+seconds, so a connection read in that window can still hold the source's
+password. A copy whose restore failed shows the provider's reason, or the
+fallback sentence when it gives none, and is deleted like any database. A
+restore whose source has lost its users Secret is not refused up front: the
+agent never reads Secrets in the database namespace, and nothing else it can
+read reports that Secret, so the provider's failure shows on the copy.
+
+A MongoDB connection is built by PDS and never taken from the provider's `uri`,
+which names no replica set and leaves the password unescaped. The provider's
+Secret holds `host`, a comma separated list of every member with its port, and
+a constant `port`, with `databaseAdmin` as the username. The adapter builds
+`mongodb://<user>:<password>@<member>,<member>/admin?replicaSet=rs0&ssl=false`
+from them, percent-escaping the user and the password. The connection carries
+the member list (`members` in the database payload), `host` and `port` are the
+first member, and `serviceName` is that member's Service, which is what a
+port-forward targets. The string is plain: the members refuse a TLS connection
+that presents no client certificate, so the console says the connection inside
+the Kubernetes cluster is not encrypted. The port-forward command's `mongosh`
+adds `directConnection=true`, because the members advertise names a laptop
+cannot resolve. `databaseAdmin` reads and writes every database and can manage
+users, and the console says so beside the string.
+
 The agent calls OpenEverest with the hand written client in
 `adapter/internal/client/everest`. It scopes calls to cluster `main`
 (`EVEREST_CLUSTER`) and namespace `pds` (`EVEREST_NAMESPACE`):
@@ -549,7 +696,7 @@ it (see [Managed environments](#managed-environments)), and it then runs this sa
    reads locally, credentials stripped, with metric readings from its PMM and
    the alerts that PMM's Grafana Alertmanager has firing (see
    Alerts on the heartbeat, below). The
-   response is the work queue: backup, scale, delete, and credentials. The
+   response is the work queue: backup, scale, delete, credentials, and rotate. The
    agent runs them against the local OpenEverest and reports on a later beat.
    Credentials is how a new MySQL database starts: the hub writes its Instance
    to Git but leaves it out of the environment's `kustomization.yaml`, and the
@@ -565,15 +712,20 @@ it (see [Managed environments](#managed-environments)), and it then runs this sa
    the exporter cuts, so the hub logs it. Once the index lists a database it
    stays listed even if its credentials item is still owed. A
    restore is never held, because the provider copies the source's users
-   Secret for it. A PostgreSQL database is never held either: nothing reads
+   Secret for it. A MongoDB restore is rotated afterwards instead, as above. A PostgreSQL database is never held either: nothing reads
    that Secret for it, so the hub lists it at once. The agent also
-   watches the list itself: when a PostgreSQL database it had seen is gone, it
-   deletes the Secrets the PostgreSQL operator left behind on the following
-   beats until a pass finds none. It deletes them by name
-   (`postgresql.LeftoverSecrets`), never lists or reads Secrets, and its Role
-   in the database namespace grants only `delete` and `create`. The per-member
-   certificate Secrets have a random suffix and are left. A database that is listed again is never swept. The
-   memory is per process, so a cleanup owed across an agent restart is not run.
+   watches the list itself: when a PostgreSQL or MongoDB database it had seen
+   is gone, it deletes the Secrets the operator or provider left behind on the
+   following beats until a pass finds none. It deletes them by name
+   (`postgresql.LeftoverSecrets` and `mongodb.LeftoverSecrets`), never lists or
+   reads Secrets, and its Role in the database namespace grants only `delete`,
+   `create` and `patch`. The patch is the MongoDB restore's password rotation:
+   it names the keys it sets and reads nothing, and since delete and create
+   already let the agent replace any Secret there, it adds no reach. The
+   per-member PostgreSQL certificate Secrets have a random suffix and are left.
+   A database whose name is listed again under any engine is never swept, so a
+   recreated database's Secrets are never touched. The memory is per process,
+   so a cleanup owed across an agent restart is not run.
 4. **Staleness.** An environment with no beat inside `adapter.hub.heartbeatStale`
    (90 seconds) reads as unreachable. Create, scale, schedule and delete are
    commits, so they are accepted while it is away and Flux applies them when it
@@ -1200,10 +1352,10 @@ applies it with cluster-admin. GitHub's host key is pinned in `known_hosts`.
 
 The monitoring definition sits beside it in `clusters/<environment>/platform/pmm`:
 the PMM HelmRelease, its HelmRepository, and a ConfigMap, `pds-alert-rules`,
-that holds the curated alert rules, for MySQL and PostgreSQL, as a Grafana alerting provisioning
+that holds the curated alert rules, for MySQL, PostgreSQL and MongoDB, as a Grafana alerting provisioning
 file. Each engine has service down, data volume over 85%, replication lag
 over 30 seconds and connections over 90% of `max_connections`, and one node
-down rule covers both. Each is labelled
+down rule covers every engine. Each is labelled
 with `pds_rule` and `severity` and keeping the `cluster` and `namespace`
 labels so an alert maps to a database. PMM loads them at start into a
 read-only folder named PDS. The HelmRelease mounts the ConfigMap at Grafana's
