@@ -87,9 +87,23 @@ func TestCreateChecksTheConnectionThenRecordsAndStartsTheRun(t *testing.T) {
 	assert.Equal(t, uint(7), got.Run.ID)
 }
 
+func TestCreateAcceptsAnyRegionWhenTheConnectionAllowsAll(t *testing.T) {
+	everyRegion := readyConnection
+	everyRegion.AllowedRegions = []string{"*"}
+	c, records, _, runs := newCreator(everyRegion)
+
+	_, err := c.Create(t.Context(), scope, managed.CreateInput{ConnectionID: "aaaaaaaaaaaa", Name: "orders", Region: "us-west-2"})
+	require.NoError(t, err)
+
+	assert.Equal(t, "us-west-2", records.rows["orders"].Region)
+	assert.Equal(t, []string{"create/orders"}, runs.started)
+}
+
 func TestCreateRefusesBeforeAnythingIsBuilt(t *testing.T) {
 	notReady := readyConnection
 	notReady.State = store.CloudUnreachable
+	everyRegion := readyConnection
+	everyRegion.AllowedRegions = []string{"*"}
 	input := managed.CreateInput{ConnectionID: "aaaaaaaaaaaa", Name: "orders", Region: "eu-west-1"}
 
 	tests := []struct {
@@ -102,6 +116,7 @@ func TestCreateRefusesBeforeAnythingIsBuilt(t *testing.T) {
 		{"no published chart", func(s *managed.CreatorSettings, _ *managed.CreateInput) { s.ChartVersion = "" }, readyConnection, managed.ErrUnavailable},
 		{"a name that is not an environment name", func(_ *managed.CreatorSettings, in *managed.CreateInput) { in.Name = "Not Valid" }, readyConnection, managed.ErrInvalid},
 		{"a region the connection does not allow", func(_ *managed.CreatorSettings, in *managed.CreateInput) { in.Region = "us-east-1" }, readyConnection, managed.ErrInvalid},
+		{"a region that is not a region name, through a connection that allows all", func(_ *managed.CreatorSettings, in *managed.CreateInput) { in.Region = "*" }, everyRegion, managed.ErrInvalid},
 		{"a connection that is not ready", nil, notReady, managed.ErrConnectionNotReady},
 	}
 	for _, tt := range tests {

@@ -45,7 +45,7 @@ export function Hero() {
                 strokeWidth={1.5}
                 aria-hidden="true"
               />
-              Experimental
+              Technical Preview
             </p>
 
             <h1
