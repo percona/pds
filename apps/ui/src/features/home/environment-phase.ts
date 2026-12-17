@@ -2,7 +2,12 @@ import type { Environment } from "@/features/environments";
 
 /** Where an environment stands, in the words Home counts it by. */
 export type EnvironmentPhase =
-  "connected" | "unreachable" | "joining" | "creating" | "failed" | "deleting";
+  | "connected"
+  | "unreachable"
+  | "joining"
+  | "creating"
+  | "failed"
+  | "deleting";
 
 /**
  * A managed environment is described by its state while PDS builds, breaks or

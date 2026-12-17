@@ -59,7 +59,8 @@ export function estimateDatabaseCost(input: DatabaseCostInput): DatabaseCostEsti
   const prices = region ? awsPrices[region] : undefined;
   const isPublic = access === "public";
   const loadBalancers = access === "cluster" ? 0 : engine === "mongodb" ? members : 1;
-  const zonesNote = loadBalancers === 1 ? "one for each zone" : "one for each zone of each load balancer";
+  const zonesNote =
+    loadBalancers === 1 ? "one for each zone" : "one for each zone of each load balancer";
 
   const lines: CostLine[] = [
     {
@@ -90,7 +91,9 @@ export function estimateDatabaseCost(input: DatabaseCostInput): DatabaseCostEsti
       detail: prices
         ? `${publicIpZones * loadBalancers} × ${rate(prices.publicIpv4Hour)} an hour, ${zonesNote}`
         : `${publicIpZones * loadBalancers} addresses, ${zonesNote}`,
-      monthly: prices ? prices.publicIpv4Hour * publicIpZones * loadBalancers * hoursPerMonth : null,
+      monthly: prices
+        ? prices.publicIpv4Hour * publicIpZones * loadBalancers * hoursPerMonth
+        : null,
     });
   }
 

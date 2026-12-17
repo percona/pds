@@ -12,7 +12,9 @@ function rows() {
 
 describe("DatabaseCostEstimate", () => {
   it("shows what a Staging database adds in us-west-2 and where the prices come from", () => {
-    renderWithProviders(<DatabaseCostEstimate {...staging} engine="mysql" access="private" region="us-west-2" />);
+    renderWithProviders(
+      <DatabaseCostEstimate {...staging} engine="mysql" access="private" region="us-west-2" />,
+    );
 
     expect(
       screen.getByRole("heading", { name: "What this database adds each month" }),
@@ -31,7 +33,9 @@ describe("DatabaseCostEstimate", () => {
   });
 
   it("adds a row and the cost of public addresses for public access", () => {
-    renderWithProviders(<DatabaseCostEstimate {...staging} engine="mysql" access="public" region="us-west-2" />);
+    renderWithProviders(
+      <DatabaseCostEstimate {...staging} engine="mysql" access="public" region="us-west-2" />,
+    );
 
     expect(rows().map((row) => row.textContent)).toContain(
       "Public IPv4 addresses2 × $0.005 an hour, one for each zone$7.30",
@@ -41,18 +45,32 @@ describe("DatabaseCostEstimate", () => {
 
   it("follows the size it is given", () => {
     const { rerender } = renderWithProviders(
-      <DatabaseCostEstimate members={1} storageGb={20} engine="mysql" access="private" region="us-west-2" />,
+      <DatabaseCostEstimate
+        members={1}
+        storageGb={20}
+        engine="mysql"
+        access="private"
+        region="us-west-2"
+      />,
     );
     expect(screen.getByText("About $19.85 a month")).toBeInTheDocument();
 
     rerender(
-      <DatabaseCostEstimate members={3} storageGb={250} engine="mysql" access="private" region="us-west-2" />,
+      <DatabaseCostEstimate
+        members={3}
+        storageGb={250}
+        engine="mysql"
+        access="private"
+        region="us-west-2"
+      />,
     );
     expect(screen.getByText("About $78.25 a month")).toBeInTheDocument();
   });
 
   it("shows quantities without prices for an environment with no known region, and says why", () => {
-    renderWithProviders(<DatabaseCostEstimate {...staging} engine="mysql" access="private" region={undefined} />);
+    renderWithProviders(
+      <DatabaseCostEstimate {...staging} engine="mysql" access="private" region={undefined} />,
+    );
 
     expect(
       screen.getByText(
@@ -69,7 +87,9 @@ describe("DatabaseCostEstimate", () => {
   });
 
   it("names a region it has no price list for", () => {
-    renderWithProviders(<DatabaseCostEstimate {...staging} engine="mysql" access="public" region="ap-south-1" />);
+    renderWithProviders(
+      <DatabaseCostEstimate {...staging} engine="mysql" access="public" region="ap-south-1" />,
+    );
 
     expect(
       screen.getByText(
