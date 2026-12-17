@@ -469,6 +469,7 @@ export function CreateDatabaseForm({
         />
 
         <DatabaseCostEstimate
+          engine={engine}
           members={profile.members}
           storageGb={storageGb}
           access={access}

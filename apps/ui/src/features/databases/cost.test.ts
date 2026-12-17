@@ -19,7 +19,7 @@ describe("estimateDatabaseCost in us-west-2", () => {
   const region = "us-west-2";
 
   it("prices a Dev database behind a private load balancer", () => {
-    const estimate = estimateDatabaseCost({ ...profiles.dev, access: "private", region });
+    const estimate = estimateDatabaseCost({ ...profiles.dev, engine: "mysql", access: "private", region });
 
     expect(estimate.priced).toBe(true);
     expect(line(estimate, "disks").monthly).toBeCloseTo(1.6, 2);
@@ -30,7 +30,7 @@ describe("estimateDatabaseCost in us-west-2", () => {
   });
 
   it("prices a Staging database behind a private load balancer", () => {
-    const estimate = estimateDatabaseCost({ ...profiles.staging, access: "private", region });
+    const estimate = estimateDatabaseCost({ ...profiles.staging, engine: "mysql", access: "private", region });
 
     expect(line(estimate, "disks").monthly).toBeCloseTo(24, 2);
     expect(line(estimate, "disks").detail).toBe("3 × 100 GB at $0.08 per GB a month");
@@ -38,7 +38,7 @@ describe("estimateDatabaseCost in us-west-2", () => {
   });
 
   it("prices a Prod database behind a private load balancer", () => {
-    const estimate = estimateDatabaseCost({ ...profiles.prod, access: "private", region });
+    const estimate = estimateDatabaseCost({ ...profiles.prod, engine: "mysql", access: "private", region });
 
     expect(line(estimate, "disks").monthly).toBeCloseTo(60, 2);
     expect(estimate.total).toBeCloseTo(78.25, 2);
@@ -46,14 +46,14 @@ describe("estimateDatabaseCost in us-west-2", () => {
 
   it("adds the public addresses of a public load balancer for each profile", () => {
     const totals = Object.values(profiles).map(
-      (profile) => estimateDatabaseCost({ ...profile, access: "public", region }).total,
+      (profile) => estimateDatabaseCost({ ...profile, engine: "mysql", access: "public", region }).total,
     );
 
     expect(totals[0]).toBeCloseTo(27.15, 2);
     expect(totals[1]).toBeCloseTo(49.55, 2);
     expect(totals[2]).toBeCloseTo(85.55, 2);
 
-    const estimate = estimateDatabaseCost({ ...profiles.dev, access: "public", region });
+    const estimate = estimateDatabaseCost({ ...profiles.dev, engine: "mysql", access: "public", region });
     expect(estimate.lines.map((item) => item.id)).toEqual([
       "disks",
       "loadBalancer",
@@ -65,7 +65,7 @@ describe("estimateDatabaseCost in us-west-2", () => {
   });
 
   it("names backups and leaves them out of the total because they grow with the data", () => {
-    const estimate = estimateDatabaseCost({ ...profiles.staging, access: "private", region });
+    const estimate = estimateDatabaseCost({ ...profiles.staging, engine: "mysql", access: "private", region });
 
     expect(line(estimate, "backups").monthly).toBeNull();
     expect(line(estimate, "backups").detail).toBe(
@@ -74,7 +74,7 @@ describe("estimateDatabaseCost in us-west-2", () => {
   });
 
   it("takes every rate from the price file and says when it was generated", () => {
-    const estimate = estimateDatabaseCost({ ...profiles.dev, access: "private", region });
+    const estimate = estimateDatabaseCost({ ...profiles.dev, engine: "mysql", access: "private", region });
     const prices = awsPrices[region];
 
     expect(line(estimate, "loadBalancer").monthly).toBeCloseTo(prices.loadBalancerHour * 730, 6);
@@ -84,7 +84,7 @@ describe("estimateDatabaseCost in us-west-2", () => {
   it("prices another region from its own row", () => {
     const estimate = estimateDatabaseCost({
       ...profiles.dev,
-      access: "private",
+      engine: "mysql", access: "private",
       region: "sa-east-1",
     });
 
@@ -97,7 +97,7 @@ describe("estimateDatabaseCost without a price list", () => {
   it("shows quantities without prices when the region is unknown, and says why", () => {
     const estimate = estimateDatabaseCost({
       ...profiles.staging,
-      access: "public",
+      engine: "mysql", access: "public",
       region: undefined,
     });
 
@@ -117,7 +117,7 @@ describe("estimateDatabaseCost without a price list", () => {
   it("says so when the region has no price list", () => {
     const estimate = estimateDatabaseCost({
       ...profiles.dev,
-      access: "private",
+      engine: "mysql", access: "private",
       region: "europe-west1",
     });
 
@@ -128,8 +128,47 @@ describe("estimateDatabaseCost without a price list", () => {
     expect(estimate.lines.every((item) => item.monthly === null)).toBe(true);
   });
 
+  it("counts no load balancer for a database reachable only from inside the Kubernetes cluster", () => {
+    const estimate = estimateDatabaseCost({
+      ...profiles.dev,
+      engine: "mysql",
+      access: "cluster",
+      region,
+    });
+
+    expect(estimate.lines.map((item) => item.id)).toEqual(["disks", "backups"]);
+    expect(estimate.total).toBeCloseTo(1.6, 2);
+  });
+
+  it("counts a load balancer for each MongoDB member", () => {
+    const estimate = estimateDatabaseCost({
+      ...profiles.staging,
+      engine: "mongodb",
+      access: "private",
+      region,
+    });
+
+    expect(line(estimate, "loadBalancer").label).toBe("Load balancers");
+    expect(line(estimate, "loadBalancer").detail).toBe("3 × $0.025 an hour");
+    expect(line(estimate, "loadBalancer").monthly).toBeCloseTo(54.75, 2);
+  });
+
+  it("counts the public addresses of every MongoDB load balancer", () => {
+    const estimate = estimateDatabaseCost({
+      ...profiles.staging,
+      engine: "mongodb",
+      access: "public",
+      region,
+    });
+
+    expect(line(estimate, "publicIps").detail).toBe(
+      "6 × $0.005 an hour, one for each zone of each load balancer",
+    );
+    expect(line(estimate, "publicIps").monthly).toBeCloseTo(21.9, 2);
+  });
+
   it("treats an empty region as unknown", () => {
-    const estimate = estimateDatabaseCost({ ...profiles.dev, access: "private", region: "" });
+    const estimate = estimateDatabaseCost({ ...profiles.dev, engine: "mysql", access: "private", region: "" });
 
     expect(estimate.priced).toBe(false);
     expect(estimate.gap).toMatch(/does not know which AWS region/);
@@ -138,7 +177,7 @@ describe("estimateDatabaseCost without a price list", () => {
   it("does not read a region name off the object prototype as a price list", () => {
     const estimate = estimateDatabaseCost({
       ...profiles.dev,
-      access: "private",
+      engine: "mysql", access: "private",
       region: "toString",
     });
 
