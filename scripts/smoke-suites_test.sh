@@ -23,13 +23,16 @@ expect_refused() {
   pass "${name}"
 }
 
-expect_list all "mysql,postgresql,mcp,flux" '["mysql","postgresql","mcp","flux"]'
+expect_list all "mysql,postgresql,mongodb,mcp,flux" '["mysql","postgresql","mongodb","mcp","flux"]'
 expect_list flux "flux" '["flux"]'
+expect_list mongodb-alone "mongodb" '["mongodb"]'
+expect_list mongodb-order "flux,mcp,mongodb,mysql" '["mysql","mongodb","mcp","flux"]'
 expect_list one "mcp" '["mcp"]'
 expect_list spaces-and-case " MySQL , mcp " '["mysql","mcp"]'
 expect_list order-is-fixed "flux,mcp,mysql" '["mysql","mcp","flux"]'
 expect_list duplicate "mcp,mcp" '["mcp"]'
 expect_refused typo "mysql,postgres"
+expect_refused mongo-typo "mongo"
 expect_refused unknown "oracle"
 expect_refused empty ""
 expect_refused only-commas ",,"

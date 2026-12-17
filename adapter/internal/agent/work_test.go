@@ -57,7 +57,7 @@ func TestEachWorkKindReachesTheDatabaseService(t *testing.T) {
 	db := &fakeDatabases{}
 	replicas := 3
 
-	results := applyWork(context.Background(), quietLogger(), db, nil, []hub.Work{
+	results := applyWork(context.Background(), quietLogger(), db, nil, nil, []hub.Work{
 		{ID: "w1", Kind: hub.WorkBackup, Database: "pds.orders-dev", BackupID: "orders-dev-1"},
 		{ID: "w2", Kind: hub.WorkDelete, Database: "pds.orders-old"},
 		{ID: "w3", Kind: hub.WorkScale, Database: "pds.orders-dev", Replicas: &replicas},
@@ -78,7 +78,7 @@ func TestEachWorkKindReachesTheDatabaseService(t *testing.T) {
 func TestAFailedItemIsReportedRatherThanDropped(t *testing.T) {
 	db := &fakeDatabases{backupErr: errors.New("instance is not ready")}
 
-	results := applyWork(context.Background(), quietLogger(), db, nil, []hub.Work{
+	results := applyWork(context.Background(), quietLogger(), db, nil, nil, []hub.Work{
 		{ID: "w1", Kind: hub.WorkBackup, Database: "pds.orders-dev"},
 	})
 
@@ -92,7 +92,7 @@ func TestAFailedItemIsReportedRatherThanDropped(t *testing.T) {
 func TestAnUnknownKindIsReportedAndSkipped(t *testing.T) {
 	db := &fakeDatabases{}
 
-	results := applyWork(context.Background(), quietLogger(), db, nil, []hub.Work{
+	results := applyWork(context.Background(), quietLogger(), db, nil, nil, []hub.Work{
 		{ID: "w1", Kind: "teleport", Database: "pds.orders-dev"},
 	})
 
@@ -109,7 +109,7 @@ func TestCredentialsWorkPreparesTheUsersSecret(t *testing.T) {
 		return nil
 	}
 
-	results := applyWork(context.Background(), quietLogger(), &fakeDatabases{}, prepare, []hub.Work{
+	results := applyWork(context.Background(), quietLogger(), &fakeDatabases{}, prepare, nil, []hub.Work{
 		{ID: "w1", Kind: hub.WorkCredentials, Database: "pds.orders"},
 	})
 
@@ -124,7 +124,7 @@ func TestCredentialsWorkPreparesTheUsersSecret(t *testing.T) {
 func TestCredentialsWorkReportsAFailure(t *testing.T) {
 	prepare := func(context.Context, string, string) error { return errors.New("secrets is forbidden") }
 
-	results := applyWork(context.Background(), quietLogger(), &fakeDatabases{}, prepare, []hub.Work{
+	results := applyWork(context.Background(), quietLogger(), &fakeDatabases{}, prepare, nil, []hub.Work{
 		{ID: "w1", Kind: hub.WorkCredentials, Database: "pds.orders"},
 	})
 
@@ -133,7 +133,7 @@ func TestCredentialsWorkReportsAFailure(t *testing.T) {
 }
 
 func TestCredentialsWorkWithoutKubernetesIsReported(t *testing.T) {
-	results := applyWork(context.Background(), quietLogger(), &fakeDatabases{}, nil, []hub.Work{
+	results := applyWork(context.Background(), quietLogger(), &fakeDatabases{}, nil, nil, []hub.Work{
 		{ID: "w1", Kind: hub.WorkCredentials, Database: "pds.orders"},
 	})
 
@@ -149,7 +149,7 @@ func TestCredentialsWorkRefusesAnIDWithoutANamespace(t *testing.T) {
 		return nil
 	}
 
-	results := applyWork(context.Background(), quietLogger(), &fakeDatabases{}, prepare, []hub.Work{
+	results := applyWork(context.Background(), quietLogger(), &fakeDatabases{}, prepare, nil, []hub.Work{
 		{ID: "w1", Kind: hub.WorkCredentials, Database: "orders"},
 	})
 
@@ -161,7 +161,7 @@ func TestCredentialsWorkRefusesAnIDWithoutANamespace(t *testing.T) {
 // A seed item queued before the agent stopped seeding is answered as an unknown
 // kind, so the hub acknowledges it and drops it instead of handing it out again.
 func TestALeftoverSeedItemIsReportedAsUnknown(t *testing.T) {
-	results := applyWork(context.Background(), quietLogger(), &fakeDatabases{}, nil, []hub.Work{
+	results := applyWork(context.Background(), quietLogger(), &fakeDatabases{}, nil, nil, []hub.Work{
 		{ID: "w1", Kind: "seed", Database: "pds.reporting"},
 	})
 

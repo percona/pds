@@ -33,17 +33,20 @@ const AnnotationInstancePreset = "openeverest.io/instance-preset"
 const (
 	ProviderPXC        = "percona-xtradb-cluster"
 	ProviderPostgreSQL = "provider-percona-postgresql"
+	ProviderMongoDB    = "percona-server-mongodb"
 )
 
 // BackupClass names the provider charts install as cluster-scoped CRs.
 const (
 	BackupClassPXC        = "pxc"
 	BackupClassPostgreSQL = "pg"
+	BackupClassMongoDB    = "percona-backup-mongodb"
 )
 
-// Topology types the PXC and PostgreSQL providers advertise.
+// Topology types the providers advertise.
 const (
-	TopologyCluster = "cluster"
+	TopologyCluster    = "cluster"
+	TopologyReplicaSet = "replicaSet"
 )
 
 // Component keys inside Instance.spec.components.
@@ -368,6 +371,26 @@ type InstanceStatus struct {
 // a node. The PostgreSQL provider has no Failed phase, so a database that
 // cannot be placed stays Initializing and this says why.
 const ConditionPodsScheduled = "PodsScheduled"
+
+// ConditionDataSourceReady is the condition the provider sets True once the
+// Instance has been seeded from its data source.
+const ConditionDataSourceReady = "DataSourceReady"
+
+// DataSourceSeeded reports whether the Instance is Ready and has been seeded
+// from its data source. An Instance with no data source never sets the
+// condition, so it is false for one.
+func (s InstanceStatus) DataSourceSeeded() bool {
+	if s.Phase != PhaseReady {
+		return false
+	}
+	for _, c := range s.Conditions {
+		if c.Type == ConditionDataSourceReady {
+			return c.Status == "True"
+		}
+	}
+
+	return false
+}
 
 // Condition is one entry of status.conditions.
 type Condition struct {

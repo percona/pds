@@ -61,13 +61,14 @@ func (p *Plugin) toInstance(in *everest.Instance, fallbackNamespace string) engi
 	}
 
 	eng := in.EngineComponent()
+	id := instanceID(namespace, in.Metadata.Name)
 	out := engine.Instance{
-		ID:        instanceID(namespace, in.Metadata.Name),
+		ID:        id,
 		Name:      in.Metadata.Name,
 		Engine:    p.flavor.ID,
 		Profile:   profile,
 		Namespace: namespace,
-		Status:    toStatus(in.Status),
+		Status:    p.settleUpdating(id, in.Status, toStatus(in.Status)),
 	}
 	if in.Metadata.CreationTimestamp != nil {
 		out.CreatedAt = in.Metadata.CreationTimestamp.UTC()
@@ -82,7 +83,7 @@ func (p *Plugin) toInstance(in *everest.Instance, fallbackNamespace string) engi
 		},
 	}
 	out.Sizing = sizingOf(eng)
-	out.BackupSchedule = ScheduleOf(in.Spec.Backup)
+	out.BackupSchedule = ScheduleOfInstance(in.Spec, in.Metadata)
 	out.Exposure = ExposureOf(in)
 
 	return out
@@ -235,9 +236,16 @@ func toStatus(in everest.InstanceStatus) engine.Status {
 	if message == "" {
 		message = stageMessage(in)
 	}
+	// A provider that refuses an Instance reports Failed with no message, and
+	// its reason is only in its own log.
+	if message == "" && in.Phase == everest.PhaseFailed {
+		message = failedFallbackMessage
+	}
 
 	return engine.Status{Phase: toPhase(in), Message: message}
 }
+
+const failedFallbackMessage = "The database could not be started. Contact Percona support."
 
 func stageMessage(in everest.InstanceStatus) string {
 	ready, total := in.ReadyCounts()
@@ -306,13 +314,15 @@ func toPhase(in everest.InstanceStatus) string {
 	}
 }
 
-func toBackup(in everest.Backup) engine.Backup {
+func (p *Plugin) toBackup(in everest.Backup) engine.Backup {
 	out := engine.Backup{
 		ID:        in.Metadata.Name,
 		Status:    toBackupState(in.Status.State),
 		Scheduled: in.Spec.ScheduleName != "",
 		Message:   in.Status.Message,
 		Instance:  in.Spec.InstanceName(),
+
+		FinishOnly: p.flavor.FinishOnly,
 	}
 	if in.Status.CompletedAt != nil {
 		out.FinishedAt = in.Status.CompletedAt.UTC()
@@ -391,6 +401,9 @@ func toBackupState(state string) string {
 func (p *Plugin) toConnection(conn *everest.Connection, namespace, secretName string) *engine.Connection {
 	if conn == nil || conn.Host == "" {
 		return nil
+	}
+	if p.flavor.ReplicaSet != "" {
+		return p.toReplicaSetConnection(conn, namespace, secretName)
 	}
 
 	out := &engine.Connection{

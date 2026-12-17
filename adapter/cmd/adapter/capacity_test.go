@@ -26,7 +26,7 @@ func TestAnAgentWithKubernetesAccessReadsItsEnvironmentsNodes(t *testing.T) {
 		}},
 	}
 
-	opts, err := environmentOptions(t.Context(), config.Config{}, kube.New(clientfake.NewClientset(nodes)), testLogger(), agent.Options{})
+	opts, err := environmentOptions(t.Context(), config.Config{}, nil, kube.New(clientfake.NewClientset(nodes)), testLogger(), agent.Options{})
 
 	require.NoError(t, err)
 	require.NotNil(t, opts.Capacity)

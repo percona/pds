@@ -82,7 +82,7 @@ func TestAnAgentTheReleaseAsksForABackupKeyKeepsIt(t *testing.T) {
 		Bucket: "pds-123456789012-k3j9x2m4p1q7", Tag: "k3j9x2m4p1q7", Secret: "pds-s3", Region: "eu-west-1",
 	}}
 
-	opts, err := environmentOptions(t.Context(), cfg, kube.New(clientfake.NewClientset()), testLogger(), agent.Options{})
+	opts, err := environmentOptions(t.Context(), cfg, nil, kube.New(clientfake.NewClientset()), testLogger(), agent.Options{})
 
 	require.NoError(t, err)
 	assert.NotNil(t, opts.BackupKey)

@@ -191,7 +191,7 @@ and the backup store are off. Use Connect an environment after it is up.
   `adapter.database.operator.enabled=false`. The in-cluster database is created
   by a hook, so `helm rollback` does not roll it back, and it has no
   NetworkPolicy.
-- A hub serves databases (MySQL and PostgreSQL), environments, backups, connections,
+- A hub serves databases (MySQL, PostgreSQL and MongoDB), environments, backups, connections,
   support, chat with the Claude and Cursor keys an Organization pastes, activity
   and metrics, which come
   from the readings each agent posts.
@@ -936,5 +936,6 @@ installs the release it carries without the checks.
 | Staging or Prod stuck in Creating | Fewer than three schedulable nodes on the environment, or nodes without room for the database's members. The database create form warns about it when the environment reports capacity; the database stays pending until nodes are added |
 | Create environment refused with a node size or node count message | The size is off the curated list, the count is outside 3 to 12, or the region does not offer the node type. Choose another size or region |
 | Create environment run fails in `assume-role` on a vCPU quota | The On-Demand Standard vCPU quota is below the size's vCPUs (the node count times the type's vCPUs). Raise the quota in the AWS account and press Retry |
+| A MongoDB database stays in Creating | The environment lacks CPU or memory: a Dev member with backup needs about 1.3 CPU and 2Gi, and a 3 member set needs 3 schedulable nodes |
 | Scale refused | A backup is Pending or Running. One stuck in Pending blocks scaling until it is deleted with kubectl; the API has no backup delete |
 | Support actions missing | The ServiceNow URL (`SN_URL`) or keys are absent, so the support routes answer 501. Paste the client token on the Connections panel. There is no platform status page |

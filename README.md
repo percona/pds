@@ -4,7 +4,7 @@
 
 <h1 align="center">Percona Database Service</h1>
 
-<h3 align="center">One control plane for MySQL and PostgreSQL on your own Kubernetes clusters.</h3>
+<h3 align="center">One control plane for MySQL and PostgreSQL on Amazon EKS in your own AWS account.</h3>
 
 <p align="center">
   Create, connect, scale, back up, restore and monitor databases from one UI.<br>
@@ -23,6 +23,7 @@
 </p>
 
 <p align="center">
+  <a href="https://pds.percona.com/?utm_source=github&amp;utm_medium=referral&amp;utm_campaign=pds">Website</a> ·
   <a href="#quick-start-on-local-kubernetes">Quick start</a> ·
   <a href="docs/architecture.md">Architecture</a> ·
   <a href="docs/deployment.md">Deployment</a> ·
@@ -30,14 +31,15 @@
   <a href="CONTRIBUTING.md">Contributing</a>
 </p>
 
-Percona Database Service (PDS) is a control plane for running MySQL and PostgreSQL on your
-own Kubernetes clusters. Platform engineers create, connect, scale, back up,
-restore, monitor and delete databases from one UI, and open Percona support
-cases from the same place. The data stays in your clusters and your backup
-buckets.
+Percona® Database Service (PDS) is an open source control plane for running MySQL, PostgreSQL and
+MongoDB on Amazon EKS in your own AWS account. It also connects Kubernetes clusters you run yourself.
+Platform engineers create, connect, scale, back up, restore, monitor and delete databases from one
+UI, and open Percona support cases from the same place. The data stays in your clusters and your
+backup buckets.
 
 PDS is in alpha. There is no backward compatibility yet. It provisions MySQL (Percona XtraDB Cluster) and
-PostgreSQL (Percona Operator for PostgreSQL, behind PgBouncer).
+PostgreSQL (Percona Operator for PostgreSQL, behind PgBouncer) and MongoDB (Percona Server for
+MongoDB, a replica set with no proxy).
 
 ## What it does
 
@@ -66,6 +68,25 @@ PostgreSQL (Percona Operator for PostgreSQL, behind PgBouncer).
   run yourself.
 - **Get help**: open and follow Percona support cases (ServiceNow), and chat
   with an assistant using your own Claude or Cursor key.
+
+MongoDB differs from the other two engines in these ways:
+
+- The account is `databaseAdmin`. It reads and writes every database and can manage users and roles.
+- The connection string is plain: `mongodb://<user>:<password>@<every member>/admin?replicaSet=rs0&ssl=false`.
+  The members require a client certificate for TLS, so the connection is not encrypted, inside the
+  Kubernetes cluster or through a load balancer.
+- A database stays inside the Kubernetes cluster unless the create asks for private or public access.
+  Either gives every member its own load balancer, so a 3 member database is 3 load balancers. The
+  members still advertise their in-cluster names, so from outside the string is
+  `mongodb://<user>:<password>@<first member's load balancer>/admin?directConnection=true&ssl=false`:
+  it reaches one member, takes writes only while that member is the primary, and does not follow a
+  failover. Replica set discovery from outside waits on the provider setting the operator's external
+  DNS mode.
+- A name is at most 22 characters.
+- Backups are logical only, and they are deleted with the database.
+- The engine version is the provider's default.
+- A 3 member set needs 3 schedulable nodes. Each member with backup reserves an extra 300m CPU and 1G of
+  memory, so a Dev member is about 1.3 CPU and 2Gi.
 
 ## How it works
 
@@ -99,7 +120,7 @@ Hub and its connected environments
 |-----------|------|
 | UI (`apps/ui`) | React app served by nginx on the hub. It talks to nothing but `/api` on its own origin. |
 | Adapter (`adapter`) | One Go binary. The HTTP role is the hub API: it validates every request, writes desired state, and keeps login, sessions and sealed credentials in its own PostgreSQL. The agent role runs on a connected environment, heartbeats to the hub, and calls OpenEverest there. |
-| [OpenEverest](https://github.com/openeverest/openeverest) | On each connected environment, reconciles Instances into Percona Operator for MySQL and PostgreSQL clusters. The agent calls its REST API with a token it mints itself. |
+| [OpenEverest](https://github.com/openeverest/openeverest) | On each connected environment, reconciles Instances into Percona Operator for MySQL, PostgreSQL and MongoDB clusters. The agent calls its REST API with a token it mints itself. |
 | PMM | Percona Monitoring and Management, on the connected environment. A pmm-client sidecar on each database feeds it. The agent reads metrics and the hub charts those readings. |
 | Helm chart (`charts/pds`) | One release is a hub or a connected environment, in namespace `everest-system`. Databases land in namespace `pds` on the connected environment. |
 
@@ -229,7 +250,7 @@ docs/             Architecture, deployment and the compatibility contract
 
 | To | You need |
 |----|----------|
-| Develop the UI or the adapter | Go 1.26.11+, Node.js 22.23.4, 24.22.1 or 26.12.1 or later, Docker |
+| Develop the UI or the adapter | Go 1.26.12+, Node.js 22.23.4, 24.22.1 or 26.12.1 or later, Docker |
 | Run the lab on a laptop | See [Quick start on local Kubernetes](#quick-start-on-local-kubernetes) |
 | Install a hub on a cluster | Kubernetes 1.27+ and a default StorageClass |
 | Join an environment | `kubectl` and `helm`, plus `aws` and `eksctl` unless you pass `--local` |

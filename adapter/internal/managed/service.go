@@ -6,7 +6,6 @@ import (
 	"encoding/hex"
 	"errors"
 	"fmt"
-	"slices"
 	"time"
 
 	"github.com/percona/pds/adapter/internal/auth"
@@ -114,7 +113,7 @@ func (c *Creator) Create(ctx context.Context, scope auth.Scope, in CreateInput) 
 	if conn.State != store.CloudReady {
 		return Created{}, ErrConnectionNotReady
 	}
-	if !slices.Contains(conn.AllowedRegions, in.Region) {
+	if !service.AllowsRegion(conn.AllowedRegions, in.Region) {
 		return Created{}, fmt.Errorf("%w: the connection does not allow the region %q", ErrInvalid, in.Region)
 	}
 

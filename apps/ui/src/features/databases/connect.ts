@@ -1,4 +1,5 @@
-import type { Database } from "./types";
+import { reachabilityOf } from "./access";
+import type { Database, DatabaseConnection } from "./types";
 
 /**
  * Stands in for the password on screen. Fixed width, so it leaks no length,
@@ -20,6 +21,14 @@ export function maskedConnectionUri(database: Database): string {
   }
   if (connection.maskedUri?.includes(connection.host)) {
     return connection.maskedUri;
+  }
+
+  if (database.engine === "mongodb") {
+    return mongodbUri(
+      database,
+      connection,
+      `${escapeUserInfo(connection.username)}:${passwordMask}@`,
+    );
   }
 
   const scheme = database.engine === "postgresql" ? "postgres" : "mysql";
@@ -57,6 +66,13 @@ export function cliCommand(database: Database, password: string): string {
   }
 
   const { host, port, username } = connection;
+
+  if (database.engine === "mongodb") {
+    const user = escapeUserInfo(username);
+    const userInfo = password ? `${user}:${escapeUserInfo(password)}@` : `${user}@`;
+
+    return `mongosh ${quote(mongodbUri(database, connection, userInfo))}`;
+  }
 
   if (database.engine === "postgresql") {
     const psql = `psql -h ${quote(host)} -p ${quote(String(port))} -U ${quote(username)}`;
@@ -101,6 +117,11 @@ export function forwardedCliCommand(database: Database): string {
   }
 
   const { port, username } = connection;
+  if (database.engine === "mongodb") {
+    // The forward reaches one member, whose peers advertise names a laptop
+    // cannot resolve, so the driver must not go looking for the replica set.
+    return `mongosh ${quote(`mongodb://${escapeUserInfo(username)}@${forwardedHost}:${port}/admin?directConnection=true&ssl=false`)}`;
+  }
   if (database.engine === "postgresql") {
     return `psql -h ${forwardedHost} -p ${quote(String(port))} -U ${quote(username)}`;
   }
@@ -282,6 +303,68 @@ function splitUri(uri: string): UriParts | null {
   }
 
   return { prefix, userInfo: authority.slice(0, userInfoEnd), tail };
+}
+
+/**
+ * What the account a MongoDB database hands out can do, and how its traffic
+ * travels. The members refuse a TLS connection that presents no client
+ * certificate, so the string asks for none.
+ */
+export const mongodbAccountNote =
+  "This account reads and writes every database and can manage users. The connection inside the Kubernetes cluster is not encrypted.";
+
+/**
+ * What the account can do and how its traffic travels, for a MongoDB database
+ * behind member load balancers. The string is plain there too, so it says so
+ * without naming the Kubernetes cluster.
+ */
+export const mongodbExternalAccountNote =
+  "This account reads and writes every database and can manage users. The connection is not encrypted.";
+
+/** The account note that fits where this MongoDB database is reached from. */
+export function mongodbNote(database: Database): string {
+  return reachabilityOf(database) === "external" ? mongodbExternalAccountNote : mongodbAccountNote;
+}
+
+/**
+ * Why a MongoDB string from outside reaches one member. The members advertise
+ * names only the Kubernetes cluster resolves, so a driver that looked for the
+ * replica set would never find a primary.
+ */
+export const mongodbDirectNote =
+  "From outside the Kubernetes cluster, the string reaches the first member directly. Writes work only while that member is the primary, and the client does not follow a failover. To reach another member, put its address in place of the first:";
+
+/**
+ * The MongoDB string, with the given user info in front of the members. A
+ * database reached through its member load balancers gets the first member
+ * alone, with directConnection, the way the adapter builds it.
+ */
+function mongodbUri(database: Database, connection: DatabaseConnection, userInfo: string): string {
+  const members = connection.members?.length
+    ? connection.members
+    : [`${bracketed(connection.host)}:${connection.port}`];
+
+  if (reachabilityOf(database) === "external") {
+    return `mongodb://${userInfo}${members[0]}/admin?directConnection=true&ssl=false`;
+  }
+
+  return `mongodb://${userInfo}${members.join(",")}/admin?replicaSet=rs0&ssl=false`;
+}
+
+function bracketed(host: string): string {
+  return host.includes(":") && !host.startsWith("[") ? `[${host}]` : host;
+}
+
+/**
+ * Percent-escapes everything but the unreserved characters, so a user name or
+ * password holding a delimiter reads back as it was written. The adapter
+ * builds the string it hands out the same way.
+ */
+function escapeUserInfo(value: string): string {
+  return encodeURIComponent(value).replace(
+    /[!'()*]/g,
+    (char) => `%${char.charCodeAt(0).toString(16).toUpperCase()}`,
+  );
 }
 
 /**

@@ -812,6 +812,22 @@ lab_prepare_git() {
   chmod -R a+rwX "${git_dir}"
 }
 
+# Creates clusters/<spoke>/platform before token creation so the host user owns
+# it and both the host and the hub adapter container (UID 65532) can write under
+# it on Linux without needing sudo.
+lab_prepare_spoke_platform_dir() {
+  local git_dir="$1"
+  local spoke="$2"
+  if [[ -z "${spoke}" || "${spoke}" == */* || "${spoke}" == *..* || "${spoke}" == -* ]]; then
+    echo "invalid environment name: ${spoke}" >&2
+    return 1
+  fi
+  local spoke_dir="${git_dir}/clusters/${spoke}"
+  local platform_dir="${spoke_dir}/platform"
+  mkdir -p -- "${platform_dir}"
+  chmod -- a+rwX "${spoke_dir}" "${platform_dir}" 2>/dev/null || true
+}
+
 # Bound on every interface. A forward that listens only on 127.0.0.1 is
 # invisible to kind, which reaches the host as host.docker.internal.
 lab_start_ui_forward() {
@@ -1251,6 +1267,7 @@ lab_up() {
   if lab_spoke_healthy "${UI_PORT}" "${jar}" "${SPOKE_CLUSTER}" "${spoke_context}" "${arch}"; then
     echo "environment ${SPOKE_CLUSTER} is already connected; leaving its agent in place"
   else
+    lab_prepare_spoke_platform_dir "${git_dir}" "${SPOKE_CLUSTER}"
     token_file="${state}/lab-join.json"
     lab_issue_join "${UI_PORT}" "${jar}" "${SPOKE_CLUSTER}" "${token_file}"
     api_command="$(lab_json_field "$(cat "${token_file}")" command)"

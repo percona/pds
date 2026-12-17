@@ -166,6 +166,15 @@ func JobSourceIdentity(job string) string { return "pds-job-" + job }
 // empty, and none mixes it with named regions.
 const AllRegions = "*"
 
+// AllowsRegion reports whether a connection limited to allowed may act in
+// region. The wildcard covers every well formed region name, never itself.
+func AllowsRegion(allowed []string, region string) bool {
+	if !cloudRegion.MatchString(region) {
+		return false
+	}
+	return slices.Contains(allowed, AllRegions) || slices.Contains(allowed, region)
+}
+
 func checkRegions(regions []string) error {
 	if len(regions) == 0 {
 		return fmt.Errorf("%w: choose at least one region", ErrCloudInvalid)

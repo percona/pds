@@ -30,6 +30,10 @@ var ErrNotSupported = errors.New("that action is not available in hub mode")
 // ErrEngineNotSupported means the hub cannot write a manifest for that engine.
 var ErrEngineNotSupported = errors.New("that engine is not available in hub mode")
 
+// ErrEngineNotOnEnvironment means the environment has not reported a provider
+// for the engine, so it needs an update before it can run one.
+var ErrEngineNotOnEnvironment = errors.New("the environment does not run that engine")
+
 // ErrRestoreNotSupported means restoring a backup into a new database is not
 // available for the source's engine.
 var ErrRestoreNotSupported = errors.New("restore to a new database is not available for that engine")
@@ -260,13 +264,15 @@ func (s *Service) Create(ctx context.Context, in engine.CreateInput) (*engine.In
 	if !ValidDatabaseName(name) {
 		return nil, fmt.Errorf("%w: %q must start with a letter and be lowercase letters, numbers, and dashes", engine.ErrInvalidName, name)
 	}
-	if flavor.ID == oe.PostgreSQL.ID && len(name) > maxPostgreSQLName {
+	if field, limit := createNameLimit(flavor); limit > 0 && len(name) > limit {
 		return nil, &engine.BoundsError{
-			Field: "A PostgreSQL database name", Unit: "characters",
-			Value: len(name), Min: 1, Max: maxPostgreSQLName,
+			Field: field, Unit: "characters", Value: len(name), Min: 1, Max: limit,
 		}
 	}
 	if err := s.requireKnown(environment); err != nil {
+		return nil, err
+	}
+	if err := s.requireEngine(environment, flavor); err != nil {
 		return nil, err
 	}
 	path := instancePath(environment, name)
@@ -282,7 +288,7 @@ func (s *Service) Create(ctx context.Context, in engine.CreateInput) (*engine.In
 		return nil, fmt.Errorf("%w: %q on %s", engine.ErrExists, name, environment)
 	}
 
-	exposure, err := engine.CheckAccess(in)
+	exposure, err := accessFor(flavor, in)
 	if err != nil {
 		return nil, err
 	}
@@ -331,7 +337,7 @@ func (s *Service) Create(ctx context.Context, in engine.CreateInput) (*engine.In
 			slog.Warn("hub create rollback failed",
 				slog.String("path", path), slog.String("err", rollback.Error()))
 		}
-		s.cancelCredentials(environment, credentials.Database)
+		s.cancelWork(environment, WorkCredentials, credentials.Database)
 
 		return nil, err
 	}
@@ -375,6 +381,8 @@ func (s *Service) Delete(ctx context.Context, id string) error {
 		if !s.observed(environment, ns, name, id) {
 			return fmt.Errorf("%w: %q", engine.ErrNotFound, id)
 		}
+		s.cancelWork(environment, WorkRotate, ns+"."+name)
+
 		return wrapPersist(s.work.Push(environment, Work{Kind: WorkDelete, Database: ns + "." + name}))
 	}
 	if gitErr != nil {
@@ -393,19 +401,21 @@ func (s *Service) Delete(ctx context.Context, id string) error {
 	}
 	// A database deleted while held never reaches the environment, and a
 	// Secret written for it there would hold passwords nothing uses.
-	s.cancelCredentials(environment, ns+"."+name)
+	s.cancelWork(environment, WorkCredentials, ns+"."+name)
+	s.cancelWork(environment, WorkRotate, ns+"."+name)
 
 	return nil
 }
 
-// cancelCredentials drops the credentials item for a database that will not
-// be created after all. A failure leaves at worst an unused Secret on the
-// environment, so it is logged rather than returned.
-func (s *Service) cancelCredentials(environment, database string) {
-	if err := s.work.Cancel(environment, WorkCredentials, database); err != nil {
-		slog.Warn("hub could not drop the credentials work of a database",
-			slog.String("environment", environment), slog.String("database", database),
-			slog.String("err", err.Error()))
+// cancelWork drops the item of this kind owed for a database that will not be
+// created, or exists no more. A failure leaves at worst an unused Secret on
+// the environment, or a rotation the agent finds no database for, so it is
+// logged rather than returned.
+func (s *Service) cancelWork(environment, kind, database string) {
+	if err := s.work.Cancel(environment, kind, database); err != nil {
+		slog.Warn("hub could not drop work owed for a database",
+			slog.String("environment", environment), slog.String("kind", kind),
+			slog.String("database", database), slog.String("err", err.Error()))
 	}
 }
 
@@ -465,6 +475,53 @@ const maxRestoreCopyName = (63 - len("restore-job-") - len("-datasource") - 1) /
 // Kubernetes refuses a label over 63.
 const maxPostgreSQLName = 63 - len("-instance1-xxxx-xxxxxxxxxx")
 
+// MaxMongoDBName is the longest name a MongoDB database may carry. The provider
+// derives the replica set's object names from it and refuses a longer one with
+// a Failed phase and no message, so the limit is enforced before a manifest is
+// written.
+const MaxMongoDBName = 22
+
+// createNameLimit is the longest name a create may carry for an engine, with
+// the words that name the limit in the refusal. Zero means only the DNS label
+// rule applies.
+func createNameLimit(flavor oe.Flavor) (field string, limit int) {
+	switch flavor.ID {
+	case oe.PostgreSQL.ID:
+		return "A PostgreSQL database name", maxPostgreSQLName
+	case oe.MongoDB.ID:
+		return "A MongoDB database name", MaxMongoDBName
+	}
+
+	return "", 0
+}
+
+// accessFor is the exposure a create writes. A flavor whose members each get
+// a load balancer stays inside the Kubernetes cluster unless the create names
+// an access, so a create that says nothing does not add one load balancer per
+// member to the customer's bill. An allow list without public access is still
+// refused, the same as for the other engines.
+func accessFor(flavor oe.Flavor, in engine.CreateInput) (engine.Exposure, error) {
+	if flavor.MemberLoadBalancers && in.Access == "" && len(in.SourceRanges) == 0 {
+		return engine.Exposure{}, nil
+	}
+
+	return engine.CheckAccess(in)
+}
+
+// requireEngine refuses an engine the environment's last beat did not name.
+// MySQL and PostgreSQL ship in every release, so an agent that predates the
+// field still runs them.
+func (s *Service) requireEngine(environment string, flavor oe.Flavor) error {
+	if flavor.ID == oe.MySQL.ID || flavor.ID == oe.PostgreSQL.ID {
+		return nil
+	}
+	if !s.inv.ServesEngine(environment, flavor.ID) {
+		return fmt.Errorf("%w: %s on %s", ErrEngineNotOnEnvironment, flavor.ID, environment)
+	}
+
+	return nil
+}
+
 // RestoreToNewDatabase writes a second Instance on the environment the source runs
 // on, provisioned from the named backup. The source database is left as it is,
 // which is why the restored copy needs a name of its own.
@@ -500,12 +557,21 @@ func (s *Service) RestoreToNewDatabase(ctx context.Context, id, backupID, name s
 	// built from this one twice over, and a PostgreSQL copy gives every member
 	// a label built from it. A label over 63 characters is refused, so a longer
 	// name commits a manifest that comes up as an empty database minutes later.
-	if postgres && len(name) > maxPostgreSQLName {
+	// A MongoDB copy is held to the length of any MongoDB name: the provider
+	// builds its restore object as <copy>-datasource, which fits.
+	mongo := flavor.ID == oe.MongoDB.ID
+	switch {
+	case postgres && len(name) > maxPostgreSQLName:
 		return nil, &engine.RestoreNameTooLongError{
 			Name: name, Limit: maxPostgreSQLName, Reason: engine.RestoreNameMembers,
 		}
-	}
-	if !postgres && len(name) > maxRestoreCopyName {
+	case mongo:
+		if field, limit := createNameLimit(flavor); len(name) > limit {
+			return nil, &engine.BoundsError{
+				Field: field, Unit: "characters", Value: len(name), Min: 1, Max: limit,
+			}
+		}
+	case !postgres && len(name) > maxRestoreCopyName:
 		return nil, &engine.RestoreNameTooLongError{Name: name, Limit: maxRestoreCopyName}
 	}
 	// The source is one of the names this refuses, which is the point: a
@@ -544,11 +610,30 @@ func (s *Service) RestoreToNewDatabase(ctx context.Context, id, backupID, name s
 		// copy always has, so its backups land in a repository of its own.
 		dest.daily = true
 	}
-	body, _, err := buildInstanceYAML(name, ns, environment, dest, s.targetsFor(environment), restoreFrom, engine.Exposure{})
+	targets := s.targetsFor(environment)
+	// The API refuses an Instance with a data source unless backups are on with
+	// a storage, so the provider can read the source backup.
+	if mongo && targets.BackupStorage == "" {
+		return nil, fmt.Errorf("%w: this environment has no backup storage", engine.ErrBackupsUnavailable)
+	}
+	body, _, err := buildInstanceYAML(name, ns, environment, dest, targets, restoreFrom, engine.Exposure{})
 	if err != nil {
 		return nil, err
 	}
+	// The copy inherits the source's users Secret, so it accepts the source's
+	// passwords until the agent writes new ones. The item is owed before the
+	// manifest is written, and sits idle until the agent finds the copy Ready.
+	rotation := Work{Kind: WorkRotate, Database: ns + "." + name}
+	if mongo {
+		if err := s.work.Push(environment, rotation); err != nil {
+			return nil, wrapPersist(err)
+		}
+	}
 	if err := s.commitInstance(ctx, environment, name, body, "restore "+source+" into "+name); err != nil {
+		if mongo {
+			s.cancelWork(environment, WorkRotate, rotation.Database)
+		}
+
 		return nil, err
 	}
 
@@ -574,6 +659,53 @@ func (s *Service) commitInstance(ctx context.Context, environment, name string, 
 	}
 
 	return nil
+}
+
+// settleRotations returns the results that may be acknowledged. A rotation the
+// agent failed is kept owed: dropping it would show a copy that still shares
+// the source's passwords as ready, so it is handed out again and tried again.
+func (s *Service) settleRotations(environment string, results []WorkResult) []WorkResult {
+	owed := s.work.owed(environment, WorkRotate)
+	if len(owed) == 0 {
+		return results
+	}
+	kept := make([]WorkResult, 0, len(results))
+	for _, result := range results {
+		if item, ok := owed[result.ID]; ok && result.Error != "" {
+			slog.Warn("the agent could not set new credentials on a restored database, so it is tried again",
+				slog.String("environment", environment),
+				slog.String("database", item.Database),
+				slog.String("cause", result.Error))
+
+			continue
+		}
+		kept = append(kept, result)
+	}
+
+	return kept
+}
+
+// holdWhileRotating shows a restored MongoDB copy the provider reports as
+// Ready as still restoring, until the agent has written its new passwords. A
+// copy in any other phase keeps its own, with the provider's reason.
+func (s *Service) holdWhileRotating(environment string, inst *engine.Instance) {
+	if inst.Status.Phase != engine.PhaseReady {
+		return
+	}
+	namespace := inst.Namespace
+	if namespace == "" {
+		namespace = s.namespaceFor(environment)
+	}
+	for _, item := range s.work.owed(environment, WorkRotate) {
+		if item.Database == namespace+"."+inst.Name {
+			inst.Status = engine.Status{
+				Phase:   engine.PhaseRestoring,
+				Message: "The restore finished. New credentials are being set for this database.",
+			}
+
+			return
+		}
+	}
 }
 
 // List returns Git desired instances overlaid with the last heartbeat snapshot.
@@ -602,6 +734,7 @@ func (s *Service) List(ctx context.Context, environment string) ([]engine.Instan
 				keepDesiredExposure(&inst, prev.Exposure)
 			}
 			overlayLastBackup(&inst, snap.Backups)
+			s.holdWhileRotating(c.Name, &inst)
 			byID[inst.ID] = inst
 		}
 	}
@@ -645,6 +778,7 @@ func (s *Service) Get(ctx context.Context, id string) (*engine.Instance, error) 
 					inst.Profile = "custom"
 				}
 				overlayLastBackup(&inst, snap.Backups)
+				s.holdWhileRotating(environment, &inst)
 
 				return &inst, nil
 			}
@@ -972,7 +1106,9 @@ func (s *Service) applyHeartbeatLocked(beat Heartbeat) error {
 	// used to report a timestamp in the future, which made now.Sub(at)
 	// negative and pinned a dead environment to connected for good.
 	beat.At = s.now()
-	if err := s.work.Ack(beat.Environment, s.releaseHeld(beat.Environment, beat.Results)); err != nil {
+	// Settle what the last reply asked for before deciding what to ask next.
+	settled := s.settleRotations(beat.Environment, beat.Results)
+	if err := s.work.Ack(beat.Environment, s.releaseHeld(beat.Environment, settled)); err != nil {
 		return err
 	}
 	if err := s.reconcileSupport(&beat); err != nil {
@@ -1212,7 +1348,7 @@ func (s *Service) Scale(ctx context.Context, id string, in engine.ScaleInput) er
 	// A hub-created instance lives in Git, so scaling it means rewriting
 	// the manifest and letting Flux apply it. This used to answer 501 for
 	// the only kind of instance the hub itself produces.
-	updated, err := mutateInstanceYAML(body, func(spec *everest.InstanceSpec) error {
+	updated, err := mutateInstanceYAML(body, func(spec *everest.InstanceSpec, _ *everest.ObjectMeta) error {
 		return applyScale(spec, in)
 	})
 	if err != nil {
@@ -1314,8 +1450,8 @@ func (s *Service) SetBackupSchedule(ctx context.Context, id string, in *engine.S
 		result  *engine.BackupSchedule
 		changed bool
 	)
-	updated, err := mutateInstanceYAML(body, func(spec *everest.InstanceSpec) error {
-		existing := oe.ScheduleOf(spec.Backup)
+	updated, err := mutateInstanceYAML(body, func(spec *everest.InstanceSpec, meta *everest.ObjectMeta) error {
+		existing := oe.ScheduleOfInstance(*spec, *meta)
 		switch {
 		case in == nil && existing != nil && !existing.Disabled:
 			result = existing
@@ -1336,12 +1472,12 @@ func (s *Service) SetBackupSchedule(ctx context.Context, id string, in *engine.S
 			if in != nil {
 				want = *in
 			}
-			if err := applySchedule(spec, storage, want); err != nil {
+			if err := applySchedule(spec, meta, storage, want); err != nil {
 				return err
 			}
 		}
 		changed = true
-		result = oe.ScheduleOf(spec.Backup)
+		result = oe.ScheduleOfInstance(*spec, *meta)
 
 		return nil
 	})

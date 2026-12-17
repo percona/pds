@@ -68,6 +68,16 @@ async function disclose(user: ReturnType<typeof userEvent.setup>, summary: strin
 }
 
 describe("AgentsPage", () => {
+  it("says the plugin's data server serves the three engines", async () => {
+    await openPage();
+
+    expect(
+      await screen.findByText(
+        "The pds plugin, with a local data server for MySQL, PostgreSQL, and MongoDB",
+      ),
+    ).toBeInTheDocument();
+  });
+
   it("offers the plugins first, then any MCP client, then the agents signed in", async () => {
     await openPage();
     await screen.findByRole("heading", { level: 2, name: "Signed in as you" });
