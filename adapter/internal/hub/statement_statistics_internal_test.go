@@ -100,7 +100,7 @@ spec:
 `)
 	memory := 4
 
-	body, err := mutateInstanceYAML(existing, func(spec *everest.InstanceSpec) error {
+	body, err := mutateInstanceYAML(existing, func(spec *everest.InstanceSpec, _ *everest.ObjectMeta) error {
 		return applyScale(spec, engine.ScaleInput{MemoryGB: &memory})
 	})
 	require.NoError(t, err)

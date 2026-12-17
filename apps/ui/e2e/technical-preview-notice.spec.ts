@@ -1,7 +1,7 @@
 import type { Page } from "@playwright/test";
 import { expect, test } from "./fixtures";
 
-// The Experimental label under the product name in the sidebar. The console is
+// The Technical Preview label under the product name in the sidebar. The console is
 // signed in by the fixtures, and the label needs nothing from the control plane.
 
 async function useTheme(page: Page, theme: "light" | "dark") {
@@ -9,12 +9,12 @@ async function useTheme(page: Page, theme: "light" | "dark") {
 }
 
 for (const theme of ["light", "dark"] as const) {
-  test(`the Experimental label and its popup render in ${theme} mode`, async ({ page }) => {
+  test(`the Technical Preview label and its popup render in ${theme} mode`, async ({ page }) => {
     await useTheme(page, theme);
     await page.goto("environments");
 
     const sidebar = page.getByTestId("sidebar");
-    const label = sidebar.locator("button", { hasText: "Experimental" });
+    const label = sidebar.locator("button", { hasText: "Technical Preview" });
     await expect(label).toBeVisible();
 
     // The header keeps the theme toggle inside the sidebar and does not grow.
@@ -32,18 +32,16 @@ for (const theme of ["light", "dark"] as const) {
     expect(nameBox!.x + nameBox!.width).toBeLessThanOrEqual(toggleBox!.x);
     expect(toggleBox!.width).toBe(28);
     expect(toggleBox!.x + toggleBox!.width).toBeLessThanOrEqual(sidebarBox!.x + sidebarBox!.width);
-    await page.screenshot({ path: `test-results/experimental-label-${theme}.png` });
+    await page.screenshot({ path: `test-results/technical-preview-label-${theme}.png` });
 
     const before = await label.boundingBox();
     await label.click();
     const popup = page.getByRole("dialog");
     await expect(popup).toBeVisible();
     expect(await label.boundingBox()).toEqual(before);
-    await expect(
-      popup.getByText("Percona Database Service is an experimental project."),
-    ).toBeVisible();
+    await expect(popup.getByText("Percona Database Service is a technical preview.")).toBeVisible();
     await expect(page.locator("html")).toHaveClass(theme === "dark" ? /dark/ : /^(?!.*dark).*$/);
-    await page.screenshot({ path: `test-results/experimental-popup-${theme}.png` });
+    await page.screenshot({ path: `test-results/technical-preview-popup-${theme}.png` });
 
     await page.keyboard.press("Escape");
     await expect(popup).toBeHidden();

@@ -10,11 +10,16 @@ const publicFile = (name: string) => readFileSync(join(process.cwd(), "public", 
 describe("robots.txt", () => {
   const robots = publicFile("robots.txt");
 
-  it("allows the site and keeps crawlers out of the console and the API", () => {
+  it("allows the site and keeps crawlers out of the API", () => {
     expect(robots).toMatch(/^User-agent: \*$/m);
     expect(robots).toMatch(/^Allow: \/$/m);
-    expect(robots).toMatch(/^Disallow: \/app\/$/m);
     expect(robots).toMatch(/^Disallow: \/api\/$/m);
+  });
+
+  // A page robots.txt blocks is never fetched, so its noindex tag is never read
+  // and the address can still be listed. The console carries the tag instead.
+  it("lets crawlers fetch the console so they can read its noindex tag", () => {
+    expect(robots).not.toMatch(/^Disallow: \/app\/?$/m);
   });
 
   it("points to the sitemap", () => {
@@ -38,6 +43,12 @@ describe("sitemap.xml", () => {
     for (const lastmod of doc.getElementsByTagName("lastmod")) {
       expect(lastmod.textContent).toBe("2026-12-01");
     }
+  });
+
+  it("leaves the console out", () => {
+    const locs = [...doc.getElementsByTagName("loc")].map((l) => l.textContent ?? "");
+
+    expect(locs.filter((loc) => loc.includes("/app/"))).toEqual([]);
   });
 });
 

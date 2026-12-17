@@ -349,6 +349,26 @@ lab_prepare_git "${git_dir}" "$2/unused-src"
 fi
 pass "root-owned git tree does not abort"
 
+# Creating clusters/<spoke>/platform before token creation keeps it owned by the
+# host user and writable by both the host and the adapter container (UID 65532).
+platform_git="${WORK}/platform-git"
+mkdir -p "${platform_git}/clusters/spoke-a/instances"
+printf 'resources: []\n' >"${platform_git}/clusters/spoke-a/instances/kustomization.yaml"
+lab_prepare_spoke_platform_dir "${platform_git}" "spoke-a"
+[[ -d "${platform_git}/clusters/spoke-a/platform" ]] \
+  || fail "platform directory was not created"
+python3 -c '
+import os, stat, sys
+for path in sys.argv[1:]:
+    mode = stat.S_IMODE(os.stat(path).st_mode)
+    if (mode & 0o777) != 0o777:
+        sys.exit(f"{path}: mode {oct(mode)}, want 0o777")
+' "${platform_git}/clusters/spoke-a" "${platform_git}/clusters/spoke-a/platform" \
+  || fail "spoke or platform directory is not world-writable"
+grep -qx 'resources: \[\]' "${platform_git}/clusters/spoke-a/instances/kustomization.yaml" \
+  || fail "instances kustomization was modified"
+pass "spoke platform directory is created writable"
+
 # A MySQL database stays initializing until its load balancer Service has an
 # address. One controller serves every kind cluster, so a second start leaves
 # it running and the last cluster to go takes it with it.

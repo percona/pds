@@ -53,6 +53,34 @@ func TestADatabaseLoadBalancerOnAManagedEnvironmentIsTaggedWithItsID(t *testing.
 	assert.Contains(t, string(body), loadBalancerTags+": percona.com/pds=k3j9x2m4p1q7")
 }
 
+// Every member of a MongoDB database gets the engine's Service, so every
+// member's load balancer carries the tag.
+func TestAMongoDBMemberLoadBalancerOnAManagedEnvironmentIsTaggedWithItsID(t *testing.T) {
+	ctx := context.Background()
+	store := hub.NewMemoryStore()
+	inv := hub.NewInventory(time.Minute)
+	inv.Register("spoke-a", "pds")
+	inv.ApplyHeartbeat(hub.Heartbeat{
+		Environment: "spoke-a", Namespace: "pds", Engines: []string{"mongodb"},
+		At: time.Date(2026, 9, 8, 12, 0, 0, 0, time.UTC),
+	})
+	svc := hub.NewService(store, inv, hub.Options{
+		Namespace: "pds",
+		OwnershipID: func(context.Context, string) (string, error) {
+			return "k3j9x2m4p1q7", nil
+		},
+	})
+
+	_, err := svc.Create(ctx, engine.CreateInput{
+		Name: "orders", Engine: "mongodb", Profile: "dev", Environment: "spoke-a", Access: engine.AccessPrivate,
+	})
+	require.NoError(t, err)
+
+	body, err := store.Get(ctx, "clusters/spoke-a/instances/orders.yaml")
+	require.NoError(t, err)
+	assert.Contains(t, string(body), loadBalancerTags+": percona.com/pds=k3j9x2m4p1q7")
+}
+
 func TestADatabaseLoadBalancerOnAConnectedEnvironmentCarriesNoTag(t *testing.T) {
 	ctx := context.Background()
 	svc, store := ownedHub(t)

@@ -7,6 +7,7 @@
 #
 #   scripts/hub-smoke.sh                       lab, then the MySQL lifecycle below
 #   scripts/hub-smoke.sh --engine postgresql   lab, then the PostgreSQL lifecycle
+#   scripts/hub-smoke.sh --engine mongodb      lab, then the MongoDB lifecycle
 #   scripts/hub-smoke.sh --lab-only            lab and sign in, no database: a
 #                                              hub with a connected environment
 #                                              for the MCP binary's contract
@@ -19,7 +20,8 @@
 #   scripts/hub-smoke.sh --dump                kubectl, adapter, agent, Flux, and
 #                                              Gitea logs
 #
-# The lifecycle, each on its own line. Steps marked MySQL run for MySQL only:
+# The lifecycle, each on its own line. A step marked with an engine runs for
+# that engine only:
 #   create a Dev database of the engine and check the Instance the
 #   environment applied
 #   wait until the heartbeat says Ready
@@ -32,18 +34,20 @@
 #   MySQL: keep an unmodeled field across a scale to 2 CPU and one member of
 #   a database the hub only sees from heartbeats, then delete that database
 #   set a backup schedule and read it back
+#   MongoDB: write a document to the database
 #   take an on-demand backup and wait for it to succeed
 #   restore that backup into a new database and wait for Ready
+#   MongoDB: check the copy has passwords of its own and holds the document
 #   update the environment in place with the join script's --update on the
 #   same pin, wait until it is Connected, and check both databases are
 #   still Ready
 #   delete what the run created and wait until the connected environment has
 #   none of it
 #
-# The lifecycle below is the pin contract. The smoke workflow runs it as two
-# suites, mysql and postgresql, a third, mcp, that brings the lab up with
+# The lifecycle below is the pin contract. The smoke workflow runs it as three
+# suites, mysql, postgresql and mongodb, a fourth, mcp, that brings the lab up with
 # --lab-only and runs the MCP binary's contract tests against it, signed in as
-# the organization the lab seeds, and a fourth, flux, that connects the
+# the organization the lab seeds, and a fifth, flux, that connects the
 # environment through scripts/lib/flux-environment.sh. Each suite brings up its own lab. Dispatch the
 # smoke workflow on the branch to run them. It does not gate a pull request.
 #
@@ -51,7 +55,7 @@
 # runs scripts/up.sh --down. On a laptop, tear the lab down the same way.
 #
 # Environment:
-#   ENGINE                       mysql or postgresql (default mysql); --engine
+#   ENGINE                       mysql, postgresql or mongodb (default mysql); --engine
 #                                overrides it
 #   HUB_CLUSTER, SPOKE_CLUSTER   kind cluster names (default hub, spoke-a); the
 #                                connected environment takes its name
@@ -103,7 +107,7 @@ DUMP=false
 LAB_ONLY=false
 FLUX=false
 usage() {
-  echo "usage: $(basename "$0") [--engine mysql|postgresql] [--lab-only | --flux] [--dump]" >&2
+  echo "usage: $(basename "$0") [--engine mysql|postgresql|mongodb] [--lab-only | --flux] [--dump]" >&2
   exit 2
 }
 while [[ $# -gt 0 ]]; do
@@ -248,6 +252,36 @@ hub_smoke_dump() {
     echo "=== database monitoring ==="
     redact_cmd spoke_kube -n "${HUB_NS}" exec pmm-0 -- sh -c \
       'for q in "count by (cluster, service_name, node_name) (pg_up)" "count by (cluster, service_name) (pg_stat_activity_count)" "count by (job, agent_type) (up)"; do curl -sS -G --data-urlencode "query=$q" http://127.0.0.1:9090/prometheus/api/v1/query; echo; done'
+  fi
+  if [[ -n "${db_name}" && "${ENGINE}" == mongodb ]]; then
+    # A MongoDB database that never becomes Ready, or a copy that comes up
+    # without the document, says why in the operator's own objects and in the
+    # provider's log: a name the provider refuses shows only there.
+    local name deploy grep_args=()
+    for name in "${db_names[@]}"; do
+      grep_args+=(-e "${name}")
+    done
+    echo "=== mongodb objects in ${NAMESPACE} ==="
+    redact_cmd spoke_kube -n "${NAMESPACE}" get perconaservermongodbs,perconaservermongodbbackups,perconaservermongodbrestores -o wide
+    for name in "${db_names[@]}"; do
+      redact_cmd spoke_kube -n "${NAMESPACE}" get perconaservermongodb "${name}" -o yaml
+    done
+    redact_cmd spoke_kube -n "${NAMESPACE}" get pvc -o wide
+    echo "=== mongodb operator and provider ==="
+    while IFS= read -r deploy; do
+      case "${deploy}" in
+        *mongodb* | *psmdb*)
+          echo "--- ${deploy}"
+          redact_cmd spoke_kube -n "${HUB_NS}" logs "deploy/${deploy}" --tail=3000 \
+            | grep -F "${grep_args[@]}" | tail -n 300 || true
+          ;;
+      esac
+    done < <(spoke_kube -n "${HUB_NS}" get deploy -o jsonpath='{range .items[*]}{.metadata.name}{"\n"}{end}' 2>/dev/null || true)
+    # The monitoring step needs mongodb_exporter's series under the database's
+    # cluster label.
+    echo "=== database monitoring ==="
+    redact_cmd spoke_kube -n "${HUB_NS}" exec pmm-0 -- sh -c \
+      'for q in "count by (cluster, service_name, node_name) (mongodb_up)" "count by (cluster, service_name, state) (mongodb_connections)" "count by (job, agent_type) (up)"; do curl -sS -G --data-urlencode "query=$q" http://127.0.0.1:9090/prometheus/api/v1/query; echo; done'
   fi
   if [[ -n "${db_name}" && "${ENGINE}" == mysql ]]; then
     # The alert step needs mysql_up and the connections series. The sidecar's
@@ -778,12 +812,14 @@ wait_monitored() {
   done
 }
 
-# Waits until Grafana in PMM lists all nine PDS rules with health ok. A rule
-# with a wrong series or syntax reads as no data, which the rules treat as
+# Waits until Grafana in PMM lists all thirteen PDS rules, four for each engine
+# and one for the nodes under them, with health ok. Every engine's rules load
+# on every environment, whatever engine the run creates. A rule with a wrong
+# series or syntax reads as no data, which the rules treat as
 # healthy, so only the rule list says Grafana loaded and evaluated them. The
 # admin password goes to curl on stdin, never on a command line.
 PMM_ADMIN_SECRET="${PMM_ADMIN_SECRET:-pmm-secret}"
-PDS_RULE_COUNT=9
+PDS_RULE_COUNT=13
 wait_alert_rules_healthy() {
   local deadline=$(( $(date +%s) + ALERT_TIMEOUT ))
   local pass body
@@ -970,6 +1006,131 @@ wait_stay_gone() {
   done
 }
 
+# One key of a MongoDB database's users Secret. The value goes to the caller's
+# variable or pipe and is never printed.
+users_secret_value() {
+  local name="$1" key="$2" encoded
+  encoded="$(spoke_kube -n "${NAMESPACE}" get secret "everest-secrets-${name}" \
+    -o "jsonpath={.data.${key}}" 2>/dev/null)" || return 1
+  [[ -n "${encoded}" ]] || return 1
+  printf '%s' "${encoded}" | base64 -d
+}
+
+# Runs a mongosh script on the first member of a MongoDB database, signed in as
+# its databaseAdmin user. The login reaches mongosh on stdin and through its
+# environment, never on a command line, and the script reads it as
+# PDS_SMOKE_URI. Only what the script prints comes back, redacted. mongosh
+# gives up on its own once it cannot select a server, so the exec ends.
+mongo_eval() {
+  local name="$1" script="$2" user pass
+  user="$(users_secret_value "${name}" MONGODB_DATABASE_ADMIN_USER)" || {
+    echo "could not read the databaseAdmin user of ${name}"
+    return 1
+  }
+  pass="$(users_secret_value "${name}" MONGODB_DATABASE_ADMIN_PASSWORD)" || {
+    echo "could not read the databaseAdmin password of ${name}"
+    return 1
+  }
+  printf '%s\n%s\n' "${user}" "${pass}" | spoke_kube -n "${NAMESPACE}" \
+    exec -i "${name}-rs0-0" -c mongod -- sh -c '
+      IFS= read -r PDS_SMOKE_USER
+      IFS= read -r PDS_SMOKE_PASSWORD
+      export PDS_SMOKE_USER PDS_SMOKE_PASSWORD HOME=/tmp
+      exec mongosh --quiet --nodb --norc --eval "
+        const login = encodeURIComponent(process.env.PDS_SMOKE_USER) + \":\" +
+          encodeURIComponent(process.env.PDS_SMOKE_PASSWORD);
+        const conn = new Mongo(\"mongodb://\" + login + \"@127.0.0.1:27017/admin?directConnection=true\");
+        const marker = conn.getDB(\"pds_smoke\").getCollection(\"marker\");
+        $1"
+    ' sh "${script}" 2>&1 | lifecycle_redact_stream
+}
+
+# Writes the run's stamp to the source before the backup. A database that just
+# shrank to one member may still be electing it, so the write is tried again.
+wait_mongo_write() {
+  local name="$1" value="$2" out
+  local deadline=$(( $(date +%s) + 300 ))
+  while :; do
+    out="$(mongo_eval "${name}" "marker.replaceOne({_id: \"smoke\"}, {_id: \"smoke\", stamp: \"${value}\"}, {upsert: true, writeConcern: {w: \"majority\"}}); print(\"written\");" || true)"
+    if [[ "${out}" == *written* ]]; then
+      echo "  wrote stamp ${value} to pds_smoke.marker on ${name}"
+      return 0
+    fi
+    echo "  could not write to ${name} yet: ${out//$'\n'/ }"
+    if (( $(date +%s) >= deadline )); then
+      fail_step "could not write a document to ${name} within 300s"
+    fi
+    sleep 10
+  done
+}
+
+# Reads the stamp back from the restore copy. The agent rotates the copy's
+# passwords before the hub calls it Ready, and the operator then updates the
+# users, so the first sign in can still be refused.
+wait_mongo_document() {
+  local name="$1" want="$2" out
+  local deadline=$(( $(date +%s) + 300 ))
+  while :; do
+    out="$(mongo_eval "${name}" "const doc = marker.findOne({_id: \"smoke\"}); print(\"stamp=\" + (doc ? doc.stamp : \"missing\"));" || true)"
+    if [[ "${out}" == *"stamp=${want}"* ]]; then
+      echo "  ${name} holds stamp ${want} in pds_smoke.marker"
+      return 0
+    fi
+    echo "  ${name} does not show stamp ${want} yet: ${out//$'\n'/ }"
+    if (( $(date +%s) >= deadline )); then
+      fail_step "${name} did not hold the document written before the backup within 300s"
+    fi
+    sleep 10
+  done
+}
+
+# A restore copy starts with its source's users Secret. The agent writes new
+# passwords into it, so no key may still equal the source's. Only whether they
+# match is printed.
+assert_own_passwords() {
+  local source="$1" copy="$2" key src dst
+  for key in MONGODB_BACKUP_PASSWORD MONGODB_CLUSTER_ADMIN_PASSWORD MONGODB_CLUSTER_MONITOR_PASSWORD \
+    MONGODB_DATABASE_ADMIN_PASSWORD MONGODB_USER_ADMIN_PASSWORD; do
+    src="$(users_secret_value "${source}" "${key}" | sha256sum)" \
+      || fail_step "could not read ${key} of ${source}"
+    dst="$(users_secret_value "${copy}" "${key}" | sha256sum)" \
+      || fail_step "could not read ${key} of ${copy}"
+    [[ "${src}" != "${dst}" ]] || fail_step "${copy} still has the ${key} of ${source}"
+  done
+  echo "  ${copy} has passwords of its own"
+}
+
+# The provider deletes a MongoDB database's Secrets and volume claims after the
+# Instance, and the agent sweeps the Secrets a restored copy leaves behind.
+# Claims of members a scale down removed have to go too.
+wait_mongodb_leftovers() {
+  local name="$1" prefix secret claim left
+  local deadline=$(( $(date +%s) + 300 ))
+  prefix="$(lifecycle_mongodb_claim_prefix "${name}")"
+  while :; do
+    left=""
+    while IFS= read -r secret; do
+      if spoke_kube -n "${NAMESPACE}" get secret "${secret}" >/dev/null 2>&1; then
+        left+=" secret/${secret}"
+      fi
+    done < <(lifecycle_mongodb_secrets "${name}")
+    while IFS= read -r claim; do
+      if [[ "${claim}" == "${prefix}"* ]]; then
+        left+=" pvc/${claim}"
+      fi
+    done < <(spoke_kube -n "${NAMESPACE}" get pvc -o jsonpath='{range .items[*]}{.metadata.name}{"\n"}{end}' 2>/dev/null || true)
+    if [[ -z "${left}" ]]; then
+      echo "  no Secrets or volume claims left behind for ${name}"
+      return 0
+    fi
+    echo "  left behind for ${name}:${left}"
+    if (( $(date +%s) >= deadline )); then
+      fail_step "left behind for ${name} after 300s:${left}"
+    fi
+    sleep 10
+  done
+}
+
 step "create a ${ENGINE_LABEL} Dev database"
 # The managed release leaves monitoring to Git, which this suite does not
 # render, so the environment never reports it.
@@ -1026,6 +1187,14 @@ step "check the alert rules"
 wait_alert_rules_healthy
 
 alert_summary="skipped for ${ENGINE_LABEL}"
+# MongoDB has no account lock like the one the MySQL step uses. The exporter
+# signs in as the operator's clusterMonitor user, so making mongodb_up 0 with
+# mongod still running means changing that user's password behind the
+# operator, which owns it and signs in with it as well.
+if [[ "${ENGINE}" == mongodb ]]; then
+  alert_summary="skipped for MongoDB: no account lock to cut monitoring off while mongod runs"
+  echo "service_down ${alert_summary}"
+fi
 if lifecycle_has_alert_step "${ENGINE}"; then
   step "fire and clear service_down"
   # Monitoring scrapes this database since the step above. Its alerts must be
@@ -1102,6 +1271,13 @@ echo "schedule accepted: daily ${schedule_hour}:$(printf '%02d' "${schedule_minu
 wait_schedule "${db_id}"
 echo "heartbeat reports the schedule for ${db_id}"
 
+# The run never counts backups, so the scheduled runs MongoDB repeats and
+# does not prune cannot fail it.
+if lifecycle_has_data_step "${ENGINE}"; then
+  step "write a document"
+  wait_mongo_write "${db_name}" "${stamp}"
+fi
+
 step "back up"
 api_call POST "/api/databases/${db_id}/backup"
 code="${API_CODE}"
@@ -1125,6 +1301,14 @@ echo "restoring into ${restore_id}"
 wait_ready "${restore_id}"
 wait_instance "${restore_name}"
 echo "${restore_id} is ready"
+
+data_summary="skipped for ${ENGINE_LABEL}"
+if lifecycle_has_data_step "${ENGINE}"; then
+  step "check the copy"
+  assert_own_passwords "${db_name}" "${restore_name}"
+  wait_mongo_document "${restore_name}" "${stamp}"
+  data_summary="${restore_id} holds the document written to ${db_id} before the backup"
+fi
 
 # The update changes nothing about the pin, so this proves the mechanism and
 # not a move across releases: the same chart goes through the same upgrade, and
@@ -1163,6 +1347,11 @@ if [[ "${ENGINE}" == "postgresql" ]]; then
     wait_secrets_gone "${name}"
   done
 fi
+if [[ "${ENGINE}" == "mongodb" ]]; then
+  for name in "${delete_names[@]}"; do
+    wait_mongodb_leftovers "${name}"
+  done
+fi
 # The hand-made database was deleted above and must still be gone.
 wait_stay_gone "${delete_names[@]}" ${hand_name:+"${hand_name}"}
 echo "connected environment ${SPOKE_CLUSTER} has no smoke Instances left"
@@ -1176,4 +1365,5 @@ echo "restored:  ${restore_id}"
 echo "updated:   ${SPOKE_CLUSTER} in place, databases still Ready"
 echo "backup:    ${backup_id}"
 echo "alert:     ${alert_summary}"
+echo "data:      ${data_summary}"
 echo "hub smoke passed"

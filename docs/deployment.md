@@ -192,7 +192,7 @@ and the backup store are off. Use Connect an environment after it is up.
   `adapter.database.operator.enabled=false`. The in-cluster database is created
   by a hook, so `helm rollback` does not roll it back, and it has no
   NetworkPolicy.
-- A hub serves databases (MySQL and PostgreSQL), environments, backups, connections,
+- A hub serves databases (MySQL, PostgreSQL and MongoDB), environments, backups, connections,
   support, chat with the Claude and Cursor keys an Organization pastes, activity
   and metrics, which come
   from the readings each agent posts.
@@ -984,6 +984,7 @@ installs the release it carries without the checks.
 | Sign in ends at "Signing in did not finish" | The issuer's Google or GitHub connection is not turned on for the adapter's client, or the callback URL does not match `adapter.hub.publicURL`. A quick tunnel changes address when its pod restarts |
 | The MCP server lists no environments for an admin | Without `PDS_TEAM` it acts in the person's own Team. Set `PDS_TEAM` to the Team that holds them |
 | Staging or Prod stuck in Creating | Fewer than three schedulable nodes on the connected environment |
+| A MongoDB database stays in Creating | The environment lacks CPU or memory: a Dev member with backup needs about 1.3 CPU and 2Gi, and a 3 member set needs 3 schedulable nodes |
 | Scale refused | A backup is Pending or Running. One stuck in Pending blocks scaling until it is deleted with kubectl; the API has no backup delete |
 | No Sixta card on Connections | The `sixta` flag is off, which is the default, or the `connections` flag is. Set `adapter.features.sixta=true` and restart the adapter. `GET /api/features` shows the flag the console reads |
 | The Sixta card asks for a token instead of Enable | `SIXTA_PARTNER_CREDENTIAL` is not set on this control plane, so it is in paste mode. The `adapter listening` log line at start shows `sixta_partner_configured` |

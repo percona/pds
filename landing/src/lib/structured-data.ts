@@ -22,7 +22,7 @@ const software = {
   applicationCategory: "DeveloperApplication",
   operatingSystem: "Amazon EKS",
   description:
-    "Creates an Amazon EKS cluster in your AWS account and runs MySQL and PostgreSQL there from one command. Open source, in alpha.",
+    "Creates an Amazon EKS cluster in your AWS account and runs MySQL, PostgreSQL and MongoDB there from one command. Open source, in alpha.",
   publisher: { "@id": organizationId },
   codeRepository: githubUrl,
   license: "https://www.apache.org/licenses/LICENSE-2.0",
