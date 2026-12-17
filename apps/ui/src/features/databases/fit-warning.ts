@@ -1,4 +1,4 @@
-import { databasePods, fitsPods, withSpare } from "@/features/environments";
+import { databasePods, fitsPods, memberCpuMillis, withSpare } from "@/features/environments";
 import type { EnvironmentCapacity, NodeCapacity, NodeRoom, Pod } from "@/features/environments";
 import type { ProfileId } from "@/features/profiles";
 import type { DatabaseEngine } from "./types";
@@ -49,7 +49,10 @@ function newDatabasePods(input: FitInput): Pod[] {
       ? pod
       : {
           spread: pod.spread,
-          cpuMillis: input.cpuCores === undefined ? pod.cpuMillis : input.cpuCores * 1000,
+          cpuMillis:
+            input.cpuCores === undefined
+              ? pod.cpuMillis
+              : memberCpuMillis(input.engine, input.cpuCores),
           memoryMiB: input.memoryGb === undefined ? pod.memoryMiB : input.memoryGb * 1024,
         },
   );

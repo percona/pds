@@ -428,7 +428,7 @@ describe("Choose the size", () => {
     const headers = within(grid)
       .getAllByRole("columnheader")
       .map((cell) => cell.textContent);
-    expect(headers).toEqual(["Profile", "MySQL", "PostgreSQL"]);
+    expect(headers).toEqual(["Profile", "MySQL", "PostgreSQL", "MongoDB"]);
     const rows = within(grid).getAllByRole("row").slice(1);
     expect(rows.map((row) => within(row).getAllByRole("cell")[0].textContent)).toEqual([
       "Dev",
@@ -436,7 +436,7 @@ describe("Choose the size", () => {
       "Prod",
     ]);
     const planned = within(grid).getAllByLabelText(/databases planned$/);
-    expect(planned.map((cell) => cell.textContent)).toEqual(["0", "0", "0", "0", "0", "0"]);
+    expect(planned.map((cell) => cell.textContent)).toEqual(Array(9).fill("0"));
   });
 
   it("turns plus off when one more database would not fit", async () => {

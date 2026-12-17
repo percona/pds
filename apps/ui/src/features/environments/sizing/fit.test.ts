@@ -45,6 +45,12 @@ describe("what a database needs", () => {
     expect(databasePods("mysql", "staging", "db")).toHaveLength(3);
   });
 
+  it("adds 0.3 vCPU for each MongoDB member's backup agent", () => {
+    const pods = databasePods("mongodb", "dev", "db");
+
+    expect(pods).toEqual([{ cpuMillis: 1300, memoryMiB: 2048, spread: "db" }]);
+  });
+
   it("reserves 0.21 vCPU and 0.13 GiB for each replica of a PostgreSQL database's proxy", () => {
     const pods = databasePods("postgresql", "staging", "db");
     const proxies = pods.filter((pod) => !pod.spread);

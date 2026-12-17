@@ -16,6 +16,7 @@ export {
   databasePods,
   fitsCounts,
   fitsPods,
+  memberCpuMillis,
   planningRooms,
   platformShare,
   removedSentence,

@@ -31,6 +31,18 @@ const platformMemoryMiB = Math.round(2.28 * 1024);
 /** A PostgreSQL proxy replica reserves this much; a MySQL proxy reserves nothing. */
 const postgresqlProxy = { cpuMillis: 210, memoryMiB: Math.round(0.13 * 1024) };
 
+/**
+ * A MongoDB member also runs its backup agent: a Dev member with backup needs
+ * about 1.3 vCPU where the profile says 1, and the memory rounds to the same
+ * 2 GiB. It is not measured for the other profiles, so every member gets it.
+ */
+const mongodbBackupAgentCpuMillis = 300;
+
+/** What one member reserves of CPU: the cores asked for, plus its engine's sidecars. */
+export function memberCpuMillis(engine: DatabaseEngine, cpuCores: number): number {
+  return cpuCores * 1000 + (engine === "mongodb" ? mongodbBackupAgentCpuMillis : 0);
+}
+
 /** The share of a node's free room kept spare for uneven placement. */
 const spareShare = 0.1;
 
@@ -66,7 +78,7 @@ export function planningRooms(size: Pick<SizeChoice, "nodeType" | "nodeCount">):
 export function databasePods(engine: DatabaseEngine, profileId: ProfileId, key: string): Pod[] {
   const profile = findProfile(profileId);
   const members: Pod[] = Array.from({ length: profile.members }, () => ({
-    cpuMillis: profile.cpuCores * 1000,
+    cpuMillis: memberCpuMillis(engine, profile.cpuCores),
     memoryMiB: profile.memoryGb * 1024,
     spread: key,
   }));
