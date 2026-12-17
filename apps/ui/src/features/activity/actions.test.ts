@@ -34,6 +34,26 @@ describe("describeAction", () => {
     ]);
   });
 
+  it("labels every Sixta action", () => {
+    const labels = [
+      "sixta.enable",
+      "sixta.pause",
+      "sixta.resume",
+      "sixta.disable",
+      "sixta.paste",
+      "sixta.disconnect",
+    ].map((action) => describeAction(action).label);
+
+    expect(labels).toEqual([
+      "Enable Sixta",
+      "Pause Sixta",
+      "Resume Sixta",
+      "Disable Sixta",
+      "Connect Sixta",
+      "Disconnect Sixta",
+    ]);
+  });
+
   // An adapter newer than the UI must not render blank rows.
   it("falls back to the raw value for an action it does not know", () => {
     expect(describeAction("database.hibernate").label).toBe("database.hibernate");

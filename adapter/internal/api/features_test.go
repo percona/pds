@@ -331,7 +331,8 @@ func TestFeatureRoutePublishesEveryNameOnByDefault(t *testing.T) {
 	flags := decodeBody(t, rec)["flags"].(map[string]any)
 
 	for _, name := range features.Names() {
-		assert.Equal(t, true, flags[name], "%s should default on", name)
+		want := name != features.Sixta
+		assert.Equal(t, want, flags[name], "%s should default %v", name, want)
 	}
 }
 
@@ -411,6 +412,7 @@ func TestFeatureRouteWithoutAFlagSetServesTheWholeProduct(t *testing.T) {
 	flags := decodeBody(t, rec)["flags"].(map[string]any)
 
 	for _, name := range features.Names() {
-		assert.Equal(t, true, flags[name], "%s should be on", name)
+		want := name != features.Sixta
+		assert.Equal(t, want, flags[name], "%s should be %v", name, want)
 	}
 }

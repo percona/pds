@@ -7,6 +7,7 @@ import { useFeature } from "@/features/flags";
 import type { FeatureFlagName } from "@/features/flags";
 import { MetricsTab } from "@/features/monitoring";
 import type { MetricKind } from "@/features/monitoring";
+import { SixtaBlock } from "@/features/sixta";
 import type { Backup, Database } from "../types";
 import { BackupsTab } from "./backups-tab";
 import { ConnectSection } from "./connect-section";
@@ -147,6 +148,7 @@ function Overview({ database }: { database: Database }) {
       <section data-block="connect">
         <ConnectSection database={database} />
       </section>
+      <SixtaBlock databaseId={database.id} engine={database.engine} />
       <section data-block="health">
         <HealthTiles database={database} />
       </section>

@@ -15,6 +15,7 @@ export const featureFlagNames = [
   "metrics",
   "activity",
   "mcp",
+  "sixta",
 ] as const;
 
 export type FeatureFlagName = (typeof featureFlagNames)[number];

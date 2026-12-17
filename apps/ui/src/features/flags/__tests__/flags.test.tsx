@@ -49,6 +49,7 @@ describe("flag names", () => {
       "metrics",
       "activity",
       "mcp",
+      "sixta",
     ]);
   });
 
