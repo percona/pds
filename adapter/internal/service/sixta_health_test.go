@@ -55,7 +55,7 @@ func TestSixtaHealthCallsAskForTheHealthCheckWithWhatTheDatabaseIs(t *testing.T)
 	}, calls[0].Arguments)
 }
 
-func TestSixtaHealthCallsReadAMySQLVersionAndSendNoTransactionIDAge(t *testing.T) {
+func TestSixtaHealthCallsReadAMySQLVersionAndSendTheInnoDBStatusInPlaceOfTheTransactionIDAge(t *testing.T) {
 	in := &sixtainputs.Inputs{
 		Engine: "mysql", Read: sixtainputs.ReadHealth, Sizing: sixtainputs.Sizing{Members: 1, CPUCores: 1, MemoryGB: 2},
 		Outputs: []sixtainputs.Output{
@@ -70,7 +70,27 @@ func TestSixtaHealthCallsReadAMySQLVersionAndSendNoTransactionIDAge(t *testing.T
 	assert.Equal(t, "8.0", calls[0].Arguments["version"])
 	assert.Equal(t, "mysql", calls[0].Arguments["engine"])
 	assert.NotContains(t, calls[0].Arguments, "transaction_id_age")
-	assert.NotContains(t, calls[0].Arguments, "innodb_status", "nothing is sent that the health check was not asked for")
+	assert.Equal(t, "section\tline\nLOG\tx\n", calls[0].Arguments["innodb_status"])
+}
+
+func TestSixtaHealthCallsSendNoInnoDBStatusWithoutItsLines(t *testing.T) {
+	statuses := map[string]sixtainputs.Output{
+		"failed":      {Name: sixtainputs.OutputInnoDBStatus, Status: sixtainputs.StatusError, Reason: "The status could not be read."},
+		"header only": {Name: sixtainputs.OutputInnoDBStatus, Status: sixtainputs.StatusOK, Text: "section\tline\n"},
+	}
+	for name, status := range statuses {
+		t.Run(name, func(t *testing.T) {
+			in := &sixtainputs.Inputs{
+				Engine: "mysql", Read: sixtainputs.ReadHealth,
+				Outputs: []sixtainputs.Output{settingsOutput(mysqlSettingsText), status},
+			}
+
+			calls := service.SixtaHealthCalls(in)
+
+			require.Len(t, calls, 1)
+			assert.NotContains(t, calls[0].Arguments, "innodb_status")
+		})
+	}
 }
 
 func TestSixtaHealthCallsAreMixedWhenNoWorkloadIsRecorded(t *testing.T) {

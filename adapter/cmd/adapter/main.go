@@ -357,7 +357,7 @@ func newSixtaService(cfg config.Config, state *store.Lazy, activity *service.Act
 	}
 
 	return service.NewSixta(state.Sixta(), client, activity, service.SixtaOptions{
-		Partner: cfg.SixtaPartnerConfigured(), PurgeReads: state.SixtaReads().DeleteOrganization,
+		Partner: cfg.SixtaPartnerConfigured(), Install: cfg.SixtaInstall(), PurgeReads: state.SixtaReads().DeleteOrganization,
 	}), nil
 }
 

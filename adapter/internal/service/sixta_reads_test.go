@@ -339,6 +339,38 @@ func TestSixtaReadsAnErrorOnTheSecondCallOfADigestStoresNothing(t *testing.T) {
 	assert.Empty(t, w.lines(t))
 }
 
+func TestSixtaReadsACallTheToolRefusesLeavesTheRestOfTheDigest(t *testing.T) {
+	w := newReadsWorld(t)
+	w.fake.OnTool("sixta_workload", func(sixtatest.Call) sixtatest.Reply { return answer(day(9), "w", "info", finding("w", "info")) })
+	w.fake.OnTool("sixta_index_review", func(sixtatest.Call) sixtatest.Reply {
+		return sixtatest.Reply{ToolErrorCode: "unrecognized_input", Message: "the export has no rows"}
+	})
+
+	require.NoError(t, w.pipeline.Record(w.ctx, collection(sixtainputs.ReadDigest, "h\n")))
+
+	assert.Len(t, w.fake.Calls(), 2)
+	got := w.latest(t, readsTeam)
+	require.Len(t, got.Reads, 1)
+	assert.Equal(t, 1, got.Reads[0].FindingCount)
+	assert.Equal(t, "w", got.Reads[0].Report)
+	assert.Equal(t, []string{"Sixta: daily read, 1 finding (info)"}, w.lines(t))
+}
+
+func TestSixtaReadsADigestWhoseEveryCallIsRefusedStoresNothing(t *testing.T) {
+	w := newReadsWorld(t)
+	refuse := func(sixtatest.Call) sixtatest.Reply {
+		return sixtatest.Reply{ToolErrorCode: "invalid_input", Message: "no"}
+	}
+	w.fake.OnTool("sixta_workload", refuse)
+	w.fake.OnTool("sixta_index_review", refuse)
+
+	err := w.pipeline.Record(w.ctx, collection(sixtainputs.ReadDigest, "h\n"))
+
+	require.ErrorIs(t, err, sixta.ErrInvalidInput)
+	assert.Zero(t, w.reads.Count())
+	assert.Empty(t, w.lines(t))
+}
+
 func TestSixtaReadsARefusedTokenDisablesTheConnectionAndDeletesTheReadsButNotTheHistory(t *testing.T) {
 	w := newReadsWorld(t)
 	w.fake.OnTool("sixta_health_check", func(sixtatest.Call) sixtatest.Reply {
@@ -452,7 +484,9 @@ func TestSixtaReadsKeepTheAllowanceAndSayWhenAReadRanWithoutSynthesis(t *testing
 	w := newReadsWorld(t)
 	resets := time.Date(2027, 1, 1, 0, 0, 0, 0, time.UTC)
 	reply := answer(day(9), "Findings only.", "warning", finding("a", "warning"))
-	reply.Result.Allowance = &sixta.Allowance{Used: 30, Limit: 30, ResetsAt: resets, TalkToSixtaURL: "https://sixta.example/talk"}
+	reply.Result.Allowance = &sixta.Allowance{
+		Used: 30, Limit: 30, ResetsAt: resets, TalkToSixtaURL: "https://sixta.example/talk", Synthesis: sixta.SynthesisExhausted,
+	}
 	w.fake.OnTool("sixta_health_check", func(sixtatest.Call) sixtatest.Reply { return reply })
 
 	require.NoError(t, w.pipeline.Record(w.ctx, collection(sixtainputs.ReadDiagnose, "h\n")))
@@ -477,7 +511,9 @@ func TestSixtaReadsStoreAndServeNoStatementOrLinkThatIsNotSafeToOffer(t *testing
 	safe := finding("b", "info")
 	safe.SQL = "CREATE INDEX idx_b ON public.orders (b)"
 	reply := answer(day(9), "Findings only.", "warning", unsafe, safe)
-	reply.Result.Allowance = &sixta.Allowance{Used: 30, Limit: 30, ResetsAt: day(20), TalkToSixtaURL: "javascript:alert(1)"}
+	reply.Result.Allowance = &sixta.Allowance{
+		Used: 30, Limit: 30, ResetsAt: day(20), TalkToSixtaURL: "javascript:alert(1)", Synthesis: sixta.SynthesisExhausted,
+	}
 	w.fake.OnTool("sixta_health_check", func(sixtatest.Call) sixtatest.Reply { return reply })
 
 	require.NoError(t, w.pipeline.Record(w.ctx, collection(sixtainputs.ReadHealth, "h\n")))

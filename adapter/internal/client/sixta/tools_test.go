@@ -60,6 +60,7 @@ func TestCallToolDecodesTheStructuredResult(t *testing.T) {
 	require.NotNil(t, got.Allowance)
 	assert.Equal(t, 12, got.Allowance.Used)
 	assert.Equal(t, 30, got.Allowance.Limit)
+	assert.Equal(t, sixta.SynthesisOK, got.Allowance.Synthesis)
 	assert.NotEmpty(t, got.Allowance.TalkToSixtaURL)
 	assert.False(t, got.Allowance.ResetsAt.IsZero())
 }
@@ -137,6 +138,43 @@ func TestCallToolMapsEveryFailureToATypedOutcome(t *testing.T) {
 			assert.NotContains(t, err.Error(), c.org.Token)
 		})
 	}
+}
+
+func TestCallToolMarksOnlyARefusalByTheToolAsAToolError(t *testing.T) {
+	tests := []struct {
+		name  string
+		reply sixtatest.Reply
+		want  bool
+	}{
+		{"tool error", sixtatest.Reply{ToolErrorCode: "unrecognized_input", Message: "no rows"}, true},
+		{"refused token", sixtatest.Reply{Status: http.StatusUnauthorized}, false},
+		{"rate limited", sixtatest.Reply{Status: http.StatusTooManyRequests}, false},
+		{"server error", sixtatest.Reply{Status: http.StatusInternalServerError}, false},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			c := newConnected(t)
+			c.fake.OnTool("sixta_health_check", func(sixtatest.Call) sixtatest.Reply { return tt.reply })
+
+			_, err := c.call(t, sixta.ToolCall{Name: "sixta_health_check"})
+
+			require.Error(t, err)
+			assert.Equal(t, tt.want, sixta.IsToolError(err))
+		})
+	}
+}
+
+func TestCallToolKeepsTheCodeOfAToolError(t *testing.T) {
+	c := newConnected(t)
+	c.fake.OnTool("sixta_health_check", func(sixtatest.Call) sixtatest.Reply {
+		return sixtatest.Reply{ToolErrorCode: "unrecognized_input", Message: "no rows"}
+	})
+
+	_, err := c.call(t, sixta.ToolCall{Name: "sixta_health_check"})
+
+	var got *sixta.Error
+	require.ErrorAs(t, err, &got)
+	assert.Equal(t, "unrecognized_input", got.Code)
 }
 
 func TestCallToolReportsARefusedTokenAsInvalid(t *testing.T) {

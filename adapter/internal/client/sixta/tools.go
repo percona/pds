@@ -80,7 +80,24 @@ type Allowance struct {
 	ResetsAt time.Time `json:"resets_at"`
 	// TalkToSixtaURL is Sixta's own link for more reads.
 	TalkToSixtaURL string `json:"talk_to_sixta_url"`
+	// Synthesis says what this call did about the written diagnosis. Only
+	// SynthesisExhausted means the month's allowance is spent: the call that uses
+	// the last of it is a full read with Used equal to Limit, so the counts alone
+	// cannot tell.
+	Synthesis string `json:"synthesis"`
 }
+
+// Values of Allowance.Synthesis.
+const (
+	// SynthesisOK means the written diagnosis is in this result.
+	SynthesisOK = "ok"
+	// SynthesisExhausted means the month's allowance is spent, so the result has
+	// no written diagnosis until it resets.
+	SynthesisExhausted = "exhausted"
+	// SynthesisUnavailable means Sixta could not write one this time. It does
+	// not count against the allowance.
+	SynthesisUnavailable = "unavailable"
+)
 
 // toolErrorPayloadTooLarge is the code of a tool error for an oversized
 // payload, as opposed to a malformed one.
@@ -242,7 +259,10 @@ func decodeToolResult(op, token string, raw []byte) (*Result, error) {
 			kind = ErrTooLarge
 		}
 
-		return nil, &Error{Op: op, Status: http.StatusOK, Message: cleanMessage(message, token), kind: kind}
+		return nil, &Error{
+			Op: op, Status: http.StatusOK, Message: cleanMessage(message, token),
+			ToolError: true, Code: cleanMessage(detail.Code, token), kind: kind,
+		}
 	case len(resp.Result.StructuredContent) == 0 || string(resp.Result.StructuredContent) == "null":
 		return nil, fmt.Errorf("sixta: %s: %w: no structured content", op, ErrBadResponse)
 	}

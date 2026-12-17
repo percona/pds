@@ -36,7 +36,7 @@ func TestTheDiagnosePlanCallsSixtaWithTheSymptomAndTheSeries(t *testing.T) {
 
 	require.Len(t, calls, 1)
 	assert.Equal(t, "sixta_diagnose", calls[0].Name)
-	assert.Equal(t, map[string]any{"symptom": "Alert disk_used", "diagnostics": "time\tcpu_percent\n"}, calls[0].Arguments)
+	assert.Equal(t, map[string]any{"engine": "postgresql", "symptom": "Alert disk_used", "diagnostics": "time\tcpu_percent\n"}, calls[0].Arguments)
 }
 
 func TestTheDiagnosePlanSendsTheSymptomAloneWhenThereAreNoSeries(t *testing.T) {
@@ -53,7 +53,7 @@ func TestTheDiagnosePlanSendsTheSymptomAloneWhenThereAreNoSeries(t *testing.T) {
 			calls := service.SixtaDiagnoseCalls(in)
 
 			require.Len(t, calls, 1)
-			assert.Equal(t, map[string]any{"symptom": "Alert disk_used"}, calls[0].Arguments)
+			assert.Equal(t, map[string]any{"engine": "postgresql", "symptom": "Alert disk_used"}, calls[0].Arguments)
 		})
 	}
 }
@@ -63,6 +63,25 @@ func TestTheDiagnosePlanMakesNoCallWithoutASymptom(t *testing.T) {
 	assert.Empty(t, service.SixtaDiagnoseCalls(diagnoseInputs(okOutput(sixtainputs.OutputSymptom, " \n"))))
 	assert.Empty(t, service.SixtaDiagnoseCalls(diagnoseInputs(sixtainputs.Output{Name: sixtainputs.OutputSymptom, Status: sixtainputs.StatusError})))
 	assert.Empty(t, service.SixtaDiagnoseCalls(nil))
+}
+
+func TestTheDiagnosePlanNamesAMySQLEngine(t *testing.T) {
+	in := diagnoseInputs(okOutput(sixtainputs.OutputSymptom, "Alert disk_used"))
+	in.Engine = "mysql"
+
+	calls := service.SixtaDiagnoseCalls(in)
+
+	require.Len(t, calls, 1)
+	assert.Equal(t, "mysql", calls[0].Arguments["engine"])
+}
+
+func TestTheDiagnosePlanMakesNoCallForAnEngineSixtaDoesNotRead(t *testing.T) {
+	for _, name := range []string{"mongodb", ""} {
+		in := diagnoseInputs(okOutput(sixtainputs.OutputSymptom, "Alert disk_used"))
+		in.Engine = name
+
+		assert.Empty(t, service.SixtaDiagnoseCalls(in), name)
+	}
 }
 
 func TestTheDiagnosePlanCutsASymptomOverTheLimit(t *testing.T) {
@@ -233,6 +252,7 @@ func TestAnAlertDiagnosisIsStoredAsTheAlertReadWithItsHistoryLine(t *testing.T) 
 	assert.Equal(t, w.token, calls[0].Token)
 	assert.Contains(t, calls[0].Arguments["symptom"], "Alert disk_used (warning) on orders-pg-db-0")
 	assert.Equal(t, "time\tstorage_percent\n2026-12-09T09:00:00Z\t88.00\n", calls[0].Arguments["diagnostics"])
+	assert.Equal(t, "postgresql", calls[0].Arguments["engine"])
 	assert.Equal(t, map[string]string{"event": "alert", "environment": "spoke-a", "database": readsDatabase}, calls[0].Meta)
 
 	got := w.latest(t, readsTeam)
@@ -264,7 +284,9 @@ func TestADiagnosisWithNoFullReadsLeftIsStoredWithItsFindingsAndWhenFullReadsRes
 	w := newDiagnoseWorld(t)
 	resumes := time.Date(2027, 1, 1, 0, 0, 0, 0, time.UTC)
 	w.fake.OnTool("sixta_diagnose", func(sixtatest.Call) sixtatest.Reply {
-		return diagnosis(&sixta.Allowance{Used: 30, Limit: 30, ResetsAt: resumes, TalkToSixtaURL: "https://sixta.example/talk"}, "",
+		return diagnosis(&sixta.Allowance{
+			Used: 30, Limit: 30, ResetsAt: resumes, TalkToSixtaURL: "https://sixta.example/talk", Synthesis: sixta.SynthesisExhausted,
+		}, "",
 			finding("disk_filling", "warning"))
 	})
 
@@ -285,7 +307,7 @@ func TestADiagnosisWithNoFullReadsLeftIsStoredWithItsFindingsAndWhenFullReadsRes
 func TestADiagnosisSixtaCouldNotSynthesiseIsStoredWithoutAReport(t *testing.T) {
 	w := newDiagnoseWorld(t)
 	w.fake.OnTool("sixta_diagnose", func(sixtatest.Call) sixtatest.Reply {
-		return diagnosis(&sixta.Allowance{Used: 3, Limit: 30}, "", finding("disk_filling", "warning"))
+		return diagnosis(&sixta.Allowance{Used: 3, Limit: 30, Synthesis: sixta.SynthesisUnavailable}, "", finding("disk_filling", "warning"))
 	})
 
 	collections := w.fire(t)
@@ -295,7 +317,26 @@ func TestADiagnosisSixtaCouldNotSynthesiseIsStoredWithoutAReport(t *testing.T) {
 	got := w.latest(t, readsTeam)
 	require.Len(t, got.Reads, 1)
 	assert.Empty(t, got.Reads[0].Report)
+	assert.Nil(t, got.Reads[0].ResumesAt, "nothing ran out, so nothing resumes")
 	require.Len(t, got.Findings, 1)
+}
+
+func TestTheDiagnosisThatUsesTheLastOfTheAllowanceIsAFullRead(t *testing.T) {
+	w := newDiagnoseWorld(t)
+	w.fake.OnTool("sixta_diagnose", func(sixtatest.Call) sixtatest.Reply {
+		return diagnosis(&sixta.Allowance{Used: 30, Limit: 30, Synthesis: sixta.SynthesisOK}, "The data volume is filling.",
+			finding("diagnose.synthesis", "warning"))
+	})
+
+	collections := w.fire(t)
+	require.Len(t, collections, 1)
+	require.NoError(t, w.pipeline.Record(w.ctx, collections[0]))
+
+	got := w.latest(t, readsTeam)
+	require.Len(t, got.Reads, 1)
+	assert.True(t, got.Reads[0].Synthesis)
+	assert.Nil(t, got.Reads[0].ResumesAt)
+	assert.Equal(t, "The data volume is filling.", got.Reads[0].Report)
 }
 
 func TestAFailedDiagnosisKeepsTheLastFindingsAndShowsNoError(t *testing.T) {

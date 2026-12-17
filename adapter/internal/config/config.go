@@ -410,6 +410,17 @@ func (c Config) HubInventoryConfigMap() string {
 // organizations itself. Without it an admin pastes a token.
 func (c Config) SixtaPartnerConfigured() bool { return c.SixtaPartnerCredential != "" }
 
+// SixtaInstall names this install to Sixta: the host of HUB_PUBLIC_URL, such as
+// pds.example.com. Empty when the URL is unset or names no host.
+func (c Config) SixtaInstall() string {
+	u, err := url.Parse(strings.TrimSpace(c.HubPublicURL))
+	if err != nil {
+		return ""
+	}
+
+	return strings.ToLower(u.Host)
+}
+
 // HubEnabled reports whether this process is the multi-environment hub.
 func (c Config) HubEnabled() bool {
 	return strings.TrimSpace(c.HubGitDir) != "" || c.HubGitHubConfigured()

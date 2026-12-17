@@ -59,8 +59,21 @@ type Error struct {
 	Message string
 	// RetryAfter is the 429 hint. Zero when absent or unreadable.
 	RetryAfter time.Duration
+	// ToolError is true for a call the tool itself refused: a 200 whose result
+	// has isError. It is about that one call, not the organization.
+	ToolError bool
+	// Code is a tool error's own code, such as invalid_input. Empty otherwise.
+	Code string
 
 	kind error
+}
+
+// IsToolError reports whether err is a call the tool itself refused, as opposed
+// to a refused token, a paused organization, a rate limit or an outage.
+func IsToolError(err error) bool {
+	var e *Error
+
+	return errors.As(err, &e) && e.ToolError
 }
 
 // Error implements error.

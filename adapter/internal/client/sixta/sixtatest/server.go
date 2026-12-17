@@ -220,6 +220,7 @@ func HealthCheck() sixta.Result {
 			Limit:          30,
 			ResetsAt:       time.Date(2027, 1, 1, 0, 0, 0, 0, time.UTC),
 			TalkToSixtaURL: "https://sixta.example/talk-to-sixta",
+			Synthesis:      sixta.SynthesisOK,
 		},
 	}
 }

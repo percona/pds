@@ -271,12 +271,12 @@ func (r *SixtaReads) Record(ctx context.Context, c hub.SixtaCollection) error {
 }
 
 // ask runs the plan's calls and merges what they answer. Sixta refusing the
-// payload as too large earns one more try with half the rows.
+// payload as too large earns one more try of the whole plan with half the rows.
 func (r *SixtaReads) ask(
 	ctx context.Context, organization uint, plan SixtaCalls, inputs *sixtainputs.Inputs, meta map[string]string,
 ) (sixtaAnswer, error) {
 	for attempt := 0; ; attempt++ {
-		answer, err := r.callAll(ctx, organization, plan(inputs), meta)
+		answer, err := r.callAll(ctx, organization, plan(inputs), meta, attempt == 0)
 		if errors.Is(err, sixta.ErrTooLarge) && attempt == 0 {
 			inputs.Halve()
 
@@ -287,20 +287,44 @@ func (r *SixtaReads) ask(
 	}
 }
 
-func (r *SixtaReads) callAll(ctx context.Context, organization uint, calls []sixta.ToolCall, meta map[string]string) (sixtaAnswer, error) {
+// callAll makes every call of a plan. A call the tool itself refuses is logged
+// and left out, and the read keeps what the other calls answered: one refused
+// call does not cost a digest its other findings. The read fails only when no
+// call answered, or on an answer about the whole organization (a refused token,
+// a pause, a rate limit, an outage), which the next call would get too. While
+// halving is still to come, a payload Sixta calls too large fails the read so
+// the whole plan is tried again with fewer rows.
+func (r *SixtaReads) callAll(
+	ctx context.Context, organization uint, calls []sixta.ToolCall, meta map[string]string, halveTooLarge bool,
+) (sixtaAnswer, error) {
 	if len(calls) == 0 {
 		return sixtaAnswer{}, errSixtaNothingToRead
 	}
 
 	var answer sixtaAnswer
+	var refused error
+	answered := 0
 	for _, call := range calls {
 		call.Meta = mergeMeta(call.Meta, meta)
 
 		result, err := r.connect.CallTool(ctx, organization, call)
-		if err != nil {
+		switch {
+		case err == nil:
+			answer.add(result)
+			answered++
+		case halveTooLarge && errors.Is(err, sixta.ErrTooLarge):
+			return sixtaAnswer{}, err
+		case sixta.IsToolError(err):
+			log.FromContext(ctx).Warn("sixta refused one call of a read, the others are kept", "tool", call.Name, "error", err)
+			if refused == nil {
+				refused = err
+			}
+		default:
 			return sixtaAnswer{}, err
 		}
-		answer.add(result)
+	}
+	if answered == 0 {
+		return sixtaAnswer{}, refused
 	}
 
 	return answer, nil
@@ -400,7 +424,7 @@ func (r *SixtaReads) row(ctx context.Context, team, organization uint, databaseI
 		Severity: a.severity, FindingCount: len(a.findings), ReadAt: readAt, Report: strings.Join(a.reports, "\n\n"),
 		Findings: string(findings), FirstSeen: string(firstSeen),
 	}
-	if al := a.allowance; al != nil && al.Used >= al.Limit {
+	if al := a.allowance; al != nil && al.Synthesis == sixta.SynthesisExhausted {
 		row.WithoutSynthesis, row.TalkToSixtaURL = true, al.TalkToSixtaURL
 		if !al.ResetsAt.IsZero() {
 			resets := al.ResetsAt.UTC()

@@ -1454,7 +1454,7 @@ failed records the error, which never holds a token.
 
 | Control | Mode | What it does |
 |---------|------|--------------|
-| Enable | partner | Creates a Sixta organization named after the PDS Organization, with its id as the external id, and stores the token it returns sealed. Refused while the connection is enabled or paused. A Sixta organization whose token could not be stored is revoked again |
+| Enable | partner | Creates a Sixta organization named after the PDS Organization, with the install and the Organization's id as the external id (the host of `HUB_PUBLIC_URL` and the id, such as `pds.example.com/7`, so two installs on one partner credential never share one), and stores the token it returns sealed. Refused while the connection is enabled or paused. A Sixta organization whose token could not be stored is revoked again |
 | Pause | partner | Tells Sixta, then moves the state to `paused`. No event queues a read while paused, and what was found stays. Sixta answers a paused organization's calls with a conflict |
 | Resume | partner | Tells Sixta, then moves the state back to `enabled` |
 | Disable | partner | Revokes the Sixta organization, which deletes what Sixta holds, then deletes the reads PDS stored, then moves the state to `disabled` and drops the sealed token. History lines stay. A Sixta that no longer knows the organization counts as revoked. Enable starts it again |
@@ -1479,7 +1479,7 @@ outstanding item for a database and read.
 |-------|-------------|----------------|---------------|
 | Health check | A database that PDS created, scaled or restored becomes Ready | Settings, and on PostgreSQL the transaction ID age; on MySQL the InnoDB status sections | `sixta_health_check` |
 | Daily digest | 09:00 in the environment's time zone, for each busy database | Settings, table statistics, statement statistics and catalog definitions | `sixta_health_check`, `sixta_analyze_workload`, `sixta_review_indexes`, `sixta_detect_n_plus_one` |
-| Alert diagnosis | An alert on the database starts firing, and once more if it is still firing an hour later | Nothing from the database. The agent reads the last hour of the database's monitoring series | `sixta_diagnose` |
+| Alert diagnosis | An alert on the database starts firing, and once more if it is still firing an hour later | Nothing from the database. The agent reads the last hour of the database's monitoring series, and the call names the engine, which Sixta requires | `sixta_diagnose` |
 
 **Health check.** The API handlers that create, scale and restore a database
 tell `service.SixtaHealth` that PDS changed it, whoever asked: the console, the
@@ -1567,8 +1567,8 @@ Named fields only, chosen by fixed queries. Each is an output of the envelope in
 No row value, no literal in a statement and no credential leaves. Names of
 schemas, tables, columns and indexes do, because the findings are about them.
 Every call also carries `_meta.pds` with the event, the environment and the
-database id, and Enable sends the Organization's name and id to Sixta's partner
-API.
+database id, and Enable sends the Organization's name, and the install and
+Organization id as the external id, to Sixta's partner API.
 
 Rules the collectors keep:
 
@@ -1649,7 +1649,8 @@ logged and never shown, and the last stored read stays.
 | 429 | Skips the read. Nothing retries on Sixta's `Retry-After` |
 | 5xx, no answer, a timeout | Skips the read |
 | Payload too large | Tries once with half the rows, then skips it |
-| Rejected input, a tool error, a body it cannot use | Skips the read |
+| A tool error on one call of a read | Leaves that call out and keeps what the other calls answered. A read whose every call is refused is skipped |
+| Rejected input, a body it cannot use | Skips the read |
 
 A partner call that fails answers 502: one sentence for a Sixta that did not
 answer and another for one that said no. What Sixta said goes to the log with
@@ -1657,10 +1658,13 @@ the request id and never to the customer.
 
 Every result may carry the organization's allowance of full reads for the
 month. The control plane keeps the latest on the connection, and the card shows
-"Sixta reads: 12 of 30 this month". `synthesis` is not a field Sixta sends:
-the connection status derives it as `used < limit`, and a stored read is marked
-without synthesis when the last allowance of its calls had `used` at or above
-`limit`. That read then carries `resumesAt` and Sixta's own link
+"Sixta reads: 12 of 30 this month". The connection status derives its
+`synthesis` as `used < limit`, whether full reads remain. A stored read is marked without
+synthesis only when the last allowance of its calls has Sixta's own
+`synthesis` set to `exhausted`. The call that uses the last of the allowance is a full
+read with `used` equal to `limit`, so the counts alone would mislabel it, and
+`unavailable` (Sixta could not write one this time) is not a spent allowance.
+That read then carries `resumesAt` and Sixta's own link
 (`talkToSixtaUrl`), and the database page shows one line on an alert finding
 saying when full reads resume. The link is followed only when it is https. PDS
 never shows a price.
@@ -1692,7 +1696,7 @@ setting finding shows the recommendation with no statement.
 
 - **The wire contract with Sixta is not confirmed.** The partner API routes, the
   tool names and arguments, the result fields, the error shapes (401, 409
-  `org_paused`, 429) and the `allowance` field are read from Sixta's draft
+  `org_paused`, 429) and the `allowance` field follow Sixta's final
   integration guide. They are exercised against the fake Connect in
   `client/sixta/sixtatest` and not yet against Sixta's sandbox. A difference on
   Sixta's side is a change in `adapter/internal/client/sixta` and in the plans

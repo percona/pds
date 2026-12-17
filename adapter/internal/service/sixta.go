@@ -71,6 +71,12 @@ type SixtaStore interface {
 type SixtaOptions struct {
 	// Partner is whether this control plane holds the partner credential.
 	Partner bool
+	// Install names this PDS install in the external id of each Sixta
+	// organization it creates. Sixta holds one active organization per external
+	// id and partner credential, so two installs sharing a credential would
+	// otherwise collide on the same Organization number. Empty sends the number
+	// alone.
+	Install string
 	// PurgeReads deletes what PDS stored from Sixta's reads for the
 	// Organization. Nil until reads are stored.
 	PurgeReads func(ctx context.Context, organization uint) error
@@ -190,7 +196,7 @@ func (s *Sixta) enable(ctx context.Context, scope auth.Scope) error {
 		name = "Organization " + strconv.FormatUint(uint64(scope.OrganizationID), 10)
 	}
 	created, err := s.client.CreateOrganization(ctx, sixta.CreateOrganizationInput{
-		Name: name, ExternalID: strconv.FormatUint(uint64(scope.OrganizationID), 10),
+		Name: name, ExternalID: sixtaExternalID(s.opts.Install, scope.OrganizationID),
 	})
 	if err != nil {
 		return partnerError(err)
@@ -208,6 +214,17 @@ func (s *Sixta) enable(ctx context.Context, scope auth.Scope) error {
 	}
 
 	return nil
+}
+
+// sixtaExternalID is the external id of an Organization's Sixta organization:
+// the install and the Organization's number, such as pds.example.com/7.
+func sixtaExternalID(install string, organization uint) string {
+	number := strconv.FormatUint(uint64(organization), 10)
+	if install == "" {
+		return number
+	}
+
+	return install + "/" + number
 }
 
 // Pause stops events for the Organization and keeps what was found. Sixta

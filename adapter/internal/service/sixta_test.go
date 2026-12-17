@@ -208,6 +208,19 @@ func TestSixtaEnableRevokesTheSurplusOrganizationWhenAnotherClickWonTheRace(t *t
 	assert.Equal(t, sixtatest.StatusRevoked, w.fake.OrganizationStatus("org_1"), "the organization that lost is not left running")
 }
 
+func TestSixtaEnableNamesTheInstallInTheExternalID(t *testing.T) {
+	w := newSixtaWorld(t, true)
+	client, err := sixta.New(sixta.Options{BaseURL: w.fake.URL, PartnerCredential: sixtatest.PartnerCredential})
+	require.NoError(t, err)
+	svc := service.NewSixta(w.rows, client, w.events, service.SixtaOptions{Partner: true, Install: "pds.example.com"})
+
+	require.NoError(t, svc.Enable(w.ctx, sixtaAdmin))
+
+	requests := w.fake.PartnerRequests()
+	require.Len(t, requests, 1)
+	assert.Contains(t, requests[0].Body, `"external_id":"pds.example.com/7"`)
+}
+
 func TestSixtaEnableNeedsAPartnerCredential(t *testing.T) {
 	w := newSixtaWorld(t, false)
 

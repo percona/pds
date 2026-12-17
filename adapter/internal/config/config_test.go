@@ -733,6 +733,17 @@ func TestLoadSixtaHasNoPartnerCredentialByDefault(t *testing.T) {
 	assert.False(t, got.SixtaPartnerConfigured())
 }
 
+func TestSixtaInstallIsTheHostOfThePublicURL(t *testing.T) {
+	cases := map[string]string{
+		"https://PDS.example.com/":        "pds.example.com",
+		" https://hub.example:8443/base ": "hub.example:8443",
+		"":                                "",
+	}
+	for raw, want := range cases {
+		assert.Equal(t, want, config.Config{HubPublicURL: raw}.SixtaInstall(), raw)
+	}
+}
+
 func TestLoadGitHubOrgRequiresToken(t *testing.T) {
 	clearEnv(t)
 	t.Setenv("HUB_GITHUB_ORG", "percona-cloud")

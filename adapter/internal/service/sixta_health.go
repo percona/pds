@@ -29,6 +29,7 @@ const (
 	sixtaArgWorkload    = "workload"
 	sixtaArgSettings    = "settings"
 	sixtaArgTxIDAge     = "transaction_id_age"
+	sixtaArgInnoDB      = "innodb_status"
 	sixtaWorkloadMixed  = "mixed"
 	sixtaVersionSetting = "version"
 	sixtaPGVersion      = "server_version"
@@ -38,7 +39,8 @@ var sixtaVersion = regexp.MustCompile(`^(\d+)\.(\d+)`)
 
 // SixtaHealthCalls is the plan of the health check. It names what a database is
 // (its engine, version and per-member size), how it is set up (the settings the
-// agent read) and, on PostgreSQL, how close its transaction IDs are to wrapping.
+// agent read) and, on PostgreSQL, how close its transaction IDs are to wrapping,
+// or on MySQL, the InnoDB status lines beside the settings.
 // PDS records no workload for a database, so it says mixed. Anything it does
 // not know is left out rather than guessed. Without the settings there is
 // nothing to check, and no call is made.
@@ -67,8 +69,19 @@ func SixtaHealthCalls(in *sixtainputs.Inputs) []sixta.ToolCall {
 			args[sixtaArgTxIDAge] = age
 		}
 	}
+	if in.Engine == sixtainputs.EngineMySQL {
+		if status, ok := sixtaOutput(in, sixtainputs.OutputInnoDBStatus); ok && sixtaHasRows(status) {
+			args[sixtaArgInnoDB] = status
+		}
+	}
 
 	return []sixta.ToolCall{{Name: SixtaToolHealthCheck, Arguments: args}}
+}
+
+// sixtaHasRows reports whether a table has a row under its header. A header
+// alone tells Sixta nothing, so it is not sent.
+func sixtaHasRows(table string) bool {
+	return strings.Contains(strings.Trim(table, "\n"), "\n")
 }
 
 // sixtaOutput is the text of a named output that was collected.

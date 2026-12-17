@@ -17,8 +17,9 @@ const PartnerPath = "/partner/v1/organizations"
 type CreateOrganizationInput struct {
 	// Name is the PDS Organization's name.
 	Name string
-	// ExternalID is the PDS Organization's id, so Sixta's side can be matched
-	// back to it. Optional.
+	// ExternalID names the PDS install and Organization, so Sixta's side can be
+	// matched back to it. Sixta holds one active or paused organization per
+	// external id, and answers a second create with a conflict. Optional.
 	ExternalID string
 }
 
