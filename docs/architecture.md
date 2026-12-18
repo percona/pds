@@ -979,6 +979,18 @@ connected one. `internal/managed` holds the create run, and
   nothing compares them: change both together. `managed.VCPUsPerNode` holds
   each type's vCPUs for the preflight and a test requires one for every listed
   type.
+  Capacity type is the third stored field, `capacity_type` (answered as
+  `capacityType`, `ON_DEMAND` or `SPOT`, EKS's own names). A request may name it,
+  a create that does not builds on-demand nodes, the column default makes every
+  earlier environment on-demand, and any other value is refused with a 400. It
+  reaches the stack as `NodeCapacityType`, and the template sets `CapacityType` on
+  the node group only for Spot (`Fn::If` with `AWS::NoValue`), because EKS
+  replaces a node group whose capacity type changes and an on-demand stack must
+  render exactly as it did before. A Kubernetes upgrade never names the
+  parameter, so the stack keeps it. The node group keeps the one chosen instance
+  type, so a Spot group has no second type to fall back on when AWS reclaims
+  capacity. The offering check does not know about capacity type, so a type that
+  is offered On-Demand but never as Spot in a region fails in the stack.
 - **Stack.** `internal/managed/templates/network_cluster.yaml` is embedded and
   run only through the connection's service role: a dedicated VPC, an EKS
   cluster with `authenticationMode` API, no creator admin rights and a private
@@ -998,8 +1010,9 @@ connected one. `internal/managed` holds the create run, and
   also runs a best-effort preflight: a Region the account has not enabled, or a
   Service Quotas limit below what one environment takes (the VPC, internet
   gateway, NAT gateway and Elastic IP quotas, and the stored node count times the
-  node type's vCPUs for the On-Demand Standard vCPU quota), fails the step before
-  anything exists. A read that fails, or a role that cannot be assumed, never blocks the run, and a limit is compared with what
+  node type's vCPUs for the On-Demand Standard vCPU quota, or the Spot quota
+  `L-34B43A08`, "All Standard (A, C, D, H, I, M, R, T, Z) Spot Instance Requests",
+  for a Spot environment), fails the step before anything exists. A read that fails, or a role that cannot be assumed, never blocks the run, and a limit is compared with what
   one environment needs and not with what the account already uses.
 - **Worker.** Every replica claims create runs under a lease and sweeps once a
   minute: it closes the Access window of a run that is no longer live, resumes
@@ -1159,7 +1172,12 @@ list (`sizing/node-specs.ts`) and a node count from 3 to 12, and any edit there
 makes the size Custom, even one that lands on Small, Medium or Large. Create sends
 `nodeType` and `nodeCount`, and the control plane checks both again. The vCPUs of
 the size are what the page says the account's On-Demand Standard vCPU quota has to
-allow, the same number the preflight compares.
+allow, or its Spot Standard vCPU quota when Spot is chosen, the same number the
+preflight compares. A "Use Spot instances" checkbox under Advanced chooses the
+capacity type. It is off by default, available for every size, and does not make
+the size Custom. The estimate stays at on-demand rates and says so: AWS publishes
+no Spot price list the price file could be generated from, so the total is a
+ceiling and the page never shows a Spot price or a discount.
 
 **Counters and fit.** Under the size, a grid of counters (Dev, Staging and Prod
 for each engine the console offers) shows what the size holds. It is planning

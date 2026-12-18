@@ -365,7 +365,8 @@ runs. Both appear on the Environments page.
 2. **Create the environment.** Pick the AWS account, a Region and a name, then
    choose a size: Small (3 x m6i.large), Medium (3 x m6i.xlarge), Large
    (3 x m6i.2xlarge) or Custom, with the node size and a node count from 3 to 12
-   under Advanced. Nothing is selected when the page opens, and Create stays off
+   under Advanced, and an opt-in for Spot nodes, which cost less and can be taken
+   back by AWS. Nothing is selected when the page opens, and Create stays off
    until a size is picked. A grid of counters shows how many Dev, Staging and Prod
    databases the size holds, and a monthly estimate of the AWS bill changes with
    every edit. The counters are for planning and are not saved or enforced. The

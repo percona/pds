@@ -565,6 +565,17 @@ builds the stored size and a Kubernetes upgrade keeps it. A node group changed i
 AWS shows as drift and PDS does not change it back. No connection needs a new
 template for sizes: its role already grants the `ec2:Describe*` call that checks
 the offering.
+Nodes are on-demand unless the environment is created with Spot nodes, which AWS
+can take back with about two minutes' notice. A Spot environment is checked
+against the account's "All Standard Spot Instance Requests" vCPU quota instead of
+the On-Demand one. AWS's default for it is 5 vCPUs, below what even Small needs
+(6), so the quota has to be raised first. AWS also expects the EC2 Spot
+service-linked role, `AWSServiceRoleForEC2Spot`, to exist before Spot capacity is
+requested, and an account that never used Spot may not have it. The connection's
+service role creates service-linked roles only for EKS, node groups, load
+balancing and Auto Scaling, so create this one once in the account with
+`aws iam create-service-linked-role --aws-service-name spot.amazonaws.com` if a
+Spot create fails on it. A Spot create has not been run against a real account.
 Choosing a size and the estimates beside it are described in
 [architecture.md](architecture.md#sizes-estimates-and-the-price-file).
 
@@ -935,7 +946,7 @@ installs the release it carries without the checks.
 | The MCP server lists no environments for an admin | Without `PDS_TEAM` it acts in the person's own Team. Set `PDS_TEAM` to the Team that holds them |
 | Staging or Prod stuck in Creating | Fewer than three schedulable nodes on the environment, or nodes without room for the database's members. The database create form warns about it when the environment reports capacity; the database stays pending until nodes are added |
 | Create environment refused with a node size or node count message | The size is off the curated list, the count is outside 3 to 12, or the region does not offer the node type. Choose another size or region |
-| Create environment run fails in `assume-role` on a vCPU quota | The On-Demand Standard vCPU quota is below the size's vCPUs (the node count times the type's vCPUs). Raise the quota in the AWS account and press Retry |
+| Create environment run fails in `assume-role` on a vCPU quota | The On-Demand Standard vCPU quota, or the Spot quota for a Spot environment, is below the size's vCPUs (the node count times the type's vCPUs). Raise the quota in the AWS account and press Retry |
 | A MongoDB database stays in Creating | The environment lacks CPU or memory: a Dev member with backup needs about 1.3 CPU and 2Gi, and a 3 member set needs 3 schedulable nodes |
 | Scale refused | A backup is Pending or Running. One stuck in Pending blocks scaling until it is deleted with kubectl; the API has no backup delete |
 | Support actions missing | The ServiceNow URL (`SN_URL`) or keys are absent, so the support routes answer 501. Paste the client token on the Connections panel. There is no platform status page |

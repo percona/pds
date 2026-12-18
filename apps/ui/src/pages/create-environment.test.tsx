@@ -642,6 +642,16 @@ describe("The monthly estimate", () => {
     await user.click(await screen.findByRole("radio", { name: /payments/ }));
   }
 
+  it("checks the Spot vCPU quota when Spot nodes are chosen", async () => {
+    const user = userEvent.setup();
+    await open(user);
+    await pickSize(user, "Large");
+    await user.click(spot());
+
+    const checks = screen.getByText(/Before it builds anything/);
+    expect(checks).toHaveTextContent("one Elastic IP address and 24 Spot Standard vCPUs");
+    expect(checks).not.toHaveTextContent("On-Demand Standard");
+  });
   it("asks for a size before it shows a total", async () => {
     const user = userEvent.setup();
     await open(user);

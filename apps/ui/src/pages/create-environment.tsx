@@ -327,6 +327,8 @@ function WhatPdsBuilds({
   size: SizeChoice | null;
   capacityType: CapacityType;
 }) {
+  const quotaName = capacityType === "SPOT" ? "Spot Standard" : "On-Demand Standard";
+
   return (
     <div className="space-y-3">
       <p className="text-sm">
@@ -355,10 +357,10 @@ function WhatPdsBuilds({
           allow one VPC, one internet gateway, one NAT gateway, one Elastic IP address and{" "}
           {size ? (
             <>
-              <span className="font-mono">{sizeVcpus(size)}</span> On-Demand Standard vCPUs
+              <span className="font-mono">{sizeVcpus(size)}</span> {quotaName} vCPUs
             </>
           ) : (
-            "the On-Demand Standard vCPUs of the size you choose"
+            `the ${quotaName} vCPUs of the size you choose`
           )}
           . It compares them with what one environment needs, not with what the account already
           uses.
