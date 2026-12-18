@@ -369,7 +369,7 @@ func (d Deps) assumeRole(ctx context.Context, env provision.Env, s scope) error 
 	if !known {
 		return provision.Permanent(fmt.Errorf("the stored node type %q is not one PDS offers", s.rec.NodeType), controlPlaneSentence)
 	}
-	if refusal, found := d.Cloud.Preflight(ctx, s.target, aws.Needs{VCPUs: perNode * s.rec.NodeCount}); found {
+	if refusal, found := d.Cloud.Preflight(ctx, s.target, aws.Needs{VCPUs: perNode * s.rec.NodeCount, Spot: s.rec.CapacityType == store.CapacitySpot}); found {
 		return refused(errors.New("the preflight found the account cannot build the environment"), refusal, s.where)
 	}
 
@@ -405,6 +405,7 @@ func (d Deps) stackSpec(s scope) aws.StackSpec {
 			// never sends these, so the stack keeps the values it was built with.
 			"NodeInstanceType": s.rec.NodeType,
 			"NodeCount":        strconv.Itoa(s.rec.NodeCount),
+			"NodeCapacityType": s.rec.CapacityType,
 		},
 		Tags: map[string]string{
 			OwnershipTag:                        s.rec.ID,

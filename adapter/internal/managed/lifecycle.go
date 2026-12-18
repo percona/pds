@@ -609,6 +609,9 @@ func driftItems(rec store.ManagedEnvironment, stack aws.StackState, cluster aws.
 	if len(group.InstanceTypes) != 1 || group.InstanceTypes[0] != rec.NodeType {
 		items = append(items, store.DriftItem{Resource: "EKS node group pds-nodes instance type", Detail: changedOutside})
 	}
+	if group.CapacityType != rec.CapacityType {
+		items = append(items, store.DriftItem{Resource: "EKS node group pds-nodes capacity type", Detail: changedOutside})
+	}
 
 	return items
 }

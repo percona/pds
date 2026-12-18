@@ -37,10 +37,12 @@ type fakeCloud struct {
 	preflight *aws.Refusal
 	needs     aws.Needs
 	// vcpuQuota, when set, makes the preflight refuse a create that needs more
-	// vCPUs than it, the way the account's On-Demand quota does.
-	vcpuQuota int
-	buckets   []string
-	tags      []map[string]string
+	// vCPUs than it, the way the account's On-Demand quota does. spotVCPUQuota
+	// does the same for a Spot create and the Spot quota.
+	vcpuQuota     int
+	spotVCPUQuota int
+	buckets       []string
+	tags          []map[string]string
 
 	// What the update, drift and cluster reads answer, and what they were asked.
 	plans      []aws.ChangePlan
@@ -89,8 +91,11 @@ func (f *fakeCloud) Preflight(_ context.Context, t aws.Target, needs aws.Needs) 
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	f.needs = needs
-	if f.vcpuQuota > 0 && needs.VCPUs > f.vcpuQuota {
+	if !needs.Spot && f.vcpuQuota > 0 && needs.VCPUs > f.vcpuQuota {
 		return aws.Refusal{Reason: aws.ReasonQuota, Service: "Amazon EC2", Item: "running On-Demand Standard instance vCPUs", Region: t.Region}, true
+	}
+	if needs.Spot && f.spotVCPUQuota > 0 && needs.VCPUs > f.spotVCPUQuota {
+		return aws.Refusal{Reason: aws.ReasonQuota, Service: "Amazon EC2", Item: "All Standard (A, C, D, H, I, M, R, T, Z) Spot Instance Requests", Region: t.Region}, true
 	}
 	if f.preflight == nil {
 		return aws.Refusal{}, false
@@ -255,6 +260,14 @@ func newLab(t *testing.T) *lab { return newSizedLab(t, "", 0) }
 func newSizedLab(t *testing.T, nodeType string, nodeCount int) *lab {
 	t.Helper()
 
+	return newCapacityLab(t, nodeType, nodeCount, "")
+}
+
+// newCapacityLab is newSizedLab with a capacity type, which is empty for the
+// default.
+func newCapacityLab(t *testing.T, nodeType string, nodeCount int, capacityType string) *lab {
+	t.Helper()
+
 	db := testutil.LiveStore(t, "set ADAPTER_TEST_DATABASE_URL to run managed environment steps against a live PostgreSQL")
 
 	n := counter.Add(1)
@@ -274,7 +287,7 @@ func newSizedLab(t *testing.T, nodeType string, nodeCount int) *lab {
 	require.NoError(t, db.Gorm().WithContext(t.Context()).Create(&conn).Error)
 	_, err := db.ManagedEnvironments().Create(t.Context(), store.NewManagedEnvironment{
 		ID: envID, TeamID: team.ID, Name: "orders", ConnectionID: conn.ID, Region: "eu-west-1",
-		NodeType: nodeType, NodeCount: nodeCount,
+		NodeType: nodeType, NodeCount: nodeCount, CapacityType: capacityType,
 	}, now)
 	require.NoError(t, err)
 
@@ -476,6 +489,66 @@ func TestCreateWithNoStoredSizeBuildsTheTemplatesDefault(t *testing.T) {
 	assert.Equal(t, "m6i.xlarge", l.cloud.specs[0].Parameters["NodeInstanceType"])
 	assert.Equal(t, "3", l.cloud.specs[0].Parameters["NodeCount"])
 	assert.Equal(t, 12, l.cloud.needs.VCPUs)
+	assert.Equal(t, "ON_DEMAND", l.cloud.specs[0].Parameters["NodeCapacityType"], "a record that names no capacity builds what every environment did before")
+	assert.False(t, l.cloud.needs.Spot)
+}
+
+func TestCreateBuildsSpotNodesForASpotEnvironment(t *testing.T) {
+	l := newCapacityLab(t, "m6i.large", 3, "SPOT")
+	l.hub.connected.Store(true)
+	e := l.engine()
+	run := l.start(e)
+
+	l.work(e)
+
+	require.Equal(t, store.RunSucceeded, l.run(run.ID).Status, l.run(run.ID).Message)
+	require.Len(t, l.cloud.specs, 1)
+	assert.Equal(t, "SPOT", l.cloud.specs[0].Parameters["NodeCapacityType"])
+	assert.True(t, l.cloud.needs.Spot, "the quota check follows the capacity type")
+	assert.Equal(t, 6, l.cloud.needs.VCPUs, "three nodes of two vCPUs")
+}
+
+func TestThePreflightRefusesASpotSizeTheSpotQuotaDoesNotCover(t *testing.T) {
+	l := newCapacityLab(t, "m6i.large", 3, "SPOT")
+	l.cloud.vcpuQuota = 256
+	l.cloud.spotVCPUQuota = 5
+	e := l.engine()
+	run := l.start(e)
+
+	l.work(e)
+
+	require.Equal(t, store.RunFailed, l.run(run.ID).Status)
+	step := l.steps(run.ID)["assume-role"]
+	assert.Equal(t, store.StepFailed, step.Status)
+	assert.Contains(t, step.Failure, "All Standard (A, C, D, H, I, M, R, T, Z) Spot Instance Requests", "the sentence names the quota that is short")
+	assert.NotContains(t, step.Failure, "On-Demand")
+	assert.Zero(t, l.cloud.count("ensure-stack"), "nothing is built for a size the account cannot hold")
+}
+
+func TestThePreflightPassesASpotSizeWhenOnlyTheOnDemandQuotaIsShort(t *testing.T) {
+	l := newCapacityLab(t, "m6i.large", 3, "SPOT")
+	l.cloud.vcpuQuota = 1
+	l.cloud.spotVCPUQuota = 6
+	l.hub.connected.Store(true)
+	e := l.engine()
+	run := l.start(e)
+
+	l.work(e)
+
+	assert.Equal(t, store.RunSucceeded, l.run(run.ID).Status, l.run(run.ID).Message)
+}
+
+func TestThePreflightIgnoresTheSpotQuotaForAnOnDemandEnvironment(t *testing.T) {
+	l := newSizedLab(t, "m6i.large", 3)
+	l.cloud.vcpuQuota = 6
+	l.cloud.spotVCPUQuota = 1
+	l.hub.connected.Store(true)
+	e := l.engine()
+	run := l.start(e)
+
+	l.work(e)
+
+	assert.Equal(t, store.RunSucceeded, l.run(run.ID).Status, l.run(run.ID).Message)
 }
 
 func TestThePreflightRefusesASizeTheVCPUQuotaDoesNotCover(t *testing.T) {

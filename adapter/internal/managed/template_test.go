@@ -15,6 +15,7 @@ import (
 
 type template struct {
 	Parameters map[string]map[string]any `json:"Parameters"`
+	Conditions map[string]any            `json:"Conditions"`
 	Resources  map[string]resource       `json:"Resources"`
 	Outputs    map[string]struct {
 		Value any `json:"Value"`
@@ -74,6 +75,32 @@ func TestTemplateNodeGroupParametersMatchWhatACreateAccepts(t *testing.T) {
 	assert.EqualValues(t, store.DefaultNodeCount, params["NodeCount"]["Default"])
 	assert.EqualValues(t, managed.MinNodeCount, params["NodeCount"]["MinValue"])
 	assert.EqualValues(t, managed.MaxNodeCount, params["NodeCount"]["MaxValue"])
+}
+
+func TestTemplateCapacityTypeParameterMatchesWhatACreateAccepts(t *testing.T) {
+	p := parsed(t).Parameters["NodeCapacityType"]
+
+	require.NotNil(t, p, "the template takes the capacity type from a parameter")
+	assert.Equal(t, store.DefaultCapacityType, p["Default"])
+	assert.Equal(t, []any{"ON_DEMAND", "SPOT"}, p["AllowedValues"])
+	for _, capacityType := range managed.CapacityTypes {
+		assert.Contains(t, p["AllowedValues"], capacityType)
+	}
+}
+
+// An On-Demand node group leaves CapacityType out, as the template always did,
+// so a stack made before Spot existed sees no change to its node group when it
+// takes this template in an update. Only Spot sets the property.
+func TestTemplateNodeGroupIsSpotOnlyWhenTheParameterSaysSo(t *testing.T) {
+	tpl := parsed(t)
+	group := tpl.Resources["NodeGroup"]
+
+	assert.Equal(t, map[string]any{
+		"Fn::If": []any{"UsesSpot", "SPOT", map[string]any{"Ref": "AWS::NoValue"}},
+	}, group.Properties["CapacityType"])
+	assert.Equal(t, map[string]any{
+		"Fn::Equals": []any{map[string]any{"Ref": "NodeCapacityType"}, "SPOT"},
+	}, tpl.Conditions["UsesSpot"])
 }
 
 func TestEveryTaggableResourceCarriesTheOwnershipTag(t *testing.T) {

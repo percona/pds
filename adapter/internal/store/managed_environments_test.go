@@ -200,6 +200,7 @@ func TestManagedEnvironmentKeepsItsSizeAcrossARestart(t *testing.T) {
 	require.NoError(t, err)
 	in := managedInput(admin.TeamID, "0123456789ab", "orders")
 	in.NodeType, in.NodeCount = "r7i.xlarge", 7
+	in.CapacityType = store.CapacitySpot
 
 	_, err = first.ManagedEnvironments().Create(t.Context(), in, time.Now())
 	require.NoError(t, err)
@@ -210,6 +211,7 @@ func TestManagedEnvironmentKeepsItsSizeAcrossARestart(t *testing.T) {
 	require.NoError(t, err)
 	assert.Equal(t, "r7i.xlarge", got.NodeType)
 	assert.Equal(t, 7, got.NodeCount)
+	assert.Equal(t, store.CapacitySpot, got.CapacityType)
 }
 
 func TestManagedEnvironmentWithNoSizeIsTheDefault(t *testing.T) {
@@ -225,6 +227,8 @@ func TestManagedEnvironmentWithNoSizeIsTheDefault(t *testing.T) {
 	assert.Equal(t, store.DefaultNodeCount, created.NodeCount)
 	assert.Equal(t, store.DefaultNodeType, got.NodeType)
 	assert.Equal(t, store.DefaultNodeCount, got.NodeCount)
+	assert.Equal(t, store.DefaultCapacityType, created.CapacityType)
+	assert.Equal(t, store.DefaultCapacityType, got.CapacityType)
 }
 
 func TestAnEnvironmentRecordedBeforeSizesExistReadsAsTheDefault(t *testing.T) {
@@ -236,7 +240,7 @@ func TestAnEnvironmentRecordedBeforeSizesExistReadsAsTheDefault(t *testing.T) {
 	_, err = db.ManagedEnvironments().Create(t.Context(), managedInput(admin.TeamID, "0123456789ab", "orders"), time.Now())
 	require.NoError(t, err)
 	require.NoError(t, db.Gorm().WithContext(t.Context()).
-		Exec("ALTER TABLE hub_managed_environments DROP COLUMN node_type, DROP COLUMN node_count").Error)
+		Exec("ALTER TABLE hub_managed_environments DROP COLUMN node_type, DROP COLUMN node_count, DROP COLUMN capacity_type").Error)
 
 	upgraded := inst.open("*")
 	require.NoError(t, upgraded.Migrate(t.Context()))
@@ -245,4 +249,5 @@ func TestAnEnvironmentRecordedBeforeSizesExistReadsAsTheDefault(t *testing.T) {
 	require.NoError(t, err)
 	assert.Equal(t, "m6i.xlarge", got.NodeType, "the size every environment was built with")
 	assert.Equal(t, 3, got.NodeCount)
+	assert.Equal(t, "ON_DEMAND", got.CapacityType, "every environment built before Spot existed runs On-Demand nodes")
 }

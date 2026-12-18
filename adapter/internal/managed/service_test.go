@@ -29,7 +29,7 @@ func (m *memoryRecords) Create(_ context.Context, in store.NewManagedEnvironment
 	}
 	row := store.ManagedEnvironment{
 		ID: in.ID, TeamID: in.TeamID, Name: in.Name, ConnectionID: in.ConnectionID, Region: in.Region,
-		NodeType: in.NodeType, NodeCount: in.NodeCount,
+		NodeType: in.NodeType, NodeCount: in.NodeCount, CapacityType: in.CapacityType,
 	}
 	m.rows[in.Name] = row
 
@@ -197,6 +197,10 @@ func sized(nodeType string, count *int) managed.CreateInput {
 	return managed.CreateInput{ConnectionID: "aaaaaaaaaaaa", Name: "orders", Region: "eu-west-1", NodeType: nodeType, NodeCount: count}
 }
 
+func capacity(capacityType string) managed.CreateInput {
+	return managed.CreateInput{ConnectionID: "aaaaaaaaaaaa", Name: "orders", Region: "eu-west-1", CapacityType: capacityType}
+}
+
 func TestCreateRecordsTheChosenSizeAfterAskingAWSAboutTheType(t *testing.T) {
 	c, records, _, offerings, runs := newSizedCreator(readyConnection)
 
@@ -222,6 +226,32 @@ func TestCreateWithNoSizeRecordsTheDefaultAndAsksAWSNothing(t *testing.T) {
 	assert.Equal(t, store.DefaultNodeType, records.rows["orders"].NodeType)
 	assert.Equal(t, store.DefaultNodeCount, records.rows["orders"].NodeCount)
 	assert.Empty(t, offerings.asked, "a create with no size behaves as it did before sizes existed")
+}
+
+func TestCreateRecordsTheCapacityTypeAndAsksAWSNothingForIt(t *testing.T) {
+	for _, want := range []string{"ON_DEMAND", "SPOT"} {
+		t.Run(want, func(t *testing.T) {
+			c, records, _, offerings, runs := newSizedCreator(readyConnection)
+
+			got, err := c.Create(t.Context(), scope, capacity(want))
+			require.NoError(t, err)
+
+			assert.Equal(t, want, records.rows["orders"].CapacityType)
+			assert.Equal(t, want, got.Environment.CapacityType)
+			assert.Empty(t, offerings.asked, "the offering check is the same for both capacity types")
+			assert.Equal(t, []string{"create/orders"}, runs.started)
+		})
+	}
+}
+
+func TestCreateWithNoCapacityTypeRecordsOnDemand(t *testing.T) {
+	c, records, _, _, _ := newSizedCreator(readyConnection)
+
+	_, err := c.Create(t.Context(), scope, capacity(""))
+	require.NoError(t, err)
+
+	assert.Equal(t, store.DefaultCapacityType, records.rows["orders"].CapacityType)
+	assert.Equal(t, "ON_DEMAND", records.rows["orders"].CapacityType)
 }
 
 func TestCreateFillsTheHalfOfTheSizeThatIsLeftOut(t *testing.T) {
@@ -272,6 +302,9 @@ func TestCreateRefusesABadSizeBeforeCallingAWS(t *testing.T) {
 		{"thirteen nodes", sized("", new(13)), managed.ErrNodeCount},
 		{"zero nodes", sized("", new(0)), managed.ErrNodeCount},
 		{"a negative count", sized("", new(-3)), managed.ErrNodeCount},
+		{"a capacity type that does not exist", capacity("RESERVED"), managed.ErrCapacityType},
+		{"a capacity type with the wrong case", capacity("spot"), managed.ErrCapacityType},
+		{"a capacity type with a trailing space", capacity("SPOT "), managed.ErrCapacityType},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {

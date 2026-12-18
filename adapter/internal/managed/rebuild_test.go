@@ -110,3 +110,20 @@ func TestRebuildBuildsTheStoredNodeGroup(t *testing.T) {
 	assert.Equal(t, "4", l.cloud.specs[0].Parameters["NodeCount"])
 	assert.Equal(t, 32, l.cloud.needs.VCPUs, "the quota check follows the stored size too")
 }
+
+func TestRebuildBuildsTheStoredCapacityType(t *testing.T) {
+	l := newCapacityLab(t, "m6i.large", 3, "SPOT")
+	l.ready("0.0.9")
+	l.lost()
+	l.cloud.stacks = []aws.StackState{stackIn("CREATE_COMPLETE"), {Exists: false}, stackIn("CREATE_COMPLETE")}
+	l.hub.connected.Store(true)
+	e := l.kindEngine(managed.RebuildKind(l.deps))
+	run := l.startWith(e, "")
+
+	l.work(e)
+
+	require.Equal(t, store.RunSucceeded, l.run(run.ID).Status, l.run(run.ID).Message)
+	require.Len(t, l.cloud.specs, 1)
+	assert.Equal(t, "SPOT", l.cloud.specs[0].Parameters["NodeCapacityType"], "a rebuild builds the stored capacity, not the default")
+	assert.True(t, l.cloud.needs.Spot, "the quota check follows the stored capacity too")
+}

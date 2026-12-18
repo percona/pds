@@ -66,7 +66,13 @@ func newLifecycleLab(t *testing.T) *lifecycleLab { return newSizedLifecycleLab(t
 func newSizedLifecycleLab(t *testing.T, nodeType string, nodeCount int) *lifecycleLab {
 	t.Helper()
 
-	l := newSizedLab(t, nodeType, nodeCount)
+	return newCapacityLifecycleLab(t, nodeType, nodeCount, "")
+}
+
+func newCapacityLifecycleLab(t *testing.T, nodeType string, nodeCount int, capacityType string) *lifecycleLab {
+	t.Helper()
+
+	l := newCapacityLab(t, nodeType, nodeCount, capacityType)
 	runs := &fakeLifecycleRuns{busy: map[string]bool{}}
 	ll := &lifecycleLab{lab: l, runs: runs, who: auth.Scope{UserID: 3, Team: auth.Team{ID: l.team}}, now: sundayNight}
 	ll.life = managed.NewLifecycle(l.deps, ownRecords{l.db.ManagedEnvironments(), l.team}, runs, paths, managed.LifecycleOptions{Now: func() time.Time { return ll.now }})
@@ -814,4 +820,44 @@ func TestAnEnvironmentFromBeforeSizesExistedDriftsAgainstTheDefault(t *testing.T
 	require.NoError(t, l.life.Check(t.Context()))
 
 	assert.Equal(t, []store.DriftItem{{Resource: "EKS node group pds-nodes size", Detail: "Changed outside PDS"}}, l.drift())
+}
+
+func nodesWithCapacity(capacityType string) aws.NodeGroupState {
+	group := healthyNodes()
+	group.CapacityType = capacityType
+
+	return group
+}
+
+func TestDriftOnAChangedCapacityTypeIsReported(t *testing.T) {
+	l := newCapacityLifecycleLab(t, "", 0, "SPOT")
+	l.ready("0.1.0")
+	l.hub.connected.Store(true)
+	l.cloud.clusters = []aws.KubernetesState{{Exists: true, Status: "ACTIVE", Version: "1.33", NodeGroups: []aws.NodeGroupState{nodesWithCapacity("ON_DEMAND")}}}
+
+	require.NoError(t, l.life.Check(t.Context()))
+
+	assert.Equal(t, []store.DriftItem{{Resource: "EKS node group pds-nodes capacity type", Detail: "Changed outside PDS"}}, l.drift())
+}
+
+func TestASpotNodeGroupThatIsWhatWasStoredIsNotDrift(t *testing.T) {
+	l := newCapacityLifecycleLab(t, "", 0, "SPOT")
+	l.ready("0.1.0")
+	l.hub.connected.Store(true)
+	l.cloud.clusters = []aws.KubernetesState{{Exists: true, Status: "ACTIVE", Version: "1.33", NodeGroups: []aws.NodeGroupState{nodesWithCapacity("SPOT")}}}
+
+	require.NoError(t, l.life.Check(t.Context()))
+
+	assert.Empty(t, l.drift())
+}
+
+func TestAnOnDemandRecordDriftsWhenTheNodeGroupRunsSpot(t *testing.T) {
+	l := newLifecycleLab(t)
+	l.ready("0.1.0")
+	l.hub.connected.Store(true)
+	l.cloud.clusters = []aws.KubernetesState{{Exists: true, Status: "ACTIVE", Version: "1.33", NodeGroups: []aws.NodeGroupState{nodesWithCapacity("SPOT")}}}
+
+	require.NoError(t, l.life.Check(t.Context()))
+
+	assert.Equal(t, []store.DriftItem{{Resource: "EKS node group pds-nodes capacity type", Detail: "Changed outside PDS"}}, l.drift())
 }

@@ -52,7 +52,17 @@ func (f *fakeRegions) DescribeRegions(_ context.Context, _ *ec2.DescribeRegionsI
 }
 
 var roomyQuotas = map[string]float64{
-	"L-0263D0A3": 5, "L-F678F1CE": 5, "L-A4707A72": 5, "L-FE5A380F": 5, "L-1216C47A": 256,
+	"L-0263D0A3": 5, "L-F678F1CE": 5, "L-A4707A72": 5, "L-FE5A380F": 5, "L-1216C47A": 256, "L-34B43A08": 256,
+}
+
+func roomyQuotasExcept(code string, value float64) map[string]float64 {
+	limits := map[string]float64{}
+	for c, v := range roomyQuotas {
+		limits[c] = v
+	}
+	limits[code] = value
+
+	return limits
 }
 
 func preflightInfra(q *fakeQuotas, r *fakeRegions) *Infra {
@@ -86,6 +96,59 @@ func TestPreflightRefusesAQuotaBelowWhatTheEnvironmentNeeds(t *testing.T) {
 	assert.Equal(t, "Amazon EC2", refusal.Service)
 	assert.Equal(t, "running On-Demand Standard instance vCPUs", refusal.Item)
 	assert.Equal(t, "eu-west-1", refusal.Region)
+}
+
+func TestPreflightChecksTheOnDemandQuotaAndNotTheSpotOneForOnDemandNodes(t *testing.T) {
+	q := &fakeQuotas{limits: roomyQuotas}
+	infra := preflightInfra(q, &fakeRegions{enabled: []string{"eu-west-1"}})
+
+	_, refused := infra.Preflight(context.Background(), target, Needs{VCPUs: 12})
+
+	assert.False(t, refused)
+	assert.Contains(t, q.asked, "L-1216C47A")
+	assert.NotContains(t, q.asked, "L-34B43A08")
+}
+
+func TestPreflightChecksTheSpotQuotaAndNotTheOnDemandOneForSpotNodes(t *testing.T) {
+	q := &fakeQuotas{limits: roomyQuotas}
+	infra := preflightInfra(q, &fakeRegions{enabled: []string{"eu-west-1"}})
+
+	_, refused := infra.Preflight(context.Background(), target, Needs{VCPUs: 12, Spot: true})
+
+	assert.False(t, refused)
+	assert.Contains(t, q.asked, "L-34B43A08")
+	assert.NotContains(t, q.asked, "L-1216C47A")
+}
+
+func TestPreflightRefusesASpotQuotaBelowWhatTheNodesNeedAndNamesIt(t *testing.T) {
+	// A new account's Spot quota is 5 vCPUs, so three nodes of two cannot start.
+	infra := preflightInfra(&fakeQuotas{limits: roomyQuotasExcept("L-34B43A08", 5)}, &fakeRegions{enabled: []string{"eu-west-1"}})
+
+	refusal, refused := infra.Preflight(context.Background(), target, Needs{VCPUs: 6, Spot: true})
+
+	require.True(t, refused)
+	assert.Equal(t, ReasonQuota, refusal.Reason)
+	assert.Equal(t, "Amazon EC2", refusal.Service)
+	assert.Equal(t, "All Standard (A, C, D, H, I, M, R, T, Z) Spot Instance Requests", refusal.Item)
+	assert.Equal(t, "eu-west-1", refusal.Region)
+	assert.Contains(t, refusal.Sentence(Where{Account: "111122223333", Cluster: "pds-1"}),
+		"the quota for All Standard (A, C, D, H, I, M, R, T, Z) Spot Instance Requests in eu-west-1")
+}
+
+func TestPreflightPassesSpotNodesWhenOnlyTheOnDemandQuotaIsShort(t *testing.T) {
+	infra := preflightInfra(&fakeQuotas{limits: roomyQuotasExcept("L-1216C47A", 1)}, &fakeRegions{enabled: []string{"eu-west-1"}})
+
+	_, refused := infra.Preflight(context.Background(), target, Needs{VCPUs: 12, Spot: true})
+
+	assert.False(t, refused, "Spot nodes do not count against the On-Demand quota")
+}
+
+func TestPreflightPassesOnDemandNodesWhenOnlyTheSpotQuotaIsShort(t *testing.T) {
+	infra := preflightInfra(&fakeQuotas{limits: roomyQuotasExcept("L-34B43A08", 1)}, &fakeRegions{enabled: []string{"eu-west-1"}})
+
+	_, refused := infra.Preflight(context.Background(), target, Needs{VCPUs: 12})
+
+	assert.False(t, refused, "On-Demand nodes do not count against the Spot quota")
 }
 
 func TestPreflightRefusesARegionTheAccountHasNotEnabled(t *testing.T) {

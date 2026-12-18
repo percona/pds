@@ -224,7 +224,7 @@ func TestARevokedRoleParksAnUpgradeToo(t *testing.T) {
 }
 
 func TestAKubernetesUpgradeLeavesTheNodeGroupToTheStacksOwnValues(t *testing.T) {
-	l := newSizedLab(t, "m6i.large", 5)
+	l := newCapacityLab(t, "m6i.large", 5, "SPOT")
 	l.ready("0.1.0")
 	l.cloud.stacks = []aws.StackState{before("1.33"), before("1.33"), updated("1.34")}
 	l.cloud.clusters = []aws.KubernetesState{{Exists: true, Status: "ACTIVE", Version: "1.34"}}
@@ -237,7 +237,9 @@ func TestAKubernetesUpgradeLeavesTheNodeGroupToTheStacksOwnValues(t *testing.T) 
 	require.Len(t, l.cloud.updates, 1)
 	assert.NotContains(t, l.cloud.updates[0].Parameters, "NodeInstanceType", "an unnamed parameter keeps the value the stack was built with")
 	assert.NotContains(t, l.cloud.updates[0].Parameters, "NodeCount")
+	assert.NotContains(t, l.cloud.updates[0].Parameters, "NodeCapacityType", "an upgrade never turns Spot nodes into On-Demand ones, or back")
 	assert.Zero(t, l.cloud.count("ensure-stack"))
 	assert.Equal(t, 5, l.record().NodeCount, "the stored size is not touched")
 	assert.Equal(t, "m6i.large", l.record().NodeType)
+	assert.Equal(t, "SPOT", l.record().CapacityType)
 }

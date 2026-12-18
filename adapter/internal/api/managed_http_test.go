@@ -78,11 +78,14 @@ func (m *memoryManaged) Create(_ context.Context, in store.NewManagedEnvironment
 	}
 	row := store.ManagedEnvironment{
 		ID: in.ID, TeamID: in.TeamID, Name: in.Name, ConnectionID: in.ConnectionID, Region: in.Region,
-		NodeType: in.NodeType, NodeCount: in.NodeCount,
+		NodeType: in.NodeType, NodeCount: in.NodeCount, CapacityType: in.CapacityType,
 	}
 	// The column defaults give a row with no size the template's default.
 	if row.NodeType == "" {
 		row.NodeType, row.NodeCount = store.DefaultNodeType, store.DefaultNodeCount
+	}
+	if row.CapacityType == "" {
+		row.CapacityType = store.DefaultCapacityType
 	}
 	m.rows[key(in.TeamID, in.Name)] = row
 
@@ -577,6 +580,61 @@ func TestCreatingWithASizeStoresItAndTheEnvironmentAnswersWithIt(t *testing.T) {
 	}
 }
 
+func TestCreatingWithSpotCapacityStoresItAndTheEnvironmentAnswersWithIt(t *testing.T) {
+	h := newManagedHTTP(t)
+
+	rec := h.do(t, 0, http.MethodPost, h.createPath(), `{"name":"orders","region":"eu-west-1","capacityType":"SPOT"}`)
+
+	require.Equal(t, http.StatusAccepted, rec.Code, rec.Body.String())
+	env := jsonOf(t, rec)["environment"].(map[string]any)
+	assert.Equal(t, "SPOT", env["capacityType"])
+	assert.Equal(t, "SPOT", h.managed.rows[key(7, "orders")].CapacityType)
+	assert.Empty(t, h.offering.asked, "AWS is asked about a node type only when the request names one")
+
+	one := jsonOf(t, h.do(t, 0, http.MethodGet, "/api/environments/orders", ""))
+	assert.Equal(t, "SPOT", one["capacityType"])
+	for _, item := range jsonOf(t, h.do(t, 0, http.MethodGet, "/api/environments", ""))["environments"].([]any) {
+		if row := item.(map[string]any); row["name"] == "orders" {
+			assert.Equal(t, "SPOT", row["capacityType"])
+		}
+	}
+}
+
+func TestCreatingWithNoCapacityTypeStoresAndAnswersOnDemand(t *testing.T) {
+	h := newManagedHTTP(t)
+
+	env := h.create(t, "orders")["environment"].(map[string]any)
+
+	assert.Equal(t, "ON_DEMAND", env["capacityType"])
+	assert.Equal(t, "ON_DEMAND", h.managed.rows[key(7, "orders")].CapacityType)
+}
+
+func TestCreatingWithOnDemandCapacityIsTheSameAsNoCapacity(t *testing.T) {
+	h := newManagedHTTP(t)
+
+	rec := h.do(t, 0, http.MethodPost, h.createPath(), `{"name":"orders","region":"eu-west-1","capacityType":"ON_DEMAND"}`)
+
+	require.Equal(t, http.StatusAccepted, rec.Code, rec.Body.String())
+	assert.Equal(t, "ON_DEMAND", jsonOf(t, rec)["environment"].(map[string]any)["capacityType"])
+}
+
+func TestCreatingRefusesACapacityTypeThatIsNotOneAWSNames(t *testing.T) {
+	for _, capacityType := range []string{"RESERVED", "spot", "Spot", "SPOT ", "on_demand"} {
+		t.Run(capacityType, func(t *testing.T) {
+			h := newManagedHTTP(t)
+
+			rec := h.do(t, 0, http.MethodPost, h.createPath(), `{"name":"orders","region":"eu-west-1","capacityType":"`+capacityType+`"}`)
+
+			require.Equal(t, http.StatusBadRequest, rec.Code, rec.Body.String())
+			got := jsonOf(t, rec)
+			assert.Equal(t, api.CodeValidation, got["code"])
+			assert.Equal(t, "That capacity type is not available. Choose one of ON_DEMAND, SPOT.", got["message"])
+			assert.Empty(t, h.managed.rows, "nothing is recorded for a refused create")
+			assert.Empty(t, h.managed.runs)
+		})
+	}
+}
+
 func TestCreatingWithNoSizeStoresAndAnswersTheDefault(t *testing.T) {
 	h := newManagedHTTP(t)
 
@@ -597,6 +655,7 @@ func TestAConnectedEnvironmentHasNoSize(t *testing.T) {
 	require.Equal(t, http.StatusOK, got.Code, got.Body.String())
 	assert.NotContains(t, jsonOf(t, got), "nodeType")
 	assert.NotContains(t, jsonOf(t, got), "nodeCount")
+	assert.NotContains(t, jsonOf(t, got), "capacityType")
 }
 
 func TestCreatingRefusesASizeWithASentenceForEachField(t *testing.T) {

@@ -32,10 +32,12 @@ type CreateInput struct {
 	ConnectionID string
 	Name         string
 	Region       string
-	// NodeType and NodeCount are the node group. Empty and nil leave each to
-	// the template's default, which is what a client that knows no sizes gets.
-	NodeType  string
-	NodeCount *int
+	// NodeType, NodeCount and CapacityType are the node group. Empty and nil
+	// leave each to the template's default, which is what a client that knows
+	// no sizes gets: On-Demand nodes.
+	NodeType     string
+	NodeCount    *int
+	CapacityType string
 }
 
 // Created is a managed environment that is now creating, and its run.
@@ -129,7 +131,7 @@ func (c *Creator) Create(ctx context.Context, scope auth.Scope, in CreateInput) 
 	}
 	row, err := c.records.Create(ctx, store.NewManagedEnvironment{
 		ID: hex.EncodeToString(raw), TeamID: scope.Team.ID, Name: in.Name, ConnectionID: conn.ID, Region: in.Region,
-		NodeType: want.nodeType, NodeCount: want.count,
+		NodeType: want.nodeType, NodeCount: want.count, CapacityType: want.capacityType,
 	}, c.now())
 	if err != nil {
 		return Created{}, err
