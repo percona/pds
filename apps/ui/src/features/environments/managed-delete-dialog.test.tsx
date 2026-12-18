@@ -87,6 +87,24 @@ describe("ManagedDeleteDialog", () => {
     );
   });
 
+  it("marks Spot nodes in what deleting removes", () => {
+    stubDelete();
+
+    renderWithProviders(
+      <ManagedDeleteDialog
+        environment="orders"
+        account="payments"
+        size={{ nodeType: "m6i.large", nodeCount: 5, capacityType: "SPOT" }}
+        open
+        onOpenChange={vi.fn()}
+      />,
+    );
+
+    expect(screen.getByRole("list", { name: "What deleting removes" })).toHaveTextContent(
+      "its 5 x m6i.large (Spot) worker nodes",
+    );
+  });
+
   it("names 3 x m6i.xlarge in what deleting removes when no size is stored", () => {
     stubDelete();
 
@@ -210,6 +228,25 @@ describe("ManagedDeleteDialog", () => {
 
     expect(await screen.findByRole("list", { name: "What stays in AWS" })).toHaveTextContent(
       "Worker nodes 4 x r7i.xlarge",
+    );
+  });
+
+  it("marks Spot nodes in what stays in AWS", async () => {
+    stubDelete(204);
+
+    renderWithProviders(
+      <ManagedDeleteDialog
+        environment="orders"
+        account="payments"
+        size={{ nodeType: "r7i.xlarge", nodeCount: 4, capacityType: "SPOT" }}
+        accountUnreachable
+        open
+        onOpenChange={vi.fn()}
+      />,
+    );
+
+    expect(await screen.findByRole("list", { name: "What stays in AWS" })).toHaveTextContent(
+      "Worker nodes 4 x r7i.xlarge (Spot)",
     );
   });
 

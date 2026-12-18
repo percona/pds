@@ -3,6 +3,12 @@ export type EnvironmentStatus = "connected" | "unreachable" | "pending";
 /** Whether the customer connected the environment or PDS built it in their AWS account. */
 export type EnvironmentOrigin = "connected" | "managed";
 
+/**
+ * How AWS sells a managed environment's worker nodes: at the on-demand price, or as Spot
+ * instances that cost less and that AWS can take back.
+ */
+export type CapacityType = "ON_DEMAND" | "SPOT";
+
 /** How an environment is as a whole. A connected one is only ready or degraded. */
 export type EnvironmentState = "creating" | "ready" | "degraded" | "failed" | "deleting" | "lost";
 
@@ -133,6 +139,8 @@ export type Environment = {
   /** The node group a managed environment was created with. A connected one has neither. */
   nodeType?: string;
   nodeCount?: number;
+  /** Absent means on-demand: a connected environment, or a control plane that predates Spot. */
+  capacityType?: CapacityType;
   provisioning?: Provisioning;
   lifecycle?: Lifecycle;
   /** What the agent last read of the environment's nodes. Absent means unknown. */

@@ -87,6 +87,8 @@ async function pickSize(user: ReturnType<typeof userEvent.setup>, label: string)
   await user.click(await screen.findByRole("radio", { name: new RegExp(`^${label}`) }));
 }
 
+const spot = () => screen.getByRole("checkbox", { name: "Use Spot instances" });
+
 function createdBody(calls: Call[]) {
   const post = calls.find((call) => call.path === "/api/cloud-connections/cc_1/environments");
 
@@ -409,6 +411,133 @@ describe("Choose the size", () => {
     expect(screen.getByRole("button", { name: "Create environment" })).toBeEnabled();
   });
 
+  describe("Spot instances", () => {
+    it("is an opt-in under Advanced, off by default, with what it means and what it risks", async () => {
+      const user = userEvent.setup();
+      await open(user);
+
+      const advanced = screen.getByText("Advanced").closest("details") as HTMLDetailsElement;
+      expect(advanced).toContainElement(spot());
+      expect(spot()).not.toBeChecked();
+      const help = spot().getAttribute("aria-describedby") ?? "";
+      const words = document.getElementById(help)?.textContent ?? "";
+      expect(words).toContain("spare capacity at a large discount");
+      expect(words).toContain("about two minutes");
+      expect(words).toContain("Databases on that node restart");
+      expect(words).toContain(
+        "a database with one member is unavailable until a replacement node is ready",
+      );
+      expect(words).toContain("Use it for testing");
+    });
+
+    it.each(["Small", "Medium", "Large"])(
+      "is available for the %s size without turning it into Custom",
+      async (label) => {
+        const user = userEvent.setup();
+        await open(user);
+
+        await pickSize(user, label);
+        await user.click(spot());
+
+        expect(spot()).toBeChecked();
+        expect(screen.getByRole("radio", { name: new RegExp(`^${label}`) })).toBeChecked();
+        expect(screen.getByRole("radio", { name: /^Custom/ })).not.toBeChecked();
+      },
+    );
+
+    it("sends capacityType SPOT with the picked size", async () => {
+      const user = userEvent.setup();
+      const calls = await open(user);
+
+      await pickSize(user, "Medium");
+      await user.click(spot());
+      await user.click(screen.getByRole("button", { name: "Create environment" }));
+
+      await waitFor(() =>
+        expect(createdBody(calls)).toEqual({
+          name: "orders",
+          region: "eu-west-1",
+          nodeType: "m6i.xlarge",
+          nodeCount: 3,
+          capacityType: "SPOT",
+        }),
+      );
+    });
+
+    it("can be chosen before a size, and is kept when the size changes or Advanced is edited", async () => {
+      const user = userEvent.setup();
+      const calls = await open(user);
+
+      await user.click(spot());
+      await pickSize(user, "Small");
+      await pickSize(user, "Large");
+      await user.selectOptions(screen.getByLabelText("Node count"), "5");
+
+      expect(spot()).toBeChecked();
+      expect(screen.getByRole("radio", { name: /^Custom/ })).toBeChecked();
+      await user.click(screen.getByRole("button", { name: "Create environment" }));
+
+      await waitFor(() =>
+        expect(createdBody(calls)).toEqual({
+          name: "orders",
+          region: "eu-west-1",
+          nodeType: "m6i.2xlarge",
+          nodeCount: 5,
+          capacityType: "SPOT",
+        }),
+      );
+    });
+
+    it("sends the request it sends today once Spot is turned off again", async () => {
+      const user = userEvent.setup();
+      const calls = await open(user);
+
+      await pickSize(user, "Small");
+      await user.click(spot());
+      await user.click(spot());
+      await user.click(screen.getByRole("button", { name: "Create environment" }));
+
+      await waitFor(() =>
+        expect(createdBody(calls)).toEqual({
+          name: "orders",
+          region: "eu-west-1",
+          nodeType: "m6i.large",
+          nodeCount: 3,
+        }),
+      );
+    });
+
+    it("leaves what fits on a size as it was", async () => {
+      const user = userEvent.setup();
+      await open(user);
+      await pickSize(user, "Small");
+      await user.click(spot());
+
+      const plus = screen.getByRole("button", { name: "Add a Dev MySQL database" });
+      await user.click(plus);
+      await user.click(plus);
+      await user.click(plus);
+
+      expect(screen.getByLabelText("Dev MySQL databases planned")).toHaveTextContent("3");
+      expect(plus).toBeDisabled();
+    });
+
+    it("names the nodes as Spot nodes in what PDS builds", async () => {
+      const user = userEvent.setup();
+      await open(user);
+      await pickSize(user, "Medium");
+
+      const built = screen.getByRole("list", { name: "What PDS builds" });
+      expect(built).toHaveTextContent("a node group of 3 m6i.xlarge worker nodes (4 vCPU");
+
+      await user.click(spot());
+
+      expect(built).toHaveTextContent(
+        "a node group of 3 m6i.xlarge Spot worker nodes (4 vCPU and 16 GiB each)",
+      );
+    });
+  });
+
   it("asks for a size before it shows the counters", async () => {
     const user = userEvent.setup();
     await open(user);
@@ -581,6 +710,38 @@ describe("The monthly estimate", () => {
 
     expect(within(estimate()).getByText("About $558.78 a month")).toBeInTheDocument();
     expect(rows().at(-1)).toBe("Planned database disks300 GB at $0.08 per GB a month$24.00");
+  });
+
+  it("keeps the on-demand numbers for Spot nodes and says so under the total", async () => {
+    const user = userEvent.setup();
+    await open(user);
+    await pickSize(user, "Medium");
+    expect(within(estimate()).queryByText(/priced at on-demand rates/)).not.toBeInTheDocument();
+
+    await user.click(spot());
+
+    expect(within(estimate()).getByText("About $534.78 a month")).toBeInTheDocument();
+    expect(rows()[1]).toBe("Nodes3 × m6i.xlarge at the on-demand rate of $0.192 an hour$420.48");
+    expect(within(estimate()).getByText(/priced at on-demand rates/)).toHaveTextContent(
+      "Nodes are priced at on-demand rates. Spot nodes usually cost well below that, so treat this total as a ceiling.",
+    );
+
+    await user.click(spot());
+
+    expect(within(estimate()).queryByText(/priced at on-demand rates/)).not.toBeInTheDocument();
+    expect(rows()[1]).toBe("Nodes3 × m6i.xlarge at $0.192 an hour$420.48");
+  });
+
+  it("says nothing about Spot prices where the price file does not cover the region", async () => {
+    const user = userEvent.setup();
+    await open(user);
+    await pickSize(user, "Medium");
+    await user.click(spot());
+
+    await user.selectOptions(screen.getByLabelText("Region"), "ap-south-1");
+
+    expect(within(estimate()).queryByText(/priced at on-demand rates/)).not.toBeInTheDocument();
+    expect(rows()[1]).toBe("Nodes3 × m6i.xlargeNot priced");
   });
 
   it("follows the region, and says plainly when the price file does not cover it", async () => {

@@ -1,5 +1,6 @@
 import { requestJson } from "@/lib/api";
 import type {
+  CapacityType,
   Environment,
   EnvironmentSnapshot,
   ConnectGuide,
@@ -107,11 +108,18 @@ export function putMonitoring(
  * Asks PDS to build an environment in one of the Team's AWS accounts. The answer
  * comes before anything exists in AWS: the environment is already creating and
  * its run is queued. A create that names no node type or count builds the
- * control plane's default size.
+ * control plane's default size, and one that names no capacity type builds
+ * on-demand nodes.
  */
 export function createManagedEnvironment(
   connectionId: string,
-  input: { name: string; region: string; nodeType?: string; nodeCount?: number },
+  input: {
+    name: string;
+    region: string;
+    nodeType?: string;
+    nodeCount?: number;
+    capacityType?: CapacityType;
+  },
   team?: string,
   signal?: AbortSignal,
 ): Promise<ManagedCreated> {

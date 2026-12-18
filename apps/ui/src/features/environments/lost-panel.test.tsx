@@ -57,6 +57,23 @@ describe("LostPanel", () => {
     );
   });
 
+  it("marks Spot nodes in what Rebuild creates", () => {
+    stubApi();
+
+    renderWithProviders(
+      <LostPanel
+        environment="orders"
+        lifecycle={lifecycle}
+        size={{ nodeType: "m6i.2xlarge", nodeCount: 6, capacityType: "SPOT" }}
+        onRemove={vi.fn()}
+      />,
+    );
+
+    expect(screen.getByTestId("lost-panel")).toHaveTextContent(
+      "with 6 x m6i.2xlarge (Spot) worker nodes",
+    );
+  });
+
   it("names 3 x m6i.xlarge when no size is stored", () => {
     stubApi();
 
