@@ -243,6 +243,8 @@ type NodeGroupState struct {
 	Min           int32
 	Desired       int32
 	Max           int32
+	// CapacityType is ON_DEMAND or SPOT, as EKS spells them.
+	CapacityType string
 }
 
 // KubernetesState is what EKS says of the environment's cluster. A cluster EKS does
@@ -288,7 +290,7 @@ func (i *Infra) Cluster(ctx context.Context, t Target) (KubernetesState, error) 
 		g := got.Nodegroup
 		state := NodeGroupState{
 			Name: sdkaws.ToString(g.NodegroupName), Status: string(g.Status), Version: sdkaws.ToString(g.Version),
-			InstanceTypes: g.InstanceTypes,
+			InstanceTypes: g.InstanceTypes, CapacityType: string(g.CapacityType),
 		}
 		if sc := g.ScalingConfig; sc != nil {
 			state.Min, state.Desired, state.Max = sdkaws.ToInt32(sc.MinSize), sdkaws.ToInt32(sc.DesiredSize), sdkaws.ToInt32(sc.MaxSize)

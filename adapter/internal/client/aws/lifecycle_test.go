@@ -303,7 +303,7 @@ func TestKubernetesReadsTheVersionTheEndpointAndTheNodeGroups(t *testing.T) {
 	n := &fakeNodes{names: []string{"pds-nodes"}, groups: map[string]ekstypes.Nodegroup{
 		"pds-nodes": {
 			NodegroupName: sdkaws.String("pds-nodes"), Status: ekstypes.NodegroupStatusActive, Version: sdkaws.String("1.33"),
-			InstanceTypes: []string{"m6i.xlarge"},
+			InstanceTypes: []string{"m6i.xlarge"}, CapacityType: ekstypes.CapacityTypesSpot,
 			ScalingConfig: &ekstypes.NodegroupScalingConfig{MinSize: sdkaws.Int32(3), DesiredSize: sdkaws.Int32(3), MaxSize: sdkaws.Int32(3)},
 		},
 	}}
@@ -314,7 +314,7 @@ func TestKubernetesReadsTheVersionTheEndpointAndTheNodeGroups(t *testing.T) {
 	require.NoError(t, err)
 	assert.Equal(t, KubernetesState{
 		Exists: true, Status: "ACTIVE", Version: "1.33", PublicEndpoint: true,
-		NodeGroups: []NodeGroupState{{Name: "pds-nodes", Status: "ACTIVE", Version: "1.33", InstanceTypes: []string{"m6i.xlarge"}, Min: 3, Desired: 3, Max: 3}},
+		NodeGroups: []NodeGroupState{{Name: "pds-nodes", Status: "ACTIVE", Version: "1.33", InstanceTypes: []string{"m6i.xlarge"}, CapacityType: "SPOT", Min: 3, Desired: 3, Max: 3}},
 	}, got)
 }
 

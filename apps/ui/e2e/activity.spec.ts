@@ -237,6 +237,10 @@ test("the filters narrow the feed, and only the database filter asks the control
   await expect(page).toHaveURL(/by=chat/);
 
   await page.getByRole("button", { name: "Clear filters" }).click();
+  // The next filter is built from the URL of the render it was picked on, so
+  // wait for the clear to land before picking one.
+  await expect(page).not.toHaveURL(/by=chat/);
+  await expect(page.getByTestId("activity-row")).toHaveCount(3);
   await page.getByLabel("Database", { exact: true }).selectOption(ordersDev.id);
   await expect(page.getByTestId("activity-row")).toHaveCount(2);
   expect(urls.some((url) => new URL(url).searchParams.get("databaseId") === ordersDev.id)).toBe(

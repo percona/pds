@@ -99,6 +99,8 @@ const managedEnvironments = [
     state: "ready",
     connectionId: "cc_1",
     region: "us-east-1",
+    nodeType: "m6i.large",
+    nodeCount: 5,
   },
   {
     name: "sandbox",
@@ -236,7 +238,9 @@ for (const theme of ["light", "dark"] as const) {
     await page.goto("environments/reports");
     await page.getByRole("tab", { name: "Settings" }).click();
     await page.getByRole("button", { name: "Delete environment" }).click();
-    await expect(page.getByRole("dialog")).toBeVisible();
+    await expect(page.getByRole("list", { name: "What deleting removes" })).toContainText(
+      "its 5 x m6i.large worker nodes",
+    );
     await page.getByLabel("Environment name").fill("reports");
 
     await shoot(page, "aws-delete-dialog", theme);
@@ -301,11 +305,77 @@ for (const theme of ["light", "dark"] as const) {
     await page.getByRole("radio", { name: /payments/ }).check();
 
     await expect(page.getByLabel("Region")).toHaveValue("eu-west-1");
+    await expect(page.getByRole("button", { name: "Create environment" })).toBeDisabled();
+    await page.getByRole("radio", { name: /^Large/ }).check();
+    await page.getByRole("button", { name: "Add a Prod MySQL database" }).click();
+    await page.getByRole("button", { name: "Add a Staging PostgreSQL database" }).click();
+    await expect(page.getByLabel("Prod MySQL databases planned")).toHaveText("1");
+    await expect(page.getByRole("button", { name: "Add a Dev MySQL database" })).toBeDisabled();
+    await page.getByText("Advanced", { exact: true }).click();
     await expect(page.getByRole("button", { name: "Create environment" })).toBeEnabled();
+    await expect(page.getByText("About $1,146.69 a month")).toBeVisible();
 
     await shoot(page, "aws-create-environment", theme);
   });
 }
+
+for (const theme of ["light", "dark"] as const) {
+  test(`choosing Spot instances for a new environment in ${theme} mode`, async ({ page }) => {
+    await useTheme(page, theme);
+    await stubAccounts(page);
+    await page.setViewportSize({ width: 1440, height: 1500 });
+
+    await page.goto("environments/new");
+    await page.getByLabel("Environment name").fill("orders-test");
+    await page.getByRole("radio", { name: /payments/ }).check();
+    await page.getByRole("radio", { name: /^Medium/ }).check();
+    await page.getByText("Advanced", { exact: true }).click();
+    await page.getByRole("checkbox", { name: "Use Spot instances" }).check();
+
+    await expect(page.getByRole("radio", { name: /^Medium/ })).toBeChecked();
+    await expect(page.getByText("About $585.63 a month")).toBeVisible();
+    await expect(page.getByText(/Nodes are priced at on-demand rates/)).toBeVisible();
+    await expect(page.getByRole("list", { name: "What PDS builds" })).toContainText(
+      "3 m6i.xlarge Spot worker nodes",
+    );
+
+    await shoot(page, "aws-create-environment-spot", theme);
+  });
+}
+
+test("Spot instances are requested only when the box is ticked", async ({ page }) => {
+  await stubAccounts(page);
+  const posted: string[] = [];
+  await page.route("**/api/cloud-connections/cc_1/environments", (route) => {
+    posted.push(route.request().postData() ?? "");
+
+    return route.fulfill({
+      status: 202,
+      json: { environment: { name: "orders-test", status: "pending" }, run: { id: 1 } },
+    });
+  });
+
+  await page.goto("environments/new");
+  await page.getByLabel("Environment name").fill("orders-test");
+  await page.getByRole("radio", { name: /payments/ }).check();
+  await page.getByRole("radio", { name: /^Small/ }).check();
+  await page.getByText("Advanced", { exact: true }).click();
+  await expect(page.getByRole("checkbox", { name: "Use Spot instances" })).not.toBeChecked();
+  await page.getByRole("checkbox", { name: "Use Spot instances" }).check();
+  await page.getByRole("button", { name: "Create environment" }).click();
+
+  await expect
+    .poll(() => posted)
+    .toEqual([
+      JSON.stringify({
+        name: "orders-test",
+        region: "eu-west-1",
+        nodeType: "m6i.large",
+        nodeCount: 3,
+        capacityType: "SPOT",
+      }),
+    ]);
+});
 
 test("a new environment is created through the chosen account and its page follows the run", async ({
   page,
@@ -324,10 +394,19 @@ test("a new environment is created through the chosen account and its page follo
   await page.goto("environments/new");
   await page.getByLabel("Environment name").fill("orders-prod");
   await page.getByRole("radio", { name: /payments/ }).check();
+  await expect(page.getByRole("button", { name: "Create environment" })).toBeDisabled();
+  await page.getByRole("radio", { name: /^Small/ }).check();
   await page.getByRole("button", { name: "Create environment" }).click();
 
   await expect
     .poll(() => posted)
-    .toBe(JSON.stringify({ name: "orders-prod", region: "eu-west-1" }));
+    .toBe(
+      JSON.stringify({
+        name: "orders-prod",
+        region: "eu-west-1",
+        nodeType: "m6i.large",
+        nodeCount: 3,
+      }),
+    );
   await expect(page).toHaveURL(/\/environments\/orders-prod$/);
 });
