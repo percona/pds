@@ -53,6 +53,58 @@ describe("estimateEnvironmentCost", () => {
     expect(estimate.total).toBeCloseTo(36.5 + 73 + nodes + 5 * nodeDiskGb * 0.08, 5);
   });
 
+  describe("with Spot nodes", () => {
+    it("keeps the on-demand numbers as the ceiling and names the rate the nodes are priced at", () => {
+      const onDemand = estimateEnvironmentCost({ size: pickSize("medium"), region, counts: {} });
+      const spot = estimateEnvironmentCost({
+        size: pickSize("medium"),
+        region,
+        counts: {},
+        capacityType: "SPOT",
+      });
+
+      expect(spot.total).toBe(onDemand.total);
+      expect(spot.lines.map((line) => line.monthly)).toEqual(
+        onDemand.lines.map((line) => line.monthly),
+      );
+      expect(spot.lines.find((line) => line.id === "nodes")?.detail).toBe(
+        "3 × m6i.xlarge at the on-demand rate of $0.192 an hour",
+      );
+      expect(spot.spotNote).toBe(
+        "Nodes are priced at on-demand rates. Spot nodes usually cost well below that, so treat this total as a ceiling.",
+      );
+    });
+
+    it("says nothing about Spot for on-demand nodes", () => {
+      for (const capacityType of [undefined, "ON_DEMAND" as const]) {
+        const estimate = estimateEnvironmentCost({
+          size: pickSize("medium"),
+          region,
+          counts: {},
+          capacityType,
+        });
+
+        expect(estimate.spotNote).toBeUndefined();
+        expect(estimate.lines.find((line) => line.id === "nodes")?.detail).toBe(
+          "3 × m6i.xlarge at $0.192 an hour",
+        );
+      }
+    });
+
+    it("gives no note where there are no prices to describe", () => {
+      const estimate = estimateEnvironmentCost({
+        size: pickSize("medium"),
+        region: "ap-south-1",
+        counts: {},
+        capacityType: "SPOT",
+      });
+
+      expect(estimate.priced).toBe(false);
+      expect(estimate.spotNote).toBeUndefined();
+      expect(estimate.lines.find((line) => line.id === "nodes")?.detail).toBe("3 × m6i.xlarge");
+    });
+  });
+
   it("adds the disks of the databases planned, each member at its profile's storage", () => {
     const counts = { staging: { mysql: 1, postgresql: 1 }, dev: { mysql: 2 } };
     const estimate = estimateEnvironmentCost({ size: pickSize("medium"), region, counts });

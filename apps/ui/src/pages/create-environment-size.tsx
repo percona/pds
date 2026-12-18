@@ -2,6 +2,7 @@ import { Info, Minus, Plus } from "lucide-react";
 import { useId } from "react";
 import { Button } from "@/components/ui/button";
 import { Field } from "@/components/ui/field";
+import { Label } from "@/components/ui/label";
 import { NativeSelect } from "@/components/ui/native-select";
 import {
   Table,
@@ -24,6 +25,7 @@ import {
   pickSize,
   sizeOptions,
   withCount,
+  type CapacityType,
   type Counts,
   type NodeRoom,
   type SizeChoice,
@@ -38,6 +40,8 @@ import { Disclosure } from "./connect-environment";
 type SizeChoicesProps = {
   size: SizeChoice | null;
   onChange: (size: SizeChoice) => void;
+  capacityType: CapacityType;
+  onCapacityTypeChange: (capacityType: CapacityType) => void;
 };
 
 /** What a size's nodes add up to. */
@@ -51,13 +55,20 @@ function nodesSummary(size: Pick<SizeChoice, "nodeType" | "nodeCount">) {
 }
 
 /**
- * Small, Medium, Large or Custom, with node size and count behind Advanced.
- * Nothing is picked until the person picks.
+ * Small, Medium, Large or Custom, with node size, count and Spot instances
+ * behind Advanced. Nothing is picked until the person picks. Spot is a choice
+ * of its own: it applies to any size and never makes it Custom.
  */
-export function SizeChoices({ size, onChange }: SizeChoicesProps) {
+export function SizeChoices({
+  size,
+  onChange,
+  capacityType,
+  onCapacityTypeChange,
+}: SizeChoicesProps) {
   const group = useId();
   const typeId = useId();
   const countId = useId();
+  const spotId = useId();
   const options: { id: SizeId | "custom"; label: string; size: SizeChoice | null }[] = [
     ...sizeOptions.map((option) => ({
       id: option.id,
@@ -152,6 +163,26 @@ export function SizeChoices({ size, onChange }: SizeChoicesProps) {
               </NativeSelect>
             )}
           </Field>
+          <div className="flex items-start gap-2 sm:col-span-2">
+            <input
+              id={spotId}
+              type="checkbox"
+              className="mt-0.5 size-4 accent-primary"
+              aria-describedby={`${spotId}-help`}
+              checked={capacityType === "SPOT"}
+              onChange={(event) =>
+                onCapacityTypeChange(event.target.checked ? "SPOT" : "ON_DEMAND")
+              }
+            />
+            <div className="space-y-0.5">
+              <Label htmlFor={spotId}>Use Spot instances</Label>
+              <p id={`${spotId}-help`} className="text-sm text-muted-foreground">
+                AWS sells spare capacity at a large discount, and can take a node back with about
+                two minutes&apos; notice. Databases on that node restart, and a database with one
+                member is unavailable until a replacement node is ready. Use it for testing.
+              </p>
+            </div>
+          </div>
         </div>
       </Disclosure>
     </div>
@@ -162,6 +193,7 @@ type EstimatedCostProps = {
   size: SizeChoice | null;
   region: string;
   counts: Counts;
+  capacityType: CapacityType;
 };
 
 /**
@@ -169,9 +201,10 @@ type EstimatedCostProps = {
  * size, the region and the databases planned, and says plainly when the price
  * file cannot price them.
  */
-export function EstimatedCost({ size, region, counts }: EstimatedCostProps) {
+export function EstimatedCost({ size, region, counts, capacityType }: EstimatedCostProps) {
   const headingId = useId();
-  const estimate = size === null ? null : estimateEnvironmentCost({ size, region, counts });
+  const estimate =
+    size === null ? null : estimateEnvironmentCost({ size, region, counts, capacityType });
   const total = estimate?.total ?? null;
 
   return (
@@ -193,6 +226,9 @@ export function EstimatedCost({ size, region, counts }: EstimatedCostProps) {
         </p>
       ) : (
         <>
+          {estimate.spotNote ? (
+            <p className="text-sm text-muted-foreground">{estimate.spotNote}</p>
+          ) : null}
           <ul aria-label="Cost breakdown" className="divide-y divide-border">
             {estimate.lines.map((line) => (
               <li key={line.id} className="flex items-start justify-between gap-4 py-2">

@@ -2,6 +2,7 @@ import { engines } from "@/features/databases";
 import { profiles } from "@/features/profiles";
 import { hoursPerMonth, pricedRegion, rate } from "@/lib/aws-cost";
 import { awsPrices, awsPricesGeneratedOn } from "@/lib/aws-prices";
+import type { CapacityType } from "../types";
 import type { Counts } from "./fit";
 import type { SizeChoice } from "./environment-size";
 
@@ -10,6 +11,10 @@ import type { SizeChoice } from "./environment-size";
  * every node its default of 20 GB of gp3.
  */
 export const nodeDiskGb = 20;
+
+/** The price file holds on-demand prices only, and a Spot node costs no more than one. */
+const spotNote =
+  "Nodes are priced at on-demand rates. Spot nodes usually cost well below that, so treat this total as a ceiling.";
 
 export type EnvironmentCostLineId = "controlPlane" | "nodes" | "nodeDisks" | "nat" | "plannedDisks";
 
@@ -29,6 +34,8 @@ export type EnvironmentCostEstimate = {
   priced: boolean;
   /** Why the lines carry no prices. Present only when `priced` is false. */
   gap?: string;
+  /** Says that Spot nodes are priced at on-demand rates. Present only for priced Spot nodes. */
+  spotNote?: string;
   /** The day the price file was generated. */
   pricesFrom: string;
 };
@@ -39,6 +46,8 @@ export type EnvironmentCostInput = {
   region: string;
   /** The databases the plan holds. */
   counts: Counts;
+  /** Spot nodes are priced at the on-demand rate. */
+  capacityType?: CapacityType;
 };
 
 /** The GB of gp3 the planned databases' members add: every member has its own disk. */
@@ -59,7 +68,8 @@ export function plannedDiskGb(counts: Counts): number {
  * address, and the disks of the databases planned. Backups, traffic and load
  * balancers are left out because they depend on use. A region or node type
  * the price file does not cover keeps the quantities and drops the prices and
- * the total.
+ * the total. Spot nodes keep the on-demand numbers: the price file holds no Spot
+ * prices, and Spot is usually well below them.
  */
 export function estimateEnvironmentCost(input: EnvironmentCostInput): EnvironmentCostEstimate {
   const { size, counts } = input;
@@ -68,6 +78,7 @@ export function estimateEnvironmentCost(input: EnvironmentCostInput): Environmen
   const nodeHour = prices?.nodeHour[size.nodeType];
   const priced = prices !== undefined && nodeHour !== undefined;
   const plannedGb = plannedDiskGb(counts);
+  const spot = input.capacityType === "SPOT";
 
   const lines: EnvironmentCostLine[] = [
     {
@@ -80,7 +91,7 @@ export function estimateEnvironmentCost(input: EnvironmentCostInput): Environmen
       id: "nodes",
       label: "Nodes",
       detail: priced
-        ? `${size.nodeCount} × ${size.nodeType} at ${rate(nodeHour)} an hour`
+        ? `${size.nodeCount} × ${size.nodeType} at ${spot ? "the on-demand rate of " : ""}${rate(nodeHour)} an hour`
         : `${size.nodeCount} × ${size.nodeType}`,
       monthly: priced ? nodeHour * size.nodeCount * hoursPerMonth : null,
     },
@@ -117,6 +128,7 @@ export function estimateEnvironmentCost(input: EnvironmentCostInput): Environmen
     lines,
     total: priced ? lines.reduce((sum, line) => sum + (line.monthly ?? 0), 0) : null,
     priced,
+    spotNote: priced && spot ? spotNote : undefined,
     gap: priced ? undefined : gapFor(input.region, region, size.nodeType),
     pricesFrom: awsPricesGeneratedOn,
   };

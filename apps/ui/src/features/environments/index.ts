@@ -45,6 +45,7 @@ export {
   reservedEnvironmentName,
 } from "./connect-commands";
 export type {
+  CapacityType,
   Drift,
   Environment,
   EnvironmentCapacity,

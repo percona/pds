@@ -29,6 +29,7 @@ import {
   sizeVcpus,
   trimToFit,
   useEnvironments,
+  type CapacityType,
   type Counts,
   type SizeChoice,
 } from "@/features/environments";
@@ -67,6 +68,7 @@ function ManagedCreate() {
   const [picked, setChoice] = useState<string | null>(params.get("account"));
   const [region, setRegion] = useState<string | null>(null);
   const [size, setSize] = useState<SizeChoice | null>(null);
+  const [capacityType, setCapacityType] = useState<CapacityType>("ON_DEMAND");
   const [counts, setCounts] = useState<Counts>({});
   const [trimmed, setTrimmed] = useState("");
   const regionId = useId();
@@ -112,6 +114,8 @@ function ManagedCreate() {
           region: selectedRegion,
           nodeType: size?.nodeType,
           nodeCount: size?.nodeCount,
+          // On-demand is what a create builds when it names nothing, so only Spot is sent.
+          capacityType: capacityType === "SPOT" ? capacityType : undefined,
         },
         inTeam.team,
       ),
@@ -218,7 +222,15 @@ function ManagedCreate() {
         <Step n={4} title="Choose the size">
           {usable ? (
             <div className="space-y-6">
-              <SizeChoices size={size} onChange={changeSize} />
+              <SizeChoices
+                size={size}
+                onChange={changeSize}
+                capacityType={capacityType}
+                onCapacityTypeChange={(next) => {
+                  setCapacityType(next);
+                  create.reset();
+                }}
+              />
               <PlanCounters
                 size={size}
                 rooms={rooms}
@@ -229,7 +241,12 @@ function ManagedCreate() {
                   setTrimmed("");
                 }}
               />
-              <EstimatedCost size={size} region={selectedRegion} counts={counts} />
+              <EstimatedCost
+                size={size}
+                region={selectedRegion}
+                counts={counts}
+                capacityType={capacityType}
+              />
             </div>
           ) : (
             <p className="text-sm text-muted-foreground">
@@ -240,7 +257,12 @@ function ManagedCreate() {
 
         <Step n={5} title="Review and create">
           {usable ? (
-            <WhatPdsBuilds account={accountName(usable)} region={selectedRegion} size={size} />
+            <WhatPdsBuilds
+              account={accountName(usable)}
+              region={selectedRegion}
+              size={size}
+              capacityType={capacityType}
+            />
           ) : (
             <p className="text-sm text-muted-foreground">
               Choose a connected AWS account to see what PDS will create.
@@ -279,9 +301,10 @@ function ManagedCreate() {
 }
 
 /** What a create builds, in the words of the template it runs. */
-function builtThings(size: SizeChoice | null): string[] {
+function builtThings(size: SizeChoice | null, capacityType: CapacityType): string[] {
+  const kind = capacityType === "SPOT" ? " Spot" : "";
   const nodes = size
-    ? `a node group of ${size.nodeCount} ${size.nodeType} worker nodes (${nodeSpecs[size.nodeType].vcpu} vCPU and ${nodeSpecs[size.nodeType].memoryGiB} GiB each)`
+    ? `a node group of ${size.nodeCount} ${size.nodeType}${kind} worker nodes (${nodeSpecs[size.nodeType].vcpu} vCPU and ${nodeSpecs[size.nodeType].memoryGiB} GiB each)`
     : "a node group of worker nodes in the size you choose";
 
   return [
@@ -297,10 +320,12 @@ function WhatPdsBuilds({
   account,
   region,
   size,
+  capacityType,
 }: {
   account: string;
   region: string;
   size: SizeChoice | null;
+  capacityType: CapacityType;
 }) {
   return (
     <div className="space-y-3">
@@ -309,7 +334,7 @@ function WhatPdsBuilds({
         <span className="font-mono">{region}</span>:
       </p>
       <ul aria-label="What PDS builds" className="space-y-1.5 text-sm text-muted-foreground">
-        {builtThings(size).map((thing) => (
+        {builtThings(size, capacityType).map((thing) => (
           <li key={thing} className="flex items-start gap-2">
             <Check
               className="mt-0.5 size-3.5 shrink-0 text-muted-foreground"

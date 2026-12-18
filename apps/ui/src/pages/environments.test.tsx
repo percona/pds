@@ -862,6 +862,30 @@ describe("EnvironmentsPage managed environments", () => {
     );
   });
 
+  it("marks Spot nodes in Settings and in the delete dialog", async () => {
+    stubManaged(
+      managedRow({
+        state: "ready",
+        provisioning: undefined,
+        status: "connected",
+        lastSeen: now,
+        nodeType: "m6i.large",
+        nodeCount: 5,
+        capacityType: "SPOT",
+      }),
+    );
+    const user = userEvent.setup();
+
+    renderWithProviders(<AppRoutes />, { route: "/environments/orders?tab=settings" });
+
+    const settings = await screen.findByRole("tabpanel");
+    expect(settings).toHaveTextContent("its 5 x m6i.large (Spot) worker nodes");
+    await user.click(within(settings).getByRole("button", { name: "Delete environment" }));
+    expect(await screen.findByRole("list", { name: "What deleting removes" })).toHaveTextContent(
+      "its 5 x m6i.large (Spot) worker nodes",
+    );
+  });
+
   it("names 3 x m6i.xlarge for a managed environment with no stored size", async () => {
     stubManaged(
       managedRow({ state: "ready", provisioning: undefined, status: "connected", lastSeen: now }),
