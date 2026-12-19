@@ -7,6 +7,8 @@ display_information:
   name: PDS
   description: Ask about your databases and approve changes from Slack.
 features:
+  assistant_view:
+    assistant_description: Ask about your databases in plain language.
   bot_user:
     display_name: PDS
     always_online: false
@@ -20,6 +22,7 @@ oauth_config:
   scopes:
     bot:
       - chat:write
+      - assistant:write
       - im:history
       - users:read
       - users:read.email

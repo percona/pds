@@ -7,6 +7,7 @@ import (
 	"net/url"
 	"sync"
 	"testing"
+	"time"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -29,17 +30,23 @@ func TestSlackPlatformReadsWhatAPersonDoes(t *testing.T) {
 		return d
 	}
 
+	withText := func(d service.ChatDelivery, text string, at time.Time) service.ChatDelivery {
+		d.Text, d.ThreadAt = text, at
+
+		return d
+	}
+
 	cases := map[string]struct {
 		body string
 		want service.ChatDelivery
 	}{
 		"a direct message starts its own thread": {
 			event(`{"type":"message","channel_type":"im","user":"U1","channel":"D1","ts":"1700000000.000100","text":"how is orders-db?"}`),
-			with(service.ChatEventMessage, "U1", "D1", "1700000000.000100"),
+			withText(with(service.ChatEventMessage, "U1", "D1", "1700000000.000100"), "how is orders-db?", time.Time{}),
 		},
 		"a reply stays in its thread": {
 			event(`{"type":"message","channel_type":"im","user":"U1","channel":"D1","ts":"1700000009.000200","thread_ts":"1700000000.000100"}`),
-			with(service.ChatEventMessage, "U1", "D1", "1700000000.000100"),
+			withText(with(service.ChatEventMessage, "U1", "D1", "1700000000.000100"), "", time.Unix(1700000000, 0)),
 		},
 		"a message in a channel": {
 			event(`{"type":"message","channel_type":"channel","user":"U1","channel":"C1","ts":"1.1"}`), base,
@@ -70,6 +77,8 @@ func TestSlackPlatformReadsWhatAPersonDoes(t *testing.T) {
 			got, err := platform.Decode("application/json", []byte(c.body))
 
 			require.NoError(t, err)
+			got.ThreadAt = got.ThreadAt.UTC()
+			c.want.ThreadAt = c.want.ThreadAt.UTC()
 			assert.Equal(t, c.want, got)
 		})
 	}
@@ -277,4 +286,85 @@ func TestSlackPlatformPassesSlacksRefusalOn(t *testing.T) {
 	err := platform.Say(t.Context(), service.ChatTarget{WorkspaceID: "T0ACME"}, "hi")
 
 	assert.ErrorIs(t, err, slackclient.ErrRefused)
+}
+
+func (f *fakeSlackMessenger) SetThreadStatus(_ context.Context, token, channel, thread, status string) error {
+	return f.record("assistant.threads.setStatus", token, map[string]any{"channel": channel, "thread": thread, "status": status})
+}
+
+func (f *fakeSlackMessenger) StartStream(_ context.Context, token, channel, thread, workspaceID, userID string) (string, error) {
+	return "1700000001.000300", f.record("chat.startStream", token, map[string]any{
+		"channel": channel, "thread": thread, "workspace": workspaceID, "user": userID,
+	})
+}
+
+func (f *fakeSlackMessenger) AppendStream(_ context.Context, token, channel, ts, markdown string) error {
+	return f.record("chat.appendStream", token, map[string]any{"channel": channel, "ts": ts, "markdown": markdown})
+}
+
+func (f *fakeSlackMessenger) StopStream(_ context.Context, token, channel, ts string) error {
+	return f.record("chat.stopStream", token, map[string]any{"channel": channel, "ts": ts})
+}
+
+func TestSlackPlatformReadsWhatAPersonWroteAndWhenTheirThreadBegan(t *testing.T) {
+	platform := service.NewSlackPlatform(slackSigningSecret)
+	body := event(`{"type":"message","channel_type":"im","channel":"D1","user":"U1","ts":"1700000100.000200","thread_ts":"1700000000.000100","text":"how is orders-dev?"}`)
+
+	got, err := platform.Decode("application/json", []byte(body))
+
+	require.NoError(t, err)
+	assert.Equal(t, "how is orders-dev?", got.Text)
+	assert.Equal(t, "1700000000.000100", got.Thread)
+	assert.Equal(t, time.Unix(1700000000, 0).UTC(), got.ThreadAt.UTC())
+}
+
+func TestATopLevelMessageHasNoThreadYet(t *testing.T) {
+	platform := service.NewSlackPlatform(slackSigningSecret)
+	body := event(`{"type":"message","channel_type":"im","channel":"D1","user":"U1","ts":"1700000100.000200","text":"hi"}`)
+
+	got, err := platform.Decode("application/json", []byte(body))
+
+	require.NoError(t, err)
+	assert.Equal(t, "1700000100.000200", got.Thread, "the answer goes in a thread under it")
+	assert.True(t, got.ThreadAt.IsZero())
+}
+
+func TestSlackPlatformSetsTheStatusLineOfTheThread(t *testing.T) {
+	platform, messenger := slackSender(t)
+	to := service.ChatTarget{WorkspaceID: "T0ACME", UserID: "U1", Channel: "D1", Thread: "1.1"}
+
+	require.NoError(t, platform.SetStatus(t.Context(), to, "Reading metrics for orders-db"))
+
+	require.Len(t, messenger.sent, 1)
+	assert.Equal(t, "assistant.threads.setStatus", messenger.sent[0].method)
+	assert.Equal(t, map[string]any{"channel": "D1", "thread": "1.1", "status": "Reading metrics for orders-db"}, messenger.sent[0].fields)
+}
+
+func TestSlackPlatformStreamsTextIntoOneMessageAndEscapesWhatSlackWouldParse(t *testing.T) {
+	platform, messenger := slackSender(t)
+	to := service.ChatTarget{WorkspaceID: "T0ACME", UserID: "U1", Channel: "D1", Thread: "1.1"}
+
+	stream, err := platform.OpenStream(t.Context(), to)
+	require.NoError(t, err)
+	require.NoError(t, stream.Append(t.Context(), "ping <@U2> & <!here> "))
+	require.NoError(t, stream.Stop(t.Context()))
+
+	var methods []string
+	for _, sent := range messenger.sent {
+		methods = append(methods, sent.method)
+	}
+	assert.Equal(t, []string{"chat.startStream", "chat.appendStream", "chat.stopStream"}, methods)
+	assert.Equal(t, map[string]any{"channel": "D1", "thread": "1.1", "workspace": "T0ACME", "user": "U1"}, messenger.sent[0].fields)
+	assert.Equal(t, "ping &lt;@U2&gt; &amp; &lt;!here&gt; ", messenger.sent[1].fields["markdown"])
+	assert.Equal(t, "1700000001.000300", messenger.sent[2].fields["ts"])
+}
+
+func TestAPlanWithoutTheAgentExperienceIsReportedAsThat(t *testing.T) {
+	platform, messenger := slackSender(t)
+	messenger.err = slackclient.ErrNoAgentExperience
+	to := service.ChatTarget{WorkspaceID: "T0ACME", UserID: "U1", Channel: "D1", Thread: "1.1"}
+
+	assert.ErrorIs(t, platform.SetStatus(t.Context(), to, "Thinking"), service.ErrChatNoAgentExperience)
+	_, err := platform.OpenStream(t.Context(), to)
+	assert.ErrorIs(t, err, service.ErrChatNoAgentExperience)
 }

@@ -14,6 +14,9 @@ import (
 
 type slackManifest struct {
 	Features struct {
+		AssistantView struct {
+			Description string `json:"assistant_description"`
+		} `json:"assistant_view"`
 		AppHome struct {
 			HomeTab bool `json:"home_tab_enabled"`
 		} `json:"app_home"`
@@ -46,6 +49,7 @@ func TestTheShippedAppManifestMatchesWhatTheInstallAsksFor(t *testing.T) {
 	assert.Equal(t, []string{placeholder + service.SlackCallbackPath}, manifest.OAuth.RedirectURLs)
 	assert.ElementsMatch(t, service.SlackScopes(), manifest.OAuth.Scopes.Bot)
 	assert.True(t, manifest.Settings.TokenRotation, "token rotation is on")
+	assert.NotEmpty(t, manifest.Features.AssistantView.Description, "conversations run in Slack's agent view")
 	assert.True(t, manifest.Features.AppHome.HomeTab, "App Home shows who the person is connected as")
 	assert.ElementsMatch(t, []string{
 		"message.im", "app_home_opened", "user_change", "app_uninstalled", "tokens_revoked",

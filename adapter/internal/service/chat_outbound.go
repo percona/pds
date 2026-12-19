@@ -104,3 +104,31 @@ func (o *ChatOutbound) ShowHome(ctx context.Context, workspaceID, userID string,
 
 	return o.platform.ShowHome(ctx, workspaceID, userID, home)
 }
+
+// SetStatus shows a status line in the conversation after the same filter.
+func (o *ChatOutbound) SetStatus(ctx context.Context, to ChatTarget, status string) error {
+	return o.platform.SetStatus(ctx, to, o.text(status))
+}
+
+// OpenStream starts a streamed message whose every piece passes the same
+// filter. A piece is never split inside a word, so a link or a credential is
+// seen whole.
+func (o *ChatOutbound) OpenStream(ctx context.Context, to ChatTarget) (ChatStream, error) {
+	stream, err := o.platform.OpenStream(ctx, to)
+	if err != nil {
+		return nil, err
+	}
+
+	return filteredStream{out: o, stream: stream}, nil
+}
+
+type filteredStream struct {
+	out    *ChatOutbound
+	stream ChatStream
+}
+
+func (f filteredStream) Append(ctx context.Context, text string) error {
+	return f.stream.Append(ctx, f.out.text(text))
+}
+
+func (f filteredStream) Stop(ctx context.Context) error { return f.stream.Stop(ctx) }

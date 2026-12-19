@@ -224,7 +224,7 @@ func run() error {
 		Support:             support,
 		Connections:         connections,
 		Slack:               slackConnection,
-		SlackInbound:        newSlackInbound(slackPlatform, slackOutbound, slackConnection, oauthService, logger),
+		SlackInbound:        newSlackInbound(slackPlatform, slackOutbound, slackConnection, oauthService, chat, db, logger),
 		CloudConnections:    cloudConnections,
 		ManagedEnvironments: managedEnvironments,
 		Managed:             managedManager,
@@ -1368,7 +1368,7 @@ func chatLinkOption(db *store.Starter, out *service.ChatOutbound, logger *slog.L
 // server, and are ignored without it.
 func newSlackInbound(
 	platform *service.SlackPlatform, out *service.ChatOutbound, connection *service.SlackConnection, oauth *service.OAuth,
-	logger *slog.Logger,
+	chat *service.Chat, db *store.Starter, logger *slog.Logger,
 ) *service.ChatInbound {
 	if connection == nil || platform == nil {
 		return nil
@@ -1376,7 +1376,8 @@ func newSlackInbound(
 
 	options := []service.ChatInboundOption{service.WithInboundLogger(logger)}
 	if oauth != nil {
-		options = append(options, service.WithInboundLinking(service.NewChatLinking(platform, out, oauth, connection, logger)))
+		turns := service.NewChatTurns(out, chat, db.Transcripts(), logger)
+		options = append(options, service.WithInboundLinking(service.NewChatLinking(platform, out, oauth, connection, logger, service.WithLinkingTurns(turns))))
 	}
 
 	return service.NewChatInbound(platform, connection, options...)

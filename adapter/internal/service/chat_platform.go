@@ -37,7 +37,28 @@ type ChatPlatform interface {
 	Update(ctx context.Context, token, channel, ref string, message ChatCard) error
 	// Reply adds a line of text in the thread of a message.
 	Reply(ctx context.Context, token, channel, ref, text string) error
+	// SetStatus shows a status line in the conversation while the answer is
+	// being worked out. The platform clears it when the answer arrives. A
+	// platform without the experience wraps ErrChatNoAgentExperience.
+	SetStatus(ctx context.Context, to ChatTarget, status string) error
+	// OpenStream starts one message in the conversation that text is added to
+	// as it is written. A platform without the experience wraps
+	// ErrChatNoAgentExperience.
+	OpenStream(ctx context.Context, to ChatTarget) (ChatStream, error)
 }
+
+// ChatStream is one message whose text arrives in pieces.
+type ChatStream interface {
+	// Append adds text to the end of the message. The platform shows it as
+	// plain text: nothing in it becomes a mention, a link or formatting.
+	Append(ctx context.Context, text string) error
+	// Stop ends the message.
+	Stop(ctx context.Context) error
+}
+
+// ErrChatNoAgentExperience means the workspace's plan does not let the app
+// answer in conversations.
+var ErrChatNoAgentExperience = errors.New("the chat workspace has no agent experience")
 
 // ChatTarget is where a message goes: to one person, in the conversation they
 // started.
@@ -126,6 +147,11 @@ type ChatDelivery struct {
 	UserID  string
 	Channel string
 	Thread  string
+	// Text is what a message says.
+	Text string
+	// ThreadAt is when the thread a message was written in began, and zero for
+	// a message that starts one.
+	ThreadAt time.Time
 }
 
 // ErrChatRefused means a request failed a check. It carries no detail a caller

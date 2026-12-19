@@ -412,6 +412,17 @@ func (o *OAuth) DeleteAgentSession(ctx context.Context, id string) error {
 			return err
 		}
 
+		var session AgentSession
+		found := tx.Where("id = ?", id).Limit(1).Find(&session)
+		if found.Error != nil {
+			return found.Error
+		}
+		if found.RowsAffected == 1 && session.ClientKind == ChatSessionKind {
+			if err := purgeAccountTranscripts(tx, session.OrganizationID, PlatformSlack, session.ChatUser); err != nil {
+				return err
+			}
+		}
+
 		return tx.Where("id = ?", id).Delete(&AgentSession{}).Error
 	})
 	if err != nil {
@@ -481,6 +492,9 @@ func (o *OAuth) ReplaceChatSession(ctx context.Context, session AgentSession) ([
 			return err
 		}
 		for _, old := range replaced {
+			if err := purgeAccountTranscripts(tx, old.OrganizationID, PlatformSlack, old.ChatUser); err != nil {
+				return err
+			}
 			if err := tx.Where("id = ?", old.ID).Delete(&AgentSession{}).Error; err != nil {
 				return err
 			}
@@ -524,8 +538,14 @@ func (o *OAuth) DeleteChatSessions(ctx context.Context, organization uint) error
 		return err
 	}
 
-	if err := tx.Where("client_kind = ? AND organization_id = ?", ChatSessionKind, organization).
-		Delete(&AgentSession{}).Error; err != nil {
+	err = tx.Transaction(func(tx *gorm.DB) error {
+		if err := purgeOrganizationTranscripts(tx, organization, PlatformSlack); err != nil {
+			return err
+		}
+
+		return tx.Where("client_kind = ? AND organization_id = ?", ChatSessionKind, organization).Delete(&AgentSession{}).Error
+	})
+	if err != nil {
 		return fmt.Errorf("delete chat sessions: %w", scrub(err))
 	}
 

@@ -31,6 +31,11 @@ type fakeChatPlatform struct {
 	offers    []said
 	says      []said
 	homes     []shownHome
+
+	statuses  []string
+	statusErr error
+	streams   []*fakeStream
+	streamErr error
 }
 
 func (f *fakeChatPlatform) Authenticate(http.Header, []byte, time.Time) error {
