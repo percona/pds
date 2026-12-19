@@ -25,6 +25,9 @@ const (
 	maxBody = 1 << 20
 )
 
+// ErrRefused means Slack answered and said no, as opposed to not answering.
+var ErrRefused = errors.New("slack refused the request")
+
 // Options configures a client. HTTP and BaseURL exist so a test reaches a fake.
 type Options struct {
 	BaseURL string
@@ -101,6 +104,39 @@ func (c *Client) Exchange(ctx context.Context, clientID, clientSecret, code, red
 		BotToken: out.AccessToken, RefreshToken: out.RefreshToken, ExpiresIn: out.ExpiresIn,
 		BotUserID: out.BotUserID, AppID: out.AppID, WorkspaceID: out.Team.ID, WorkspaceName: out.Team.Name,
 	}, nil
+}
+
+// Rotation is the new token pair Slack hands back for a refresh token. Each
+// refresh token works once, so the pair replaces the old one whole.
+type Rotation struct {
+	BotToken     string
+	RefreshToken string
+	ExpiresIn    int
+}
+
+// Refresh trades a refresh token for a new bot token and refresh token. An
+// answer from Slack that says no wraps ErrRefused; a request that did not
+// complete does not, so a caller can tell a rejected connection from an outage.
+func (c *Client) Refresh(ctx context.Context, clientID, clientSecret, refreshToken string) (Rotation, error) {
+	form := url.Values{
+		"client_id":     {clientID},
+		"client_secret": {clientSecret},
+		"grant_type":    {"refresh_token"},
+		"refresh_token": {refreshToken},
+	}
+
+	var out accessResponse
+	if err := c.call(ctx, "oauth.v2.access", "", form, &out); err != nil {
+		return Rotation{}, err
+	}
+	if !out.OK {
+		return Rotation{}, fmt.Errorf("slack: oauth.v2.access refresh: %s: %w", safeCode(out.Error), ErrRefused)
+	}
+	if out.AccessToken == "" || out.RefreshToken == "" {
+		return Rotation{}, errors.New("slack: oauth.v2.access answered a refresh without a new token pair")
+	}
+
+	return Rotation{BotToken: out.AccessToken, RefreshToken: out.RefreshToken, ExpiresIn: out.ExpiresIn}, nil
 }
 
 // Revoke invalidates a bot token with Slack. A token Slack no longer knows is

@@ -26,9 +26,11 @@ const (
 
 // fakeWorkspaces keeps what the store keeps, with the store's refusals.
 type fakeWorkspaces struct {
-	mu         sync.Mutex
-	workspaces map[string]uint
-	states     map[string]store.SlackInstallState
+	mu sync.Mutex
+	// releaseGate, when set, holds ReleaseWorkspace until it is closed.
+	releaseGate chan struct{}
+	workspaces  map[string]uint
+	states      map[string]store.SlackInstallState
 }
 
 func newFakeWorkspaces() *fakeWorkspaces {
@@ -56,6 +58,17 @@ func (f *fakeWorkspaces) ClaimWorkspace(_ context.Context, workspace string, org
 	return nil
 }
 
+func (f *fakeWorkspaces) WorkspaceOrganization(_ context.Context, workspace string) (uint, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+
+	if org, ok := f.workspaces[workspace]; ok {
+		return org, nil
+	}
+
+	return 0, store.ErrSlackWorkspaceUnknown
+}
+
 func (f *fakeWorkspaces) OrganizationWorkspace(_ context.Context, org uint) (string, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
@@ -70,6 +83,10 @@ func (f *fakeWorkspaces) OrganizationWorkspace(_ context.Context, org uint) (str
 }
 
 func (f *fakeWorkspaces) ReleaseWorkspace(_ context.Context, org uint) error {
+	if f.releaseGate != nil {
+		<-f.releaseGate
+	}
+
 	f.mu.Lock()
 	defer f.mu.Unlock()
 
@@ -105,7 +122,11 @@ func (f *fakeWorkspaces) SpendInstallState(_ context.Context, hash string, now t
 }
 
 type fakeSlackAPI struct {
+	mu         sync.Mutex
 	install    slackclient.Install
+	rotation   slackclient.Rotation
+	refreshErr error
+	refreshed  []string
 	exchange   error
 	revokeErr  error
 	revoked    []string
@@ -121,6 +142,25 @@ func (f *fakeSlackAPI) Exchange(_ context.Context, _, _, code, redirect string) 
 	}
 
 	return f.install, nil
+}
+
+func (f *fakeSlackAPI) Refresh(_ context.Context, _, _, refreshToken string) (slackclient.Rotation, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+
+	f.refreshed = append(f.refreshed, refreshToken)
+	if f.refreshErr != nil {
+		return slackclient.Rotation{}, f.refreshErr
+	}
+
+	return f.rotation, nil
+}
+
+func (f *fakeSlackAPI) refreshCalls() []string {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+
+	return append([]string(nil), f.refreshed...)
 }
 
 func (f *fakeSlackAPI) Revoke(_ context.Context, token string) error {

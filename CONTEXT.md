@@ -40,6 +40,10 @@ _Avoid_: Cloud account, account, credentials, integration
 An organization's link to one workspace on a chat platform, such as Slack, made by an organization admin. An organization holds at most one. Its sealed secret holds the bot token and what refreshes it, and a plain lookup routes the workspace to the organization.
 _Avoid_: Integration, bot, Slack app install
 
+**Chat platform**:
+A messaging service people talk to PDS in, such as Slack. The core of the chat integration speaks to it through one interface that decides whether an inbound request is really the platform's and says what it contains. Slack is the only one.
+_Avoid_: Messenger, channel, bot framework
+
 **Allowed regions**:
 The AWS regions a cloud connection lets the control plane act in, either a chosen list or all regions. Never empty.
 _Avoid_: Region limit, region scope

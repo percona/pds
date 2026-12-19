@@ -8,6 +8,7 @@ import (
 	"net/url"
 	"slices"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/percona/pds/adapter/internal/auth"
@@ -34,6 +35,9 @@ var (
 	// ErrSlackRevoke means Slack would not revoke the token, so the connection
 	// was kept.
 	ErrSlackRevoke = errors.New("slack did not revoke the token")
+	// ErrSlackBroken means Slack rejected the connection's refresh token. No
+	// token is available until an admin reconnects the workspace.
+	ErrSlackBroken = errors.New("slack stopped accepting the connection")
 )
 
 // SlackUnavailableReason says why Add to Slack is not offered.
@@ -74,6 +78,9 @@ const (
 	slackFieldWorkspaceName = "workspace_name"
 	slackFieldInstalledBy   = "installed_by"
 	slackFieldInstalledAt   = "installed_at"
+	// slackFieldBrokenAt is set when Slack refuses the refresh token and cleared
+	// when the workspace is connected again.
+	slackFieldBrokenAt = "broken_at"
 )
 
 // ConnectionSlack is the Slack connection's kind in the activity log.
@@ -84,6 +91,7 @@ type SlackWorkspaceStore interface {
 	ClaimWorkspace(ctx context.Context, workspaceID string, organization uint) error
 	OrganizationWorkspace(ctx context.Context, organization uint) (string, error)
 	ReleaseWorkspace(ctx context.Context, organization uint) error
+	WorkspaceOrganization(ctx context.Context, workspaceID string) (uint, error)
 	SaveInstallState(ctx context.Context, state store.SlackInstallState) error
 	SpendInstallState(ctx context.Context, hash string, now time.Time) (store.SlackInstallState, error)
 }
@@ -91,7 +99,15 @@ type SlackWorkspaceStore interface {
 // SlackAPI is what the connection needs from Slack.
 type SlackAPI interface {
 	Exchange(ctx context.Context, clientID, clientSecret, code, redirectURI string) (slackclient.Install, error)
+	Refresh(ctx context.Context, clientID, clientSecret, refreshToken string) (slackclient.Rotation, error)
 	Revoke(ctx context.Context, token string) error
+}
+
+// SlackTeams names an Organization's Teams, oldest first. A request that comes
+// from Slack has no session, so it acts in the Organization's first Team to
+// reach the connection and the activity log.
+type SlackTeams interface {
+	Teams(ctx context.Context, organizationID uint) ([]store.Team, error)
 }
 
 // SlackOptions configures the connection.
@@ -117,6 +133,10 @@ type SlackConnection struct {
 	opts       SlackOptions
 	recorder   ActivityRecorder
 	logger     *slog.Logger
+	teams      SlackTeams
+	// locks holds one mutex per workspace, so a refresh or a cleanup never runs
+	// twice at once for the same connection.
+	locks sync.Map
 }
 
 // SlackOption configures a SlackConnection.
@@ -125,6 +145,11 @@ type SlackOption func(*SlackConnection)
 // WithSlackRecorder wires the activity log.
 func WithSlackRecorder(recorder ActivityRecorder) SlackOption {
 	return func(c *SlackConnection) { c.recorder = recorder }
+}
+
+// WithSlackTeams lets work that starts in Slack act in an Organization.
+func WithSlackTeams(teams SlackTeams) SlackOption {
+	return func(c *SlackConnection) { c.teams = teams }
 }
 
 // WithSlackLogger sets the logger. Nothing logged carries a token or a code.
@@ -166,6 +191,9 @@ type SlackStatus struct {
 	WorkspaceName string    `json:"workspaceName,omitempty"`
 	InstalledBy   string    `json:"installedBy,omitempty"`
 	InstalledAt   time.Time `json:"installedAt,omitzero"`
+	// Broken is true when Slack rejected the connection's refresh token. The
+	// workspace stays connected until an admin reconnects or disconnects it.
+	Broken bool `json:"broken,omitempty"`
 }
 
 // configured reports whether there is a Slack app and somewhere to keep what
@@ -208,6 +236,7 @@ func (c *SlackConnection) Status(ctx context.Context) (SlackStatus, error) {
 	out.WorkspaceName = values[slackFieldWorkspaceName]
 	out.InstalledBy = values[slackFieldInstalledBy]
 	out.InstalledAt, _ = time.Parse(time.RFC3339, values[slackFieldInstalledAt])
+	out.Broken = values[slackFieldBrokenAt] != ""
 
 	return out, nil
 }
@@ -308,6 +337,7 @@ func (c *SlackConnection) CompleteInstall(ctx context.Context, session, state, c
 		slackFieldWorkspaceName: install.WorkspaceName,
 		slackFieldInstalledBy:   scope.UserName,
 		slackFieldInstalledAt:   now.Format(time.RFC3339),
+		slackFieldBrokenAt:      "",
 	}
 	if err := c.secrets.PutSecret(ctx, c.opts.Namespace, c.opts.SecretName, values); err != nil {
 		if fresh {
@@ -321,7 +351,7 @@ func (c *SlackConnection) CompleteInstall(ctx context.Context, session, state, c
 		return fmt.Errorf("store the Slack connection: %w", err)
 	}
 
-	c.record(ctx, ActionSlackConnect, install.WorkspaceName)
+	c.record(ctx, "", ActionSlackConnect, OutcomeSucceeded, install.WorkspaceName)
 
 	return nil
 }
@@ -338,13 +368,18 @@ func (c *SlackConnection) Disconnect(ctx context.Context) error {
 		return ErrSlackForbidden
 	}
 
-	if _, err := c.workspaces.OrganizationWorkspace(ctx, scope.OrganizationID); err != nil {
+	workspace, err := c.workspaces.OrganizationWorkspace(ctx, scope.OrganizationID)
+	if err != nil {
 		if errors.Is(err, store.ErrSlackWorkspaceUnknown) {
 			return ErrSlackNotConnected
 		}
 
 		return fmt.Errorf("read the Slack connection: %w", err)
 	}
+
+	lock := c.workspaceLock(workspace)
+	lock.Lock()
+	defer lock.Unlock()
 
 	values, err := c.secrets.GetSecret(ctx, c.opts.Namespace, c.opts.SecretName)
 	if err != nil {
@@ -359,26 +394,59 @@ func (c *SlackConnection) Disconnect(ctx context.Context) error {
 		}
 	}
 
+	return c.remove(ctx, scope.OrganizationID, values[slackFieldWorkspaceName], "")
+}
+
+// remove is what both ways of ending a connection do once Slack's side is
+// settled: delete the sealed connection and its lookup entry, then record it.
+// actor is empty for an admin's request and ActorSystem for Slack's own
+// notice.
+func (c *SlackConnection) remove(ctx context.Context, organization uint, workspaceName, actor string) error {
 	if err := c.secrets.DeleteSecret(ctx, c.opts.Namespace, c.opts.SecretName); err != nil {
 		return fmt.Errorf("delete the Slack connection: %w", err)
 	}
-	if err := c.workspaces.ReleaseWorkspace(ctx, scope.OrganizationID); err != nil {
+	if err := c.workspaces.ReleaseWorkspace(ctx, organization); err != nil {
 		return fmt.Errorf("delete the Slack lookup: %w", err)
 	}
 
-	c.record(ctx, ActionSlackDisconnect, values[slackFieldWorkspaceName])
+	c.record(ctx, actor, ActionSlackDisconnect, OutcomeSucceeded, workspaceName)
 
 	return nil
 }
 
 // record writes one activity entry. The workspace name is the whole detail:
 // no token, code or secret is ever passed here.
-func (c *SlackConnection) record(ctx context.Context, action, workspace string) {
+func (c *SlackConnection) record(ctx context.Context, actor, action, outcome, workspace string) {
 	if c.recorder == nil {
 		return
 	}
 
 	c.recorder.Record(ctx, ActivityEvent{
-		Action: action, Target: string(ConnectionSlack), Outcome: OutcomeSucceeded, Detail: workspace,
+		Actor: actor, Action: action, Target: string(ConnectionSlack), Outcome: outcome, Detail: workspace,
 	})
+}
+
+// workspaceLock returns the mutex for one workspace.
+func (c *SlackConnection) workspaceLock(workspaceID string) *sync.Mutex {
+	lock, _ := c.locks.LoadOrStore(workspaceID, &sync.Mutex{})
+
+	return lock.(*sync.Mutex)
+}
+
+// inOrganization returns a context that acts in an Organization's oldest Team,
+// for work that starts in Slack and so carries no session.
+func (c *SlackConnection) inOrganization(ctx context.Context, organization uint) (context.Context, error) {
+	if c.teams == nil {
+		return ctx, nil
+	}
+
+	teams, err := c.teams.Teams(ctx, organization)
+	if err != nil {
+		return nil, fmt.Errorf("find the organization's team: %w", err)
+	}
+	if len(teams) == 0 {
+		return nil, errors.New("the organization has no team")
+	}
+
+	return auth.WithActingTeam(ctx, auth.Team{ID: teams[0].ID, Name: teams[0].Name}), nil
 }

@@ -208,6 +208,8 @@ func run() error {
 		return err
 	}
 
+	slackConnection := newSlackConnection(cfg, db, state, directory, activity, logger)
+
 	server := api.NewServer(api.Deps{
 		Config:              cfg,
 		Version:             version,
@@ -217,7 +219,8 @@ func run() error {
 		Metrics:             metrics,
 		Support:             support,
 		Connections:         connections,
-		Slack:               newSlackConnection(cfg, db, state, activity, logger),
+		Slack:               slackConnection,
+		SlackInbound:        newSlackInbound(cfg, slackConnection, logger),
 		CloudConnections:    cloudConnections,
 		ManagedEnvironments: managedEnvironments,
 		Managed:             managedManager,
@@ -1303,15 +1306,30 @@ func newVault(state *store.Lazy) *service.Vault {
 // newSlackConnection connects an Organization's Slack workspace. Without a
 // database, or without all three of the deployment's Slack app values, it
 // reads as a control plane with no Slack app.
-func newSlackConnection(cfg config.Config, db *store.Starter, state *store.Lazy, activity *service.Activity, logger *slog.Logger) *service.SlackConnection {
+func newSlackConnection(cfg config.Config, db *store.Starter, state *store.Lazy, directory *service.Directory, activity *service.Activity, logger *slog.Logger) *service.SlackConnection {
 	if db == nil || state == nil || !cfg.SlackConfigured() {
 		return nil
+	}
+
+	options := []service.SlackOption{service.WithSlackRecorder(activity), service.WithSlackLogger(logger)}
+	if directory != nil {
+		options = append(options, service.WithSlackTeams(directory))
 	}
 
 	return service.NewSlackConnection(newVault(state), db.Slack(), slackclient.New(slackclient.Options{}), service.SlackOptions{
 		ClientID: cfg.SlackClientID, ClientSecret: cfg.SlackClientSecret, PublicURL: cfg.HubPublicURL,
 		Namespace: cfg.ConnectionsNamespace(),
-	}, service.WithSlackRecorder(activity), service.WithSlackLogger(logger))
+	}, options...)
+}
+
+// newSlackInbound takes Slack's signed events in. It is nil whenever there is
+// no Slack connection to serve.
+func newSlackInbound(cfg config.Config, connection *service.SlackConnection, logger *slog.Logger) *service.ChatInbound {
+	if connection == nil {
+		return nil
+	}
+
+	return service.NewChatInbound(service.NewSlackPlatform(cfg.SlackSigningSecret), connection, service.WithInboundLogger(logger))
 }
 
 // newConnectionsService stores UI-pasted ServiceNow and Anthropic credentials.
