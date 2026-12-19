@@ -14,7 +14,7 @@ func notificationFor(org, team uint, fingerprint string) store.ChatNotification 
 	return store.ChatNotification{
 		OrganizationID: org, TeamID: team, Kind: store.NotificationAlert, Environment: "prod",
 		Fingerprint: fingerprint, ChannelRef: "C0AAAA1", MessageRef: "1700000000.000100",
-		State: store.NotificationFiring, Severity: "critical", Title: "Database node is down",
+		BurstGroup: "C0AAAA1/1700000000.000100", State: store.NotificationFiring, Severity: "critical", Title: "Database node is down",
 		StartedAt: time.Date(2026, 1, 2, 3, 4, 0, 0, time.UTC),
 	}
 }
@@ -33,6 +33,7 @@ func TestANotificationIsFoundAgainByItsTeam(t *testing.T) {
 	require.Len(t, got, 1)
 	assert.Equal(t, "prod/abc", got[0].Fingerprint)
 	assert.Equal(t, "1700000000.000100", got[0].MessageRef)
+	assert.Equal(t, "C0AAAA1/1700000000.000100", got[0].BurstGroup)
 	assert.Equal(t, time.Date(2026, 1, 2, 3, 4, 0, 0, time.UTC), got[0].StartedAt.UTC())
 }
 

@@ -44,11 +44,14 @@ type ChatNotification struct {
 	ChannelRef  string `gorm:"size:64;not null"`
 	MessageRef  string `gorm:"size:64;not null"`
 	State       string `gorm:"size:16;not null"`
-	Rule        string `gorm:"size:64;not null;default:''"`
-	Severity    string `gorm:"size:16;not null;default:''"`
-	Title       string `gorm:"size:255;not null;default:''"`
-	Summary     string `gorm:"type:text;not null;default:''"`
-	Database    string `gorm:"size:255;not null;default:''"`
+	// BurstGroup is the same for every alert held in one grouped message, and
+	// empty for an alert with a message of its own.
+	BurstGroup string `gorm:"size:192;not null;default:''"`
+	Rule       string `gorm:"size:64;not null;default:''"`
+	Severity   string `gorm:"size:16;not null;default:''"`
+	Title      string `gorm:"size:255;not null;default:''"`
+	Summary    string `gorm:"type:text;not null;default:''"`
+	Database   string `gorm:"size:255;not null;default:''"`
 	// ActionLabel and ActionPath are the console's action for the alert. The
 	// path is relative: the link is built from the public address when sent.
 	ActionLabel string     `gorm:"size:64;not null;default:''"`
