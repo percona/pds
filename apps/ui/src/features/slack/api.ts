@@ -21,6 +21,7 @@ export async function fetchSlackConnection(signal?: AbortSignal): Promise<SlackC
     workspaceName: payload.workspaceName,
     installedBy: payload.installedBy,
     installedAt: payload.installedAt,
+    broken: payload.broken === true,
   };
 }
 

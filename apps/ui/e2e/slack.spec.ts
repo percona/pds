@@ -106,6 +106,21 @@ for (const theme of ["light", "dark"] as const) {
     await page.screenshot({ path: `test-results/slack-map-${theme}.png`, fullPage: true });
   });
 
+  test(`an admin sees a broken connection and can reconnect in ${theme} mode`, async ({ page }) => {
+    await useTheme(page, theme);
+    await page.emulateMedia({ reducedMotion: "reduce" });
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await stubSlack(page, { ...connected, broken: true });
+
+    await page.goto("slack");
+
+    await expect(page.getByRole("alert")).toContainText(
+      "Slack stopped responding to PDS. Reconnect Slack.",
+    );
+    await expect(page.getByRole("button", { name: "Reconnect" })).toBeVisible();
+    await page.screenshot({ path: `test-results/slack-broken-${theme}.png`, fullPage: true });
+  });
+
   test(`an admin is told the workspace is taken in ${theme} mode`, async ({ page }) => {
     await useTheme(page, theme);
     await page.emulateMedia({ reducedMotion: "reduce" });

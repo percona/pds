@@ -749,7 +749,9 @@ front of the UI forwards `/api/` already.
    the file into Slack under Create New App, From a manifest. The manifest asks
    for the `chat:write`, `im:history`, `users:read.email`, `channels:read` and
    `groups:read` bot scopes and turns token rotation on. The last two let the
-   console list the channels the app was invited to. It does not ask for `chat:write.public`, so the app must be
+   console list the channels the app was invited to. A workspace connected before
+   those two scopes were added must be disconnected and connected again before
+   the channel picker works. It does not ask for `chat:write.public`, so the app must be
    invited to a channel before it can post there.
 2. Put the app's three values in a Secret that you manage, from Basic Information
    in Slack, and point the chart at it:

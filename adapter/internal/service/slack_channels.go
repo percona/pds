@@ -51,16 +51,6 @@ var slackDefaultEvents = []string{
 	SlackEventAlertCritical, SlackEventBackupFailed, SlackEventRestoreFailed, SlackEventStoppedReport,
 }
 
-// SlackTeams lists an Organization's Teams.
-type SlackTeams interface {
-	Teams(ctx context.Context, organizationID uint) ([]store.Team, error)
-}
-
-// WithSlackTeams wires the Team lookup the channel mappings need.
-func WithSlackTeams(teams SlackTeams) SlackOption {
-	return func(c *SlackConnection) { c.teams = teams }
-}
-
 // SlackChannel is a channel the app can post to.
 type SlackChannel struct {
 	ID      string `json:"id"`
@@ -117,20 +107,21 @@ func (c *SlackConnection) manage(ctx context.Context) (auth.Scope, error) {
 
 // Channels lists the public and private channels the app was invited to.
 func (c *SlackConnection) Channels(ctx context.Context) ([]SlackChannel, error) {
-	if _, err := c.manage(ctx); err != nil {
+	scope, err := c.manage(ctx)
+	if err != nil {
 		return nil, err
 	}
 
-	return c.invitedChannels(ctx)
+	return c.invitedChannels(ctx, scope.OrganizationID)
 }
 
-func (c *SlackConnection) invitedChannels(ctx context.Context) ([]SlackChannel, error) {
-	values, err := c.secrets.GetSecret(ctx, c.opts.Namespace, c.opts.SecretName)
+func (c *SlackConnection) invitedChannels(ctx context.Context, organization uint) ([]SlackChannel, error) {
+	token, err := c.AccessToken(ctx, organization)
 	if err != nil {
-		return nil, fmt.Errorf("read the Slack connection: %w", err)
+		return nil, err
 	}
 
-	listed, err := c.api.Channels(ctx, values[slackFieldBotToken])
+	listed, err := c.api.Channels(ctx, token)
 	if err != nil {
 		c.logger.WarnContext(ctx, "slack would not list its channels", "err", err)
 
@@ -202,7 +193,7 @@ func (c *SlackConnection) MapTeam(ctx context.Context, in SlackMapInput) error {
 		return ErrSlackTeamUnknown
 	}
 
-	channels, err := c.invitedChannels(ctx)
+	channels, err := c.invitedChannels(ctx, scope.OrganizationID)
 	if err != nil {
 		return err
 	}
@@ -236,7 +227,7 @@ func (c *SlackConnection) MapTeam(ctx context.Context, in SlackMapInput) error {
 		return err
 	}
 
-	c.record(ctx, ActionSlackChannelMap, fmt.Sprintf(slackMappingDetailPattern, teams[i].Name, channels[j].Name))
+	c.record(ctx, "", ActionSlackChannelMap, OutcomeSucceeded, fmt.Sprintf(slackMappingDetailPattern, teams[i].Name, channels[j].Name))
 
 	return nil
 }
@@ -263,7 +254,7 @@ func (c *SlackConnection) UnmapTeam(ctx context.Context, team uint) error {
 			name = teams[i].Name
 		}
 	}
-	c.record(ctx, ActionSlackChannelUnmap, fmt.Sprintf(slackMappingDetailPattern, name, removed.ChannelName))
+	c.record(ctx, "", ActionSlackChannelUnmap, OutcomeSucceeded, fmt.Sprintf(slackMappingDetailPattern, name, removed.ChannelName))
 
 	return nil
 }

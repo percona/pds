@@ -18,6 +18,7 @@ describe("describeAction", () => {
       "slack.disconnect",
       "slack.channel_map",
       "slack.channel_unmap",
+      "slack.broken",
       "invitation.create",
       "support_access.open",
     ].map((action) => describeAction(action).label);
@@ -37,6 +38,7 @@ describe("describeAction", () => {
       "Disconnect Slack",
       "Map Slack channel",
       "Unmap Slack channel",
+      "Slack connection broken",
       "Invite person",
       "Open support access",
     ]);

@@ -8,6 +8,8 @@ export type SlackConnectionStatus = {
   workspaceName?: string;
   installedBy?: string;
   installedAt?: string;
+  /** Slack rejected the connection's refresh token. Reconnecting the same workspace keeps its state. */
+  broken?: boolean;
 };
 
 /** How the install callback ended, as the control plane puts it in the address. */
