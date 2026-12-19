@@ -171,3 +171,101 @@ func TestTheSlackConnectionIsStoredSealed(t *testing.T) {
 		assert.NotContains(t, row.Sealed, "xoxe-secret-refresh")
 	}
 }
+
+func TestAMappingKeepsItsChannelAndEvents(t *testing.T) {
+	db := openLive(t)
+	team := nextTeam(t, db)
+	org := organizationOf(t, db, team)
+
+	saved, err := db.Slack().SaveMapping(t.Context(), store.ChannelMapping{
+		OrganizationID: org, TeamID: team, ChannelRef: "C0AAAA1", ChannelName: "db-alerts", Private: true,
+		EventTypes: []string{"alert_critical", "backup_failed"},
+	})
+	require.NoError(t, err)
+	assert.NotZero(t, saved.ID)
+
+	got, err := db.Slack().Mappings(t.Context(), org)
+	require.NoError(t, err)
+	require.Len(t, got, 1)
+	assert.Equal(t, team, got[0].TeamID)
+	assert.Equal(t, "C0AAAA1", got[0].ChannelRef)
+	assert.Equal(t, "db-alerts", got[0].ChannelName)
+	assert.True(t, got[0].Private)
+	assert.Equal(t, []string{"alert_critical", "backup_failed"}, got[0].EventTypes)
+}
+
+func TestSavingAMappingAgainReplacesTheTeamsChannel(t *testing.T) {
+	db := openLive(t)
+	team := nextTeam(t, db)
+	org := organizationOf(t, db, team)
+	first := store.ChannelMapping{OrganizationID: org, TeamID: team, ChannelRef: "C0BBBB1", ChannelName: "one", EventTypes: []string{"alert_critical"}}
+	_, err := db.Slack().SaveMapping(t.Context(), first)
+	require.NoError(t, err)
+
+	first.ChannelRef, first.ChannelName, first.EventTypes = "C0BBBB2", "two", []string{"restore_failed"}
+	_, err = db.Slack().SaveMapping(t.Context(), first)
+	require.NoError(t, err)
+
+	got, err := db.Slack().Mappings(t.Context(), org)
+	require.NoError(t, err)
+	require.Len(t, got, 1)
+	assert.Equal(t, "C0BBBB2", got[0].ChannelRef)
+	assert.Equal(t, []string{"restore_failed"}, got[0].EventTypes)
+}
+
+func TestMappingsAreReadPerOrganization(t *testing.T) {
+	db := openLive(t)
+	mine, other := nextTeam(t, db), nextTeam(t, db)
+	_, err := db.Slack().SaveMapping(t.Context(), store.ChannelMapping{
+		OrganizationID: organizationOf(t, db, other), TeamID: other, ChannelRef: "C0CCCC1", EventTypes: []string{"alert_critical"},
+	})
+	require.NoError(t, err)
+
+	got, err := db.Slack().Mappings(t.Context(), organizationOf(t, db, mine))
+	require.NoError(t, err)
+	assert.Empty(t, got)
+}
+
+func TestDeletingAMappingNamesWhatItRemoved(t *testing.T) {
+	db := openLive(t)
+	team := nextTeam(t, db)
+	org := organizationOf(t, db, team)
+	_, err := db.Slack().SaveMapping(t.Context(), store.ChannelMapping{OrganizationID: org, TeamID: team, ChannelRef: "C0DDDD1", ChannelName: "gone", EventTypes: []string{"alert_critical"}})
+	require.NoError(t, err)
+
+	removed, err := db.Slack().DeleteMapping(t.Context(), org, team)
+	require.NoError(t, err)
+	assert.Equal(t, "gone", removed.ChannelName)
+
+	_, err = db.Slack().DeleteMapping(t.Context(), org, team)
+	require.ErrorIs(t, err, store.ErrMappingUnknown)
+}
+
+func TestReleasingAWorkspaceDeletesItsMappings(t *testing.T) {
+	db := openLive(t)
+	team := nextTeam(t, db)
+	org := organizationOf(t, db, team)
+	require.NoError(t, db.Slack().ClaimWorkspace(t.Context(), "T0FFFF1", org))
+	_, err := db.Slack().SaveMapping(t.Context(), store.ChannelMapping{OrganizationID: org, TeamID: team, ChannelRef: "C0EEEE1", EventTypes: []string{"alert_critical"}})
+	require.NoError(t, err)
+
+	require.NoError(t, db.Slack().ReleaseWorkspace(t.Context(), org))
+
+	got, err := db.Slack().Mappings(t.Context(), org)
+	require.NoError(t, err)
+	assert.Empty(t, got)
+}
+
+func TestDeletingATeamDeletesItsMapping(t *testing.T) {
+	db := openLive(t)
+	team := nextTeam(t, db)
+	org := organizationOf(t, db, team)
+	_, err := db.Slack().SaveMapping(t.Context(), store.ChannelMapping{OrganizationID: org, TeamID: team, ChannelRef: "C0GGGG1", EventTypes: []string{"alert_critical"}})
+	require.NoError(t, err)
+
+	require.NoError(t, db.Identity().DeleteTeam(t.Context(), org, "default"))
+
+	got, err := db.Slack().Mappings(t.Context(), org)
+	require.NoError(t, err)
+	assert.Empty(t, got)
+}

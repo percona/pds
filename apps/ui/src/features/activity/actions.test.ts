@@ -16,6 +16,8 @@ describe("describeAction", () => {
       "database.credential-read",
       "slack.connect",
       "slack.disconnect",
+      "slack.channel_map",
+      "slack.channel_unmap",
       "invitation.create",
       "support_access.open",
     ].map((action) => describeAction(action).label);
@@ -33,6 +35,8 @@ describe("describeAction", () => {
       "Read connection string",
       "Connect Slack",
       "Disconnect Slack",
+      "Map Slack channel",
+      "Unmap Slack channel",
       "Invite person",
       "Open support access",
     ]);

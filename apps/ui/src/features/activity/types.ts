@@ -12,7 +12,9 @@ export type ActivityAction =
   | "database.credential-read"
   | "agent.revoke"
   | "slack.connect"
-  | "slack.disconnect";
+  | "slack.disconnect"
+  | "slack.channel_map"
+  | "slack.channel_unmap";
 
 /** The client kinds the adapter records. Anything else renders as its raw value. */
 export type ActivityClient = "mcp" | "chat";

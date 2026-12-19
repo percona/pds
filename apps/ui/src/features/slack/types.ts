@@ -12,3 +12,23 @@ export type SlackConnectionStatus = {
 
 /** How the install callback ended, as the control plane puts it in the address. */
 export type SlackInstallResult = "connected" | "not_saved" | "taken";
+
+export type SlackChannel = { id: string; name: string; private?: boolean };
+
+/** A Team and the channel it is mapped to, if any. */
+export type SlackTeamMapping = {
+  teamId: number;
+  teamName: string;
+  channelId?: string;
+  channelName?: string;
+  private?: boolean;
+  events?: string[];
+};
+
+export type SlackMappings = {
+  /** Every event a mapping can carry, in display order. */
+  events: string[];
+  /** What a new mapping starts with. */
+  defaultEvents: string[];
+  teams: SlackTeamMapping[];
+};

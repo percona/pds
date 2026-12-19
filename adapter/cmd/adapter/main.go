@@ -1311,7 +1311,7 @@ func newSlackConnection(cfg config.Config, db *store.Starter, state *store.Lazy,
 	return service.NewSlackConnection(newVault(state), db.Slack(), slackclient.New(slackclient.Options{}), service.SlackOptions{
 		ClientID: cfg.SlackClientID, ClientSecret: cfg.SlackClientSecret, PublicURL: cfg.HubPublicURL,
 		Namespace: cfg.ConnectionsNamespace(),
-	}, service.WithSlackRecorder(activity), service.WithSlackLogger(logger))
+	}, service.WithSlackRecorder(activity), service.WithSlackLogger(logger), service.WithSlackTeams(store.NewLazyIdentity(db)))
 }
 
 // newConnectionsService stores UI-pasted ServiceNow and Anthropic credentials.

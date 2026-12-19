@@ -131,3 +131,49 @@ func TestRevokeReportsAFailureWithoutTheToken(t *testing.T) {
 	assert.Contains(t, err.Error(), "ratelimited")
 	assert.NotContains(t, err.Error(), "xoxb-bot-secret")
 }
+
+func TestChannelsListsPublicAndPrivateChannelsTheAppIsIn(t *testing.T) {
+	var cursors []string
+	client := newClient(t, func(w http.ResponseWriter, r *http.Request) {
+		assert.Equal(t, "/api/users.conversations", r.URL.Path)
+		assert.Equal(t, "Bearer xoxb-bot", r.Header.Get("Authorization"))
+		require.NoError(t, r.ParseForm())
+		assert.Equal(t, "public_channel,private_channel", r.PostForm.Get("types"))
+		assert.Equal(t, "true", r.PostForm.Get("exclude_archived"))
+		cursors = append(cursors, r.PostForm.Get("cursor"))
+
+		if r.PostForm.Get("cursor") == "" {
+			_ = json.NewEncoder(w).Encode(map[string]any{
+				"ok": true, "channels": []map[string]any{{"id": "C0ONE", "name": "alerts", "is_private": false}},
+				"response_metadata": map[string]string{"next_cursor": "page2"},
+			})
+
+			return
+		}
+		_ = json.NewEncoder(w).Encode(map[string]any{
+			"ok": true, "channels": []map[string]any{{"id": "G0TWO", "name": "secret-ops", "is_private": true}},
+			"response_metadata": map[string]string{"next_cursor": ""},
+		})
+	})
+
+	got, err := client.Channels(context.Background(), "xoxb-bot")
+
+	require.NoError(t, err)
+	assert.Equal(t, []string{"", "page2"}, cursors)
+	assert.Equal(t, []slack.Channel{
+		{ID: "C0ONE", Name: "alerts"},
+		{ID: "G0TWO", Name: "secret-ops", Private: true},
+	}, got)
+}
+
+func TestChannelsRefusalNamesTheCodeButNotTheToken(t *testing.T) {
+	client := newClient(t, func(w http.ResponseWriter, _ *http.Request) {
+		_ = json.NewEncoder(w).Encode(map[string]any{"ok": false, "error": "missing_scope"})
+	})
+
+	_, err := client.Channels(context.Background(), "xoxb-secret-token")
+
+	require.Error(t, err)
+	assert.Contains(t, err.Error(), "missing_scope")
+	assert.NotContains(t, err.Error(), "xoxb-secret-token")
+}

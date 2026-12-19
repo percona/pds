@@ -236,6 +236,10 @@ func (i *Identity) DeleteTeam(ctx context.Context, organizationID uint, name str
 			return ErrTeamHasUsers
 		}
 
+		if err := tx.Where("team_id = ?", team.ID).Delete(&ChannelMapping{}).Error; err != nil {
+			return fmt.Errorf("delete team channel mapping: %w", scrub(err))
+		}
+
 		if err := tx.Delete(&team).Error; err != nil {
 			return fmt.Errorf("delete team: %w", scrub(err))
 		}

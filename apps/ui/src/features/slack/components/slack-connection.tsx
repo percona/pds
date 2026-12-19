@@ -22,6 +22,7 @@ import {
   useSlackConnection,
   useStartSlackInstall,
 } from "../hooks/use-slack-connection";
+import { TeamChannels } from "./team-channels";
 import type { SlackConnectionStatus, SlackInstallResult, SlackUnavailableReason } from "../types";
 
 const hostedReason = "Contact Percona support.";
@@ -91,6 +92,7 @@ export function SlackConnection({ selfHosted = true }: { selfHosted?: boolean })
         </p>
       ) : null}
       <SlackCard status={data} selfHosted={selfHosted} onStart={() => setFailure(null)} />
+      {data.connected ? <TeamChannels /> : null}
     </div>
   );
 }

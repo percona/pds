@@ -1,5 +1,5 @@
 // Package slack is the adapter's one connection to the Slack Web API: the
-// install exchange and token revocation. Every error it returns is safe to
+// install exchange, token revocation and the channels the app is in. Every error it returns is safe to
 // log: it names Slack's error code or the HTTP status and never a token, a
 // secret or a response body.
 package slack
@@ -122,6 +122,62 @@ func (c *Client) Revoke(ctx context.Context, token string) error {
 	}
 
 	return fmt.Errorf("slack: auth.revoke refused: %s", safeCode(out.Error))
+}
+
+// Channel is a public or private channel the app is a member of.
+type Channel struct {
+	ID      string
+	Name    string
+	Private bool
+}
+
+// maxChannelPages bounds the walk over a workspace's channels.
+const maxChannelPages = 20
+
+// Channels lists the public and private channels the bot is a member of. The
+// app never joins one itself, so this is exactly the set it can post to.
+func (c *Client) Channels(ctx context.Context, token string) ([]Channel, error) {
+	var channels []Channel
+	cursor := ""
+	for range maxChannelPages {
+		form := url.Values{
+			"types":            {"public_channel,private_channel"},
+			"exclude_archived": {"true"},
+			"limit":            {"200"},
+		}
+		if cursor != "" {
+			form.Set("cursor", cursor)
+		}
+
+		var out struct {
+			OK       bool   `json:"ok"`
+			Error    string `json:"error"`
+			Channels []struct {
+				ID      string `json:"id"`
+				Name    string `json:"name"`
+				Private bool   `json:"is_private"`
+			} `json:"channels"`
+			Metadata struct {
+				NextCursor string `json:"next_cursor"`
+			} `json:"response_metadata"`
+		}
+		if err := c.call(ctx, "users.conversations", token, form, &out); err != nil {
+			return nil, err
+		}
+		if !out.OK {
+			return nil, fmt.Errorf("slack: users.conversations refused: %s", safeCode(out.Error))
+		}
+		for _, channel := range out.Channels {
+			channels = append(channels, Channel{ID: channel.ID, Name: channel.Name, Private: channel.Private})
+		}
+
+		cursor = out.Metadata.NextCursor
+		if cursor == "" {
+			return channels, nil
+		}
+	}
+
+	return channels, nil
 }
 
 func (c *Client) call(ctx context.Context, method, bearer string, form url.Values, out any) error {

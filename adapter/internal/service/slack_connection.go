@@ -58,7 +58,9 @@ const (
 
 // slackScopes are the bot scopes the app asks for. chat:write.public is left
 // out on purpose: the app has to be invited to a channel before it can post.
-var slackScopes = []string{"chat:write", "im:history", "users:read.email"}
+// channels:read and groups:read let the console list the channels it was
+// invited to.
+var slackScopes = []string{"chat:write", "im:history", "users:read.email", "channels:read", "groups:read"}
 
 // SlackScopes returns the bot scopes an install asks for.
 func SlackScopes() []string { return slices.Clone(slackScopes) }
@@ -86,12 +88,16 @@ type SlackWorkspaceStore interface {
 	ReleaseWorkspace(ctx context.Context, organization uint) error
 	SaveInstallState(ctx context.Context, state store.SlackInstallState) error
 	SpendInstallState(ctx context.Context, hash string, now time.Time) (store.SlackInstallState, error)
+	SaveMapping(ctx context.Context, mapping store.ChannelMapping) (store.ChannelMapping, error)
+	Mappings(ctx context.Context, organization uint) ([]store.ChannelMapping, error)
+	DeleteMapping(ctx context.Context, organization, team uint) (store.ChannelMapping, error)
 }
 
 // SlackAPI is what the connection needs from Slack.
 type SlackAPI interface {
 	Exchange(ctx context.Context, clientID, clientSecret, code, redirectURI string) (slackclient.Install, error)
 	Revoke(ctx context.Context, token string) error
+	Channels(ctx context.Context, token string) ([]slackclient.Channel, error)
 }
 
 // SlackOptions configures the connection.
@@ -115,6 +121,7 @@ type SlackConnection struct {
 	workspaces SlackWorkspaceStore
 	api        SlackAPI
 	opts       SlackOptions
+	teams      SlackTeams
 	recorder   ActivityRecorder
 	logger     *slog.Logger
 }
