@@ -236,3 +236,68 @@ func TestRefreshWithoutANewPairIsNotATokenToUse(t *testing.T) {
 	require.Error(t, err)
 	assert.NotErrorIs(t, err, slack.ErrRefused)
 }
+
+func TestPostMessageSendsBlocksWithPreviewsOffAndReturnsTheTimestamp(t *testing.T) {
+	var form map[string]string
+	var auth string
+	client := newClient(t, func(w http.ResponseWriter, r *http.Request) {
+		assert.Equal(t, "/api/chat.postMessage", r.URL.Path)
+		require.NoError(t, r.ParseForm())
+		auth = r.Header.Get("Authorization")
+		form = map[string]string{
+			"channel": r.PostForm.Get("channel"), "text": r.PostForm.Get("text"), "blocks": r.PostForm.Get("blocks"),
+			"thread_ts": r.PostForm.Get("thread_ts"), "unfurl_links": r.PostForm.Get("unfurl_links"),
+			"unfurl_media": r.PostForm.Get("unfurl_media"), "parse": r.PostForm.Get("parse"),
+		}
+		_ = json.NewEncoder(w).Encode(map[string]any{"ok": true, "ts": "1700000000.000100"})
+	})
+
+	ts, err := client.PostMessage(context.Background(), "xoxb-bot", "C0AAAA1", "1699999999.000001", slack.Message{
+		Text: "hello", Blocks: []map[string]any{{"type": "section"}},
+	})
+
+	require.NoError(t, err)
+	assert.Equal(t, "1700000000.000100", ts)
+	assert.Equal(t, "Bearer xoxb-bot", auth)
+	assert.Equal(t, map[string]string{
+		"channel": "C0AAAA1", "text": "hello", "blocks": `[{"type":"section"}]`, "thread_ts": "1699999999.000001",
+		"unfurl_links": "false", "unfurl_media": "false", "parse": "none",
+	}, form)
+}
+
+func TestUpdateMessageNamesTheMessageByItsTimestamp(t *testing.T) {
+	var form map[string]string
+	client := newClient(t, func(w http.ResponseWriter, r *http.Request) {
+		assert.Equal(t, "/api/chat.update", r.URL.Path)
+		require.NoError(t, r.ParseForm())
+		form = map[string]string{"channel": r.PostForm.Get("channel"), "ts": r.PostForm.Get("ts"), "text": r.PostForm.Get("text")}
+		_ = json.NewEncoder(w).Encode(map[string]any{"ok": true})
+	})
+
+	err := client.UpdateMessage(context.Background(), "xoxb-bot", "C0AAAA1", "1700000000.000100", slack.Message{Text: "done"})
+
+	require.NoError(t, err)
+	assert.Equal(t, map[string]string{"channel": "C0AAAA1", "ts": "1700000000.000100", "text": "done"}, form)
+}
+
+func TestPostMessageRefusalNamesTheCodeButNotTheToken(t *testing.T) {
+	client := newClient(t, func(w http.ResponseWriter, _ *http.Request) {
+		_ = json.NewEncoder(w).Encode(map[string]any{"ok": false, "error": "not_in_channel"})
+	})
+
+	_, err := client.PostMessage(context.Background(), "xoxb-secret-token", "C0AAAA1", "", slack.Message{Text: "hello"})
+
+	require.ErrorIs(t, err, slack.ErrRefused)
+	assert.Contains(t, err.Error(), "not_in_channel")
+	assert.NotContains(t, err.Error(), "xoxb-secret-token")
+}
+
+func TestPostMessageWithoutATimestampIsNotAPostedMessage(t *testing.T) {
+	client := newClient(t, func(w http.ResponseWriter, _ *http.Request) {
+		_ = json.NewEncoder(w).Encode(map[string]any{"ok": true})
+	})
+
+	_, err := client.PostMessage(context.Background(), "xoxb-bot", "C0AAAA1", "", slack.Message{Text: "hello"})
+
+	require.Error(t, err)
+}

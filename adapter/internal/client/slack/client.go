@@ -216,6 +216,85 @@ func (c *Client) Channels(ctx context.Context, token string) ([]Channel, error) 
 	return channels, nil
 }
 
+// Message is what a post or an edit carries: the blocks Slack shows, and the
+// text it falls back to in a notification.
+type Message struct {
+	Text   string
+	Blocks []map[string]any
+}
+
+// PostMessage posts a message to a channel, or into the thread of the message
+// whose timestamp is threadTS, and returns the new message's timestamp. Link
+// and media previews are off and nothing in the text is parsed into mentions
+// or links.
+func (c *Client) PostMessage(ctx context.Context, token, channel, threadTS string, message Message) (string, error) {
+	form, err := messageForm(channel, message)
+	if err != nil {
+		return "", err
+	}
+	if threadTS != "" {
+		form.Set("thread_ts", threadTS)
+	}
+
+	var out struct {
+		OK    bool   `json:"ok"`
+		Error string `json:"error"`
+		TS    string `json:"ts"`
+	}
+	if err := c.call(ctx, "chat.postMessage", token, form, &out); err != nil {
+		return "", err
+	}
+	if !out.OK {
+		return "", fmt.Errorf("slack: chat.postMessage %s: %w", safeCode(out.Error), ErrRefused)
+	}
+	if out.TS == "" {
+		return "", errors.New("slack: chat.postMessage answered without a message timestamp")
+	}
+
+	return out.TS, nil
+}
+
+// UpdateMessage replaces the message with the given timestamp.
+func (c *Client) UpdateMessage(ctx context.Context, token, channel, ts string, message Message) error {
+	form, err := messageForm(channel, message)
+	if err != nil {
+		return err
+	}
+	form.Set("ts", ts)
+
+	var out struct {
+		OK    bool   `json:"ok"`
+		Error string `json:"error"`
+	}
+	if err := c.call(ctx, "chat.update", token, form, &out); err != nil {
+		return err
+	}
+	if !out.OK {
+		return fmt.Errorf("slack: chat.update %s: %w", safeCode(out.Error), ErrRefused)
+	}
+
+	return nil
+}
+
+func messageForm(channel string, message Message) (url.Values, error) {
+	form := url.Values{
+		"channel":      {channel},
+		"text":         {message.Text},
+		"unfurl_links": {"false"},
+		"unfurl_media": {"false"},
+		"parse":        {"none"},
+	}
+	if len(message.Blocks) > 0 {
+		blocks, err := json.Marshal(message.Blocks)
+		if err != nil {
+			return nil, fmt.Errorf("slack: encode the blocks: %w", err)
+		}
+		form.Set("blocks", string(blocks))
+	}
+
+	return form, nil
+}
+
 func (c *Client) call(ctx context.Context, method, bearer string, form url.Values, out any) error {
 	req, err := http.NewRequestWithContext(ctx, http.MethodPost, c.baseURL+"/api/"+method, strings.NewReader(form.Encode()))
 	if err != nil {

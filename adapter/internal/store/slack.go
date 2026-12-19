@@ -192,6 +192,9 @@ func (w *SlackWorkspaces) ReleaseWorkspace(ctx context.Context, organization uin
 		if err := tx.Where("organization_id = ? AND platform = ?", organization, PlatformSlack).Delete(&ChannelMapping{}).Error; err != nil {
 			return err
 		}
+		if err := tx.Where("organization_id = ? AND platform = ?", organization, PlatformSlack).Delete(&ChatNotification{}).Error; err != nil {
+			return err
+		}
 
 		return tx.Where("organization_id = ?", organization).Delete(&SlackWorkspace{}).Error
 	})
@@ -238,7 +241,24 @@ func (w *SlackWorkspaces) Mappings(ctx context.Context, organization uint) ([]Ch
 	return rows, nil
 }
 
-// DeleteMapping removes a Team's mapping and returns what it was.
+// AllMappings lists every Organization's channel mappings, for the notifier,
+// which serves all of them.
+func (w *SlackWorkspaces) AllMappings(ctx context.Context) ([]ChannelMapping, error) {
+	db, err := w.open(ctx)
+	if err != nil {
+		return nil, err
+	}
+
+	var rows []ChannelMapping
+	if err := db.Where("platform = ?", PlatformSlack).Order("id").Find(&rows).Error; err != nil {
+		return nil, fmt.Errorf("read the channel mappings: %w", scrub(err))
+	}
+
+	return rows, nil
+}
+
+// DeleteMapping removes a Team's mapping and the notifications it held, and
+// returns what the mapping was.
 func (w *SlackWorkspaces) DeleteMapping(ctx context.Context, organization, team uint) (ChannelMapping, error) {
 	db, err := w.open(ctx)
 	if err != nil {
@@ -246,7 +266,13 @@ func (w *SlackWorkspaces) DeleteMapping(ctx context.Context, organization, team 
 	}
 
 	var removed []ChannelMapping
-	err = db.Clauses(clause.Returning{}).Where("organization_id = ? AND team_id = ?", organization, team).Delete(&removed).Error
+	err = db.Transaction(func(tx *gorm.DB) error {
+		if err := tx.Clauses(clause.Returning{}).Where("organization_id = ? AND team_id = ?", organization, team).Delete(&removed).Error; err != nil {
+			return err
+		}
+
+		return tx.Where("organization_id = ? AND team_id = ?", organization, team).Delete(&ChatNotification{}).Error
+	})
 	if err != nil {
 		return ChannelMapping{}, fmt.Errorf("delete the channel mapping: %w", scrub(err))
 	}

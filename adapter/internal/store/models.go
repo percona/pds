@@ -479,6 +479,7 @@ func Models() []any {
 		&SlackWorkspace{},
 		&SlackInstallState{},
 		&ChannelMapping{},
+		&ChatNotification{},
 	}
 }
 
