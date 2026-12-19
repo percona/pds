@@ -96,6 +96,8 @@ const (
 	ActionSlackConnect           = "slack.connect"
 	ActionSlackDisconnect        = "slack.disconnect"
 	ActionSlackBroken            = "slack.broken"
+	ActionSlackLink              = "slack.link"
+	ActionSlackUnlink            = "slack.unlink"
 )
 
 // Resource kinds an event can point at. The detail view follows the pointer

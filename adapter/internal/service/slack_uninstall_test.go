@@ -124,3 +124,11 @@ func TestKnownAcceptsOnlyTheInstalledWorkspaceAndApp(t *testing.T) {
 	assert.ErrorIs(t, w.svc.Known(ctx, "T0ACME", ""), service.ErrSlackNotConnected)
 	assert.ErrorIs(t, w.svc.Known(ctx, "T0OTHER", "A0APP"), service.ErrSlackNotConnected)
 }
+
+func TestUninstallRevokesEverySlackSessionOfTheOrganization(t *testing.T) {
+	w := connectedSlack(t)
+
+	require.NoError(t, w.svc.Uninstalled(context.Background(), "T0ACME"))
+
+	assert.Equal(t, []uint{1}, w.sessions.deleted)
+}

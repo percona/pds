@@ -334,3 +334,103 @@ func TestAgentSessionsAreListedByOrganizationAndPersonAndNeverPastTheirExpiry(t 
 	require.Len(t, own, 1)
 	assert.Equal(t, mine.ID, own[0].ID)
 }
+
+func chatSession(t *testing.T, label, workspace, slackUser string, user uint) store.AgentSession {
+	t.Helper()
+
+	session := sampleSession(t, label)
+	session.UserID = user
+	session.ClientKind, session.ClientName, session.ClientHost = "slack", "Slack", ""
+	session.ChatWorkspace, session.ChatWorkspaceName = workspace, "Acme"
+	session.ChatUser, session.ChatUserName = slackUser, "Ana"
+
+	return session
+}
+
+func TestAChatSessionIsFoundByItsChatIdentity(t *testing.T) {
+	oauth := newOAuth(t)
+	ctx := t.Context()
+	workspace := "T" + strconv.FormatInt(oauthRun, 36)
+
+	session := chatSession(t, "found", workspace, "U1", 7)
+	_, err := oauth.ReplaceChatSession(ctx, session)
+	require.NoError(t, err)
+
+	got, err := oauth.ChatSession(ctx, workspace, "U1")
+	require.NoError(t, err)
+	assert.Equal(t, session.ID, got.ID)
+	assert.Equal(t, "Ana", got.ChatUserName)
+
+	_, err = oauth.ChatSession(ctx, workspace, "U2")
+	assert.ErrorIs(t, err, store.ErrAgentSessionUnknown)
+}
+
+func TestLinkingAgainReplacesTheOldLinkOfThePersonAndOfTheSlackUser(t *testing.T) {
+	oauth := newOAuth(t)
+	ctx := t.Context()
+	workspace := "T" + strconv.FormatInt(oauthRun, 36) + "r"
+	user := uint(2_000_000 + oauthRun%1_000_000)
+
+	first := chatSession(t, "first", workspace, "U1", user)
+	_, err := oauth.ReplaceChatSession(ctx, first)
+	require.NoError(t, err)
+
+	second := chatSession(t, "second", workspace, "U2", user)
+	replaced, err := oauth.ReplaceChatSession(ctx, second)
+	require.NoError(t, err)
+	require.Len(t, replaced, 1, "one Slack user per PDS User")
+	assert.Equal(t, first.ID, replaced[0].ID)
+	_, err = oauth.ChatSession(ctx, workspace, "U1")
+	assert.ErrorIs(t, err, store.ErrAgentSessionUnknown)
+
+	third := chatSession(t, "third", workspace, "U2", user+1)
+	replaced, err = oauth.ReplaceChatSession(ctx, third)
+	require.NoError(t, err)
+	require.Len(t, replaced, 1, "one PDS User per Slack user")
+	assert.Equal(t, second.ID, replaced[0].ID)
+}
+
+func TestOtherAgentSessionsOfThePersonSurviveALink(t *testing.T) {
+	oauth := newOAuth(t)
+	ctx := t.Context()
+	user := uint(3_000_000 + oauthRun%1_000_000)
+
+	agent := sampleSession(t, "agent")
+	agent.UserID = user
+	require.NoError(t, oauth.CreateAgentSession(ctx, agent, tokensFor(t, agent, "a", oauthNow), ""))
+
+	_, err := oauth.ReplaceChatSession(ctx, chatSession(t, "link", "T"+strconv.FormatInt(oauthRun, 36)+"s", "U1", user))
+	require.NoError(t, err)
+
+	_, _, err = oauth.TokenSession(ctx, tokensFor(t, agent, "a", oauthNow)[0].Hash)
+	assert.NoError(t, err)
+}
+
+func TestDisconnectingAWorkspaceDeletesEveryChatSessionOfTheOrganization(t *testing.T) {
+	oauth := newOAuth(t)
+	ctx := t.Context()
+	organization := uint(4_000_000 + oauthRun%1_000_000)
+	workspace := "T" + strconv.FormatInt(oauthRun, 36) + "d"
+
+	mine := chatSession(t, "mine", workspace, "U1", 7)
+	mine.OrganizationID = organization
+	elsewhere := chatSession(t, "elsewhere", workspace+"x", "U1", 8)
+	elsewhere.OrganizationID = organization + 1
+	agent := sampleSession(t, "agent")
+	agent.OrganizationID = organization
+	for _, s := range []store.AgentSession{mine, elsewhere} {
+		_, err := oauth.ReplaceChatSession(ctx, s)
+		require.NoError(t, err)
+	}
+	require.NoError(t, oauth.CreateAgentSession(ctx, agent, tokensFor(t, agent, "a", oauthNow), ""))
+
+	require.NoError(t, oauth.DeleteChatSessions(ctx, organization))
+
+	_, err := oauth.ChatSession(ctx, workspace, "U1")
+	assert.ErrorIs(t, err, store.ErrAgentSessionUnknown)
+	_, err = oauth.ChatSession(ctx, workspace+"x", "U1")
+	assert.NoError(t, err)
+	live, err := oauth.AgentSessions(ctx, organization, 0, oauthNow)
+	require.NoError(t, err)
+	assert.Len(t, live, 1, "an agent that is not Slack stays")
+}

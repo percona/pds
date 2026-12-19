@@ -515,6 +515,21 @@ type OAuthRequest struct {
 	Resource      string    `gorm:"size:2048;not null"`
 	CreatedAt     time.Time `gorm:"not null"`
 	ExpiresAt     time.Time `gorm:"not null;index"`
+	// Chat is set when the request links a chat account instead of signing an
+	// agent in. It is bound to the chat identity rather than to a User.
+	Chat ChatLink `gorm:"embedded;embeddedPrefix:chat_"`
+}
+
+// ChatLink is the chat account a link request is for, and where to say it
+// worked.
+type ChatLink struct {
+	Workspace     string `gorm:"size:32;not null;default:''"`
+	WorkspaceName string `gorm:"size:128;not null;default:''"`
+	User          string `gorm:"size:32;not null;default:''"`
+	UserName      string `gorm:"size:128;not null;default:''"`
+	Email         string `gorm:"size:320;not null;default:''"`
+	Channel       string `gorm:"size:32;not null;default:''"`
+	Thread        string `gorm:"size:32;not null;default:''"`
 }
 
 // TableName pins the table name.
@@ -572,6 +587,13 @@ type AgentSession struct {
 	CreatedAt  time.Time `gorm:"not null"`
 	LastUsedAt time.Time `gorm:"not null"`
 	ExpiresAt  time.Time `gorm:"not null;index"`
+	// The chat identity of a session made by linking a chat account, empty for
+	// every other session. Such a session holds no token: the person's chat
+	// identity finds it.
+	ChatWorkspace     string `gorm:"size:32;not null;default:'';index:idx_agent_sessions_chat,priority:1"`
+	ChatUser          string `gorm:"size:32;not null;default:'';index:idx_agent_sessions_chat,priority:2"`
+	ChatWorkspaceName string `gorm:"size:128;not null;default:''"`
+	ChatUserName      string `gorm:"size:128;not null;default:''"`
 }
 
 // TableName pins the table name.

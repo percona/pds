@@ -134,6 +134,7 @@ type SlackConnection struct {
 	recorder   ActivityRecorder
 	logger     *slog.Logger
 	teams      SlackTeams
+	sessions   SlackSessions
 	// locks holds one mutex per workspace, so a refresh or a cleanup never runs
 	// twice at once for the same connection.
 	locks sync.Map
@@ -145,6 +146,17 @@ type SlackOption func(*SlackConnection)
 // WithSlackRecorder wires the activity log.
 func WithSlackRecorder(recorder ActivityRecorder) SlackOption {
 	return func(c *SlackConnection) { c.recorder = recorder }
+}
+
+// SlackSessions holds the sessions of people who linked their Slack account.
+type SlackSessions interface {
+	DeleteChatSessions(ctx context.Context, organization uint) error
+}
+
+// WithSlackSessions lets a disconnect or an uninstall end every Slack session
+// of the Organization.
+func WithSlackSessions(sessions SlackSessions) SlackOption {
+	return func(c *SlackConnection) { c.sessions = sessions }
 }
 
 // WithSlackTeams lets work that starts in Slack act in an Organization.
@@ -402,6 +414,11 @@ func (c *SlackConnection) Disconnect(ctx context.Context) error {
 // actor is empty for an admin's request and ActorSystem for Slack's own
 // notice.
 func (c *SlackConnection) remove(ctx context.Context, organization uint, workspaceName, actor string) error {
+	if c.sessions != nil {
+		if err := c.sessions.DeleteChatSessions(ctx, organization); err != nil {
+			return fmt.Errorf("delete the Slack sessions: %w", err)
+		}
+	}
 	if err := c.secrets.DeleteSecret(ctx, c.opts.Namespace, c.opts.SecretName); err != nil {
 		return fmt.Errorf("delete the Slack connection: %w", err)
 	}

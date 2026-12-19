@@ -187,6 +187,36 @@ func (l *LazyOAuth) DeleteAgentSession(ctx context.Context, id string) error {
 	return o.DeleteAgentSession(ctx, id)
 }
 
+// ReplaceChatSession links a chat account, replacing older links.
+func (l *LazyOAuth) ReplaceChatSession(ctx context.Context, session AgentSession) ([]AgentSession, error) {
+	o, err := l.resolve()
+	if err != nil {
+		return nil, err
+	}
+
+	return o.ReplaceChatSession(ctx, session)
+}
+
+// ChatSession finds the session linked to a chat account.
+func (l *LazyOAuth) ChatSession(ctx context.Context, workspace, user string) (AgentSession, error) {
+	o, err := l.resolve()
+	if err != nil {
+		return AgentSession{}, err
+	}
+
+	return o.ChatSession(ctx, workspace, user)
+}
+
+// DeleteChatSessions ends every chat session of an Organization.
+func (l *LazyOAuth) DeleteChatSessions(ctx context.Context, organization uint) error {
+	o, err := l.resolve()
+	if err != nil {
+		return err
+	}
+
+	return o.DeleteChatSessions(ctx, organization)
+}
+
 // PurgeOAuth drops what has expired.
 func (l *LazyOAuth) PurgeOAuth(ctx context.Context, now time.Time) error {
 	o, err := l.resolve()
