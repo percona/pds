@@ -1,6 +1,7 @@
 package api_test
 
 import (
+	"bytes"
 	"context"
 	"encoding/base64"
 	"io"
@@ -39,17 +40,25 @@ func (a *apiSlack) Exchange(_ context.Context, _, _, _, _ string) (slackclient.I
 	return a.install, nil
 }
 
+func (a *apiSlack) Refresh(_ context.Context, _, _, _ string) (slackclient.Rotation, error) {
+	return slackclient.Rotation{}, nil
+}
+
 func (a *apiSlack) Revoke(_ context.Context, token string) error {
 	a.revoked = append(a.revoked, token)
 
 	return nil
 }
 
+const apiSlackSigningSecret = "the-api-signing-secret"
+
 type slackFixture struct {
 	directoryFixture
-	slack  *apiSlack
-	events *fakeInviteEvents
-	server *api.Server
+	slack   *apiSlack
+	events  *fakeInviteEvents
+	server  *api.Server
+	inbound *service.ChatInbound
+	logs    *bytes.Buffer
 }
 
 func newSlackFixture(t *testing.T, flags map[string]bool, configure func(*service.SlackOptions)) slackFixture {
@@ -78,20 +87,26 @@ func newSlackFixture(t *testing.T, flags map[string]bool, configure func(*servic
 		configure(&opts)
 	}
 	events := &fakeInviteEvents{}
-	svc := service.NewSlackConnection(vault, f.db.Slack(), remote, opts, service.WithSlackRecorder(events))
+	directory := service.NewDirectory(f.db.Identity(), events)
+	svc := service.NewSlackConnection(vault, f.db.Slack(), remote, opts,
+		service.WithSlackRecorder(events), service.WithSlackTeams(directory))
+	logs := &bytes.Buffer{}
+	inbound := service.NewChatInbound(service.NewSlackPlatform(apiSlackSigningSecret), svc,
+		service.WithInboundLogger(slog.New(slog.NewJSONHandler(logs, nil))))
 
 	srv := api.NewServer(api.Deps{
-		Config:    testConfig(),
-		Logger:    log.New(io.Discard, log.FormatJSON, slog.LevelDebug),
-		Auth:      api.NewSessionAuthenticator(identity, ""),
-		Identity:  identity,
-		Directory: service.NewDirectory(f.db.Identity(), events),
-		Databases: service.NewDatabase(engine.NewRegistry()),
-		Features:  set,
-		Slack:     svc,
+		Config:       testConfig(),
+		Logger:       log.New(io.Discard, log.FormatJSON, slog.LevelDebug),
+		Auth:         api.NewSessionAuthenticator(identity, ""),
+		Identity:     identity,
+		Directory:    directory,
+		Databases:    service.NewDatabase(engine.NewRegistry()),
+		Features:     set,
+		Slack:        svc,
+		SlackInbound: inbound,
 	})
 
-	return slackFixture{directoryFixture: f, slack: remote, events: events, server: srv}
+	return slackFixture{directoryFixture: f, slack: remote, events: events, server: srv, inbound: inbound, logs: logs}
 }
 
 func (f slackFixture) request(t *testing.T, session *http.Cookie, method, target string) *httptest.ResponseRecorder {

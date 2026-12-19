@@ -56,6 +56,9 @@ type Deps struct {
 	// Slack connects an Organization's Slack workspace. A nil one reads as a
 	// deployment with no Slack app.
 	Slack *service.SlackConnection
+	// SlackInbound takes Slack's signed events and interactions in. A nil one
+	// reads as a deployment with no Slack app.
+	SlackInbound *service.ChatInbound
 
 	// Chat runs environment chat. Provider keys are checked per request in Reply.
 	Chat *service.Chat
@@ -144,6 +147,7 @@ type Server struct {
 	support         *service.Support
 	connections     *service.Connections
 	slack           *service.SlackConnection
+	slackInbound    *service.ChatInbound
 	cloud           *service.CloudConnections
 	managedCreate   *managed.Environments
 	managed         *managed.Manager
@@ -195,6 +199,7 @@ func NewServer(deps Deps) *Server {
 		support:         deps.Support,
 		connections:     deps.Connections,
 		slack:           deps.Slack,
+		slackInbound:    deps.SlackInbound,
 		cloud:           deps.CloudConnections,
 		managedCreate:   deps.ManagedEnvironments,
 		managed:         deps.Managed,
@@ -249,6 +254,11 @@ func NewServer(deps Deps) *Server {
 	s.router.Post(cloudRoutePrefix+"enroll", s.handleCloudEnroll)
 	s.router.Post(cloudRoutePrefix+"events", s.handleCloudEvent)
 	s.router.Post(cloudRoutePrefix+"verify", s.handleCloudVerify)
+
+	// Slack signs these, and a request that is not signed with the app's secret
+	// is refused before it is read, so no session guards them.
+	s.router.Post("/api/slack/events", s.handleSlackInbound)
+	s.router.Post("/api/slack/interactions", s.handleSlackInbound)
 
 	s.registerOAuthRoutes()
 	s.registerMCPRoutes()

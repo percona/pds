@@ -1,6 +1,7 @@
 package api
 
 import (
+	"encoding/json"
 	"errors"
 	"net/http"
 
@@ -82,6 +83,30 @@ func (s *Server) handleSlackDisconnect(w http.ResponseWriter, r *http.Request) {
 	}
 
 	Respond(w, r, nil, nil)
+}
+
+// handleSlackInbound takes one of Slack's signed requests. A refusal is a bare
+// 401 and the reason goes to the log alone, so a caller learns nothing about
+// which check it failed.
+func (s *Server) handleSlackInbound(w http.ResponseWriter, r *http.Request) {
+	if s.slackInbound == nil {
+		w.WriteHeader(http.StatusUnauthorized)
+
+		return
+	}
+
+	ack, err := s.slackInbound.Receive(r.Context(), r.Header, r.Body)
+	switch {
+	case errors.Is(err, service.ErrChatRefused):
+		w.WriteHeader(http.StatusUnauthorized)
+	case err != nil:
+		Respond(w, r, nil, Internal("The Slack request could not be handled.", err))
+	case ack.Challenge != "":
+		w.Header().Set("Content-Type", "application/json")
+		_ = json.NewEncoder(w).Encode(map[string]string{"challenge": ack.Challenge})
+	default:
+		w.WriteHeader(http.StatusOK)
+	}
 }
 
 func slackError(err error) error {

@@ -131,3 +131,62 @@ func TestRevokeReportsAFailureWithoutTheToken(t *testing.T) {
 	assert.Contains(t, err.Error(), "ratelimited")
 	assert.NotContains(t, err.Error(), "xoxb-bot-secret")
 }
+
+func TestRefreshTradesTheRefreshTokenForANewPair(t *testing.T) {
+	var form map[string]string
+	client := newClient(t, func(w http.ResponseWriter, r *http.Request) {
+		assert.Equal(t, "/api/oauth.v2.access", r.URL.Path)
+		require.NoError(t, r.ParseForm())
+		form = map[string]string{
+			"grant_type": r.PostForm.Get("grant_type"), "refresh_token": r.PostForm.Get("refresh_token"),
+			"client_id": r.PostForm.Get("client_id"), "client_secret": r.PostForm.Get("client_secret"),
+		}
+		assert.Empty(t, r.URL.RawQuery, "the secret never rides in the query")
+		_ = json.NewEncoder(w).Encode(map[string]any{
+			"ok": true, "access_token": "xoxb-new", "refresh_token": "xoxe-new", "expires_in": 43200,
+		})
+	})
+
+	got, err := client.Refresh(context.Background(), "cid", "csecret", "xoxe-old")
+
+	require.NoError(t, err)
+	assert.Equal(t, map[string]string{
+		"grant_type": "refresh_token", "refresh_token": "xoxe-old", "client_id": "cid", "client_secret": "csecret",
+	}, form)
+	assert.Equal(t, slack.Rotation{BotToken: "xoxb-new", RefreshToken: "xoxe-new", ExpiresIn: 43200}, got)
+}
+
+func TestRefreshRefusedBySlackIsErrRefused(t *testing.T) {
+	client := newClient(t, func(w http.ResponseWriter, _ *http.Request) {
+		_ = json.NewEncoder(w).Encode(map[string]any{"ok": false, "error": "invalid_refresh_token"})
+	})
+
+	_, err := client.Refresh(context.Background(), "cid", "csecret-value", "xoxe-secret-value")
+
+	require.ErrorIs(t, err, slack.ErrRefused)
+	assert.Contains(t, err.Error(), "invalid_refresh_token")
+	assert.NotContains(t, err.Error(), "csecret-value")
+	assert.NotContains(t, err.Error(), "xoxe-secret-value")
+}
+
+func TestRefreshThatDidNotReachSlackIsNotARefusal(t *testing.T) {
+	client := newClient(t, func(w http.ResponseWriter, _ *http.Request) {
+		w.WriteHeader(http.StatusBadGateway)
+	})
+
+	_, err := client.Refresh(context.Background(), "cid", "csecret", "xoxe-old")
+
+	require.Error(t, err)
+	assert.NotErrorIs(t, err, slack.ErrRefused)
+}
+
+func TestRefreshWithoutANewPairIsNotATokenToUse(t *testing.T) {
+	client := newClient(t, func(w http.ResponseWriter, _ *http.Request) {
+		_ = json.NewEncoder(w).Encode(map[string]any{"ok": true, "access_token": "xoxb-new"})
+	})
+
+	_, err := client.Refresh(context.Background(), "cid", "csecret", "xoxe-old")
+
+	require.Error(t, err)
+	assert.NotErrorIs(t, err, slack.ErrRefused)
+}

@@ -1,4 +1,4 @@
-import { CircleCheck, CircleDashed, MessageSquare } from "lucide-react";
+import { CircleCheck, CircleDashed, MessageSquare, TriangleAlert } from "lucide-react";
 import { useEffect, useId, useState } from "react";
 import { useSearchParams } from "react-router";
 import { toast } from "sonner";
@@ -137,6 +137,37 @@ function SlackCard({
 
       {status.connected ? (
         <>
+          {status.broken ? (
+            <div
+              role="alert"
+              className="flex items-center justify-between gap-3 rounded-md border border-warning/40 p-3 text-sm"
+            >
+              <p className="flex items-center gap-2">
+                <TriangleAlert
+                  className="size-4 shrink-0 text-warning"
+                  strokeWidth={1.5}
+                  aria-hidden="true"
+                />
+                Slack stopped responding to PDS. Reconnect Slack.
+              </p>
+              <Button
+                type="button"
+                size="sm"
+                loading={start.isPending}
+                onClick={() => {
+                  onStart();
+                  start.mutate(undefined, { onSuccess: (url) => visit(url) });
+                }}
+              >
+                Reconnect
+              </Button>
+            </div>
+          ) : null}
+          {start.error ? (
+            <p role="alert" className="text-sm text-destructive">
+              {start.error.message}
+            </p>
+          ) : null}
           <WorkspaceFacts status={status} />
           <div>
             <Button type="button" variant="ghost" size="sm" onClick={() => setDisconnecting(true)}>
