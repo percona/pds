@@ -400,3 +400,58 @@ func TestPostMessageWithoutATimestampIsNotAPostedMessage(t *testing.T) {
 
 	require.Error(t, err)
 }
+
+func TestSetThreadStatusNamesTheThreadAndTheStatus(t *testing.T) {
+	client := newClient(t, func(w http.ResponseWriter, r *http.Request) {
+		assert.Equal(t, "/api/assistant.threads.setStatus", r.URL.Path)
+		require.NoError(t, r.ParseForm())
+		assert.Equal(t, "D1", r.PostForm.Get("channel_id"))
+		assert.Equal(t, "1700000000.000100", r.PostForm.Get("thread_ts"))
+		assert.Equal(t, "Reading metrics for orders-db", r.PostForm.Get("status"))
+		_ = json.NewEncoder(w).Encode(map[string]any{"ok": true})
+	})
+
+	require.NoError(t, client.SetThreadStatus(context.Background(), "xoxb-bot", "D1", "1700000000.000100", "Reading metrics for orders-db"))
+}
+
+func TestAStreamIsStartedAppendedAndStoppedOnTheMessageSlackNamed(t *testing.T) {
+	var seen []string
+	client := newClient(t, func(w http.ResponseWriter, r *http.Request) {
+		seen = append(seen, r.URL.Path)
+		require.NoError(t, r.ParseForm())
+		switch r.URL.Path {
+		case "/api/chat.startStream":
+			assert.Equal(t, "D1", r.PostForm.Get("channel"))
+			assert.Equal(t, "1700000000.000100", r.PostForm.Get("thread_ts"))
+			assert.Equal(t, "T1", r.PostForm.Get("recipient_team_id"))
+			assert.Equal(t, "U1", r.PostForm.Get("recipient_user_id"))
+			_ = json.NewEncoder(w).Encode(map[string]any{"ok": true, "ts": "1700000001.000200"})
+		case "/api/chat.appendStream":
+			assert.Equal(t, "1700000001.000200", r.PostForm.Get("ts"))
+			assert.Equal(t, "hello", r.PostForm.Get("markdown_text"))
+			_ = json.NewEncoder(w).Encode(map[string]any{"ok": true})
+		case "/api/chat.stopStream":
+			assert.Equal(t, "1700000001.000200", r.PostForm.Get("ts"))
+			_ = json.NewEncoder(w).Encode(map[string]any{"ok": true})
+		}
+	})
+	ctx := context.Background()
+
+	ts, err := client.StartStream(ctx, "xoxb-bot", "D1", "1700000000.000100", "T1", "U1")
+	require.NoError(t, err)
+	require.NoError(t, client.AppendStream(ctx, "xoxb-bot", "D1", ts, "hello"))
+	require.NoError(t, client.StopStream(ctx, "xoxb-bot", "D1", ts))
+
+	assert.Equal(t, []string{"/api/chat.startStream", "/api/chat.appendStream", "/api/chat.stopStream"}, seen)
+}
+
+func TestAWorkspaceWithoutTheAgentExperienceIsToldApart(t *testing.T) {
+	client := newClient(t, func(w http.ResponseWriter, _ *http.Request) {
+		_ = json.NewEncoder(w).Encode(map[string]any{"ok": false, "error": "feature_not_enabled"})
+	})
+
+	err := client.SetThreadStatus(context.Background(), "xoxb-bot", "D1", "1.1", "Thinking")
+
+	require.ErrorIs(t, err, slack.ErrNoAgentExperience)
+	assert.ErrorIs(t, err, slack.ErrRefused)
+}

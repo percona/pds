@@ -25,6 +25,10 @@ const (
 	maxBody = 1 << 20
 )
 
+// ErrNoAgentExperience means the workspace's Slack plan does not include the
+// agent experience, so a thread cannot show a status or stream an answer.
+var ErrNoAgentExperience = errors.New("the workspace has no agent experience")
+
 // ErrRefused means Slack answered and said no, as opposed to not answering.
 var ErrRefused = errors.New("slack refused the request")
 
@@ -437,4 +441,70 @@ func (c *Client) send(ctx context.Context, method, token string, form url.Values
 
 func refused(method, code string) error {
 	return fmt.Errorf("slack: %s refused: %s: %w", method, safeCode(code), ErrRefused)
+}
+
+// SetThreadStatus shows a status line under a thread of the app's direct
+// message. Slack clears it when the app answers in the thread.
+func (c *Client) SetThreadStatus(ctx context.Context, token, channel, threadTS, status string) error {
+	return c.agent(ctx, "assistant.threads.setStatus", token, url.Values{
+		"channel_id": {channel}, "thread_ts": {threadTS}, "status": {status},
+	})
+}
+
+// StartStream opens a streamed message in a thread and returns its timestamp.
+func (c *Client) StartStream(ctx context.Context, token, channel, threadTS, workspaceID, userID string) (string, error) {
+	var out struct {
+		OK    bool   `json:"ok"`
+		Error string `json:"error"`
+		TS    string `json:"ts"`
+	}
+	form := url.Values{
+		"channel": {channel}, "thread_ts": {threadTS}, "recipient_team_id": {workspaceID}, "recipient_user_id": {userID},
+	}
+	if err := c.call(ctx, "chat.startStream", token, form, &out); err != nil {
+		return "", err
+	}
+	if !out.OK {
+		return "", agentRefusal("chat.startStream", out.Error)
+	}
+	if out.TS == "" {
+		return "", errors.New("slack: chat.startStream answered without a message timestamp")
+	}
+
+	return out.TS, nil
+}
+
+// AppendStream adds text to a streamed message.
+func (c *Client) AppendStream(ctx context.Context, token, channel, ts, markdown string) error {
+	return c.agent(ctx, "chat.appendStream", token, url.Values{"channel": {channel}, "ts": {ts}, "markdown_text": {markdown}})
+}
+
+// StopStream ends a streamed message.
+func (c *Client) StopStream(ctx context.Context, token, channel, ts string) error {
+	return c.agent(ctx, "chat.stopStream", token, url.Values{"channel": {channel}, "ts": {ts}})
+}
+
+func (c *Client) agent(ctx context.Context, method, token string, form url.Values) error {
+	var out struct {
+		OK    bool   `json:"ok"`
+		Error string `json:"error"`
+	}
+	if err := c.call(ctx, method, token, form, &out); err != nil {
+		return err
+	}
+	if !out.OK {
+		return agentRefusal(method, out.Error)
+	}
+
+	return nil
+}
+
+// agentRefusal is a refusal of a method of the agent experience, which tells a
+// plan without that experience from any other no.
+func agentRefusal(method, code string) error {
+	if code == "feature_not_enabled" || code == "paid_teams_only" {
+		return fmt.Errorf("slack: %s refused: %s: %w: %w", method, safeCode(code), ErrNoAgentExperience, ErrRefused)
+	}
+
+	return refused(method, code)
 }

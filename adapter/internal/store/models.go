@@ -480,6 +480,7 @@ func Models() []any {
 		&SlackInstallState{},
 		&ChannelMapping{},
 		&ChatNotification{},
+		&ChatTranscriptRow{},
 	}
 }
 
