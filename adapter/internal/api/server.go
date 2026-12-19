@@ -53,6 +53,10 @@ type Deps struct {
 	// Connections stores UI-pasted ServiceNow and Anthropic credentials.
 	Connections *service.Connections
 
+	// Slack connects an Organization's Slack workspace. A nil one reads as a
+	// deployment with no Slack app.
+	Slack *service.SlackConnection
+
 	// Chat runs environment chat. Provider keys are checked per request in Reply.
 	Chat *service.Chat
 
@@ -139,6 +143,7 @@ type Server struct {
 	metrics         *service.Metrics
 	support         *service.Support
 	connections     *service.Connections
+	slack           *service.SlackConnection
 	cloud           *service.CloudConnections
 	managedCreate   *managed.Environments
 	managed         *managed.Manager
@@ -189,6 +194,7 @@ func NewServer(deps Deps) *Server {
 		metrics:         deps.Metrics,
 		support:         deps.Support,
 		connections:     deps.Connections,
+		slack:           deps.Slack,
 		cloud:           deps.CloudConnections,
 		managedCreate:   deps.ManagedEnvironments,
 		managed:         deps.Managed,
@@ -360,6 +366,19 @@ func NewServer(deps Deps) *Server {
 					writes.Put("/connections/assistant", s.handlePutAssistant)
 					writes.Put("/connections/cursor", s.handlePutCursor)
 					writes.Delete("/connections/{kind}", s.handleDeleteConnection)
+				})
+			})
+
+			api.Route("/slack", func(slack chi.Router) {
+				slack.Get("/connection", s.handleSlackStatus)
+				slack.Group(func(connect chi.Router) {
+					connect.Use(s.requireFeature(features.Slack))
+					connect.Get("/oauth/callback", s.handleSlackCallback)
+					connect.Group(func(writes chi.Router) {
+						writes.Use(s.requireAdmin)
+						writes.Post("/install", s.handleSlackInstall)
+						writes.Delete("/connection", s.handleSlackDisconnect)
+					})
 				})
 			})
 
