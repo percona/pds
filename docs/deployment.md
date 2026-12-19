@@ -779,6 +779,19 @@ deletes the connection and records one entry in Activity. The bot token and
 refresh token are sealed with `STATE_ENCRYPTION_KEY` like every other stored
 credential, and never reach logs, errors, responses or Activity.
 
+A connected workspace gets notifications with no model key. A background loop
+in the control plane reads each mapped Team's alerts every 30 seconds and
+posts to that Team's channel: one message when an alert starts, edited to
+"Resolved after N min" with a thread reply when it ends. An alert that fires
+again within ten minutes of resolving reopens its message. An environment that
+stops reporting gets one message, its alerts stay open, and the message is
+edited when it reports again. Which events a channel hears is the mapping's
+checkboxes. Messages go out through one filter that removes credentials,
+turns every link that is not the control plane's own address into plain text
+and never mentions everyone. The `chat_notifications` table keeps what was
+posted, so a restart posts nothing twice. No environment reports restores
+yet, so the failed restore event has no source until one does.
+
 ## Landing page
 
 The console lives under `/app/` in every install. With the landing page on, as
