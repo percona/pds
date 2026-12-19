@@ -22,6 +22,7 @@ import { UpdateEnvironmentPage } from "@/pages/update-environment";
 import { SupportPage } from "@/pages/support";
 import { SupportTicketPage } from "@/pages/support-ticket";
 import { SettingsPage } from "@/pages/settings";
+import { SlackPage } from "@/pages/slack";
 import { TeamPage } from "@/pages/team";
 import { TeamsPage } from "@/pages/teams";
 import { UsersPage } from "@/pages/users";
@@ -215,6 +216,14 @@ export function AppRoutes() {
           element={
             <AdminOnly>
               <SettingsPage />
+            </AdminOnly>
+          }
+        />
+        <Route
+          path="slack"
+          element={
+            <AdminOnly>
+              <SlackPage />
             </AdminOnly>
           }
         />

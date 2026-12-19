@@ -6,6 +6,7 @@ import {
   ChevronRight,
   CircleAlert,
   House,
+  MessageSquare,
   LifeBuoy,
   PanelLeftClose,
   Plug,
@@ -50,9 +51,10 @@ const agentsItem: NavItem = { to: "/agents", label: "AI agents", icon: Bot };
 const connectorsItem: NavItem = { to: "/connectors", label: "Connectors", icon: Plug };
 const teamsItem: NavItem = { to: "/teams", label: "Teams", icon: Users };
 const usersItem: NavItem = { to: "/users", label: "Users", icon: UserPlus };
+const slackItem: NavItem = { to: "/slack", label: "Slack", icon: MessageSquare };
 const settingsItem: NavItem = { to: "/settings", label: "Settings", icon: Settings };
 
-const organizationItems = [teamsItem, usersItem, settingsItem];
+const organizationItems = [teamsItem, usersItem, slackItem, settingsItem];
 
 const navClassName = ({ isActive }: { isActive: boolean }) =>
   cn(
