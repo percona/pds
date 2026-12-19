@@ -78,3 +78,34 @@ func (c *SlackConnection) Known(ctx context.Context, workspaceID, appID string) 
 
 	return nil
 }
+
+// WorkspaceName is the name Slack gave the connected workspace, or its id when
+// the connection does not hold one.
+func (c *SlackConnection) WorkspaceName(ctx context.Context, workspaceID string) (string, error) {
+	if !c.configured() {
+		return "", ErrSlackUnavailable
+	}
+
+	organization, err := c.workspaces.WorkspaceOrganization(ctx, workspaceID)
+	if err != nil {
+		if errors.Is(err, store.ErrSlackWorkspaceUnknown) {
+			return "", ErrSlackNotConnected
+		}
+
+		return "", fmt.Errorf("read the Slack connection: %w", err)
+	}
+
+	ctx, err = c.inOrganization(ctx, organization)
+	if err != nil {
+		return "", err
+	}
+	values, err := c.secrets.GetSecret(ctx, c.opts.Namespace, c.opts.SecretName)
+	if err != nil {
+		return "", fmt.Errorf("read the Slack connection: %w", err)
+	}
+	if name := values[slackFieldWorkspaceName]; name != "" {
+		return name, nil
+	}
+
+	return workspaceID, nil
+}

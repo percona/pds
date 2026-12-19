@@ -25,6 +25,12 @@ type fakeChatPlatform struct {
 	authErr  error
 	delivery service.ChatDelivery
 	decode   error
+
+	people    map[string]service.ChatPerson
+	personErr error
+	offers    []said
+	says      []said
+	homes     []shownHome
 }
 
 func (f *fakeChatPlatform) Authenticate(http.Header, []byte, time.Time) error {
@@ -43,6 +49,66 @@ func (f *fakeChatPlatform) Decode(string, []byte) (service.ChatDelivery, error) 
 	f.calls = append(f.calls, "decode")
 
 	return f.delivery, f.decode
+}
+
+// said is one message the core asked the platform to send.
+type said struct {
+	to   service.ChatTarget
+	text string
+	link string
+}
+
+func (f *fakeChatPlatform) Person(_ context.Context, workspaceID, userID string) (service.ChatPerson, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+
+	if f.personErr != nil {
+		return service.ChatPerson{}, f.personErr
+	}
+	if person, ok := f.people[workspaceID+"/"+userID]; ok {
+		return person, nil
+	}
+
+	return service.ChatPerson{DisplayName: "Ana", Email: "ada@example.com", Member: true}, nil
+}
+
+func (f *fakeChatPlatform) OfferConnect(_ context.Context, to service.ChatTarget, text, link string) error {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+
+	f.offers = append(f.offers, said{to, text, link})
+
+	return nil
+}
+
+func (f *fakeChatPlatform) Say(_ context.Context, to service.ChatTarget, text string) error {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+
+	f.says = append(f.says, said{to: to, text: text})
+
+	return nil
+}
+
+func (f *fakeChatPlatform) ShowHome(_ context.Context, workspaceID, userID string, home service.ChatHome) error {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+
+	f.homes = append(f.homes, shownHome{workspaceID, userID, home})
+
+	return nil
+}
+
+type shownHome struct {
+	workspace, user string
+	home            service.ChatHome
+}
+
+func (f *fakeChatPlatform) sent() (offers, says []said, homes []shownHome) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+
+	return append([]said(nil), f.offers...), append([]said(nil), f.says...), append([]shownHome(nil), f.homes...)
 }
 
 func (f *fakeChatPlatform) called() []string {

@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"net/url"
 	"strings"
 
 	"github.com/percona/pds/adapter/internal/auth"
@@ -17,6 +18,9 @@ const chatOfferLimit = 5
 
 // chatLinkScope is what a link asks for. A Slack session is never offered more.
 const chatLinkScope = "pds:read pds:change"
+
+// chatLinkPath is the route that opens a link.
+const chatLinkPath = "/oauth/chat-link?request="
 
 // Errors a caller outside the token endpoints tells apart when a person links
 // a chat account.
@@ -298,4 +302,10 @@ func (o *OAuth) recordChat(ctx context.Context, action string, session store.Age
 		Target: clampActivityText(Sanitize(session.ChatUserName)),
 		Detail: clampActivityText(Sanitize("Slack workspace " + session.ChatWorkspaceName + ".")),
 	})
+}
+
+// ChatLinkURL is the address a person opens to link a chat account. It signs
+// them in first, then shows the consent page.
+func (o *OAuth) ChatLinkURL(token string) string {
+	return o.issuer + chatLinkPath + url.QueryEscape(token)
 }
