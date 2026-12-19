@@ -25,6 +25,9 @@ const (
 	maxOAuthBody = 16 << 10
 	// maxSignInReturn caps the authorization request carried through sign in.
 	maxSignInReturn = 4096
+	// maxChatLinkToken caps the token of a chat link. A real one is 43 characters.
+	maxChatLinkToken = 128
+	chatLinkPath     = "/oauth/chat-link?request="
 
 	tokenRetryAfter = "60"
 )
@@ -35,6 +38,21 @@ const (
 func (s *Server) requireOAuth(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if s.oauth == nil || !s.features.Enabled(r.Context(), features.MCP) {
+			Respond(w, r, nil, NotFound("That endpoint does not exist."))
+
+			return
+		}
+
+		next.ServeHTTP(w, r)
+	})
+}
+
+// requireAgentConsole answers 404 unless a person can be asked to approve
+// something here: a control plane that serves agents, or one that links Slack
+// accounts, which is approved on the same page.
+func (s *Server) requireAgentConsole(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if s.oauth == nil || !(s.features.Enabled(r.Context(), features.MCP) || s.features.Enabled(r.Context(), features.Slack)) {
 			Respond(w, r, nil, NotFound("That endpoint does not exist."))
 
 			return
@@ -389,14 +407,42 @@ func (s *Server) handleOAuthRegister(w http.ResponseWriter, r *http.Request) {
 // while the MCP surface is off.
 func (s *Server) registerOAuthRoutes() {
 	s.router.Group(func(r chi.Router) {
-		r.Use(s.requireOAuth)
-
-		r.Get("/.well-known/oauth-authorization-server", s.handleOAuthMetadata)
+		r.With(s.requireOAuth).Get("/.well-known/oauth-authorization-server", s.handleOAuthMetadata)
 		r.Route("/oauth", func(o chi.Router) {
-			o.HandleFunc("/authorize", oauthEndpoint(http.MethodGet, s.handleOAuthAuthorize))
-			o.HandleFunc("/token", oauthEndpoint(http.MethodPost, s.handleOAuthToken))
-			o.HandleFunc("/register", oauthEndpoint(http.MethodPost, s.handleOAuthRegister))
-			o.HandleFunc("/revoke", oauthEndpoint(http.MethodPost, s.handleOAuthRevoke))
+			agents := o.With(s.requireOAuth)
+			agents.HandleFunc("/authorize", oauthEndpoint(http.MethodGet, s.handleOAuthAuthorize))
+			agents.HandleFunc("/token", oauthEndpoint(http.MethodPost, s.handleOAuthToken))
+			agents.HandleFunc("/register", oauthEndpoint(http.MethodPost, s.handleOAuthRegister))
+			agents.HandleFunc("/revoke", oauthEndpoint(http.MethodPost, s.handleOAuthRevoke))
+			o.With(s.requireAgentConsole).HandleFunc("/chat-link", oauthEndpoint(http.MethodGet, s.handleChatLink))
 		})
 	})
+}
+
+// handleChatLink is where the link a Slack account was offered opens. It signs
+// the person in if they are not, and carries them to the consent page, which
+// shows whose Slack account it is for.
+func (s *Server) handleChatLink(w http.ResponseWriter, r *http.Request) {
+	noStore(w)
+
+	token := r.URL.Query().Get("request")
+	if token == "" || len(token) > maxChatLinkToken {
+		oauthErrorPage(w, http.StatusBadRequest, "That link is not valid. Ask again in Slack.")
+
+		return
+	}
+
+	if _, err := s.identity.Resolve(r.Context(), sessionCookie(r)); err != nil {
+		if errors.Is(err, service.ErrNotSignedIn) {
+			http.Redirect(w, r, consoleSignIn+"?next="+url.QueryEscape(chatLinkPath+url.QueryEscape(token)), http.StatusFound)
+
+			return
+		}
+		s.logger.ErrorContext(r.Context(), "chat link could not read the session", "err", err)
+		oauthErrorPage(w, http.StatusInternalServerError, "Something went wrong on our side. Try again.")
+
+		return
+	}
+
+	http.Redirect(w, r, consoleConsent+"?request="+url.QueryEscape(token), http.StatusFound)
 }

@@ -209,6 +209,8 @@ func run() error {
 	}
 
 	slackConnection := newSlackConnection(cfg, db, state, directory, activity, logger)
+	slackPlatform := newSlackPlatform(cfg, slackConnection)
+	oauthService := newOAuthService(cfg, db, identity, directory, directory, activity, chatLinkOption(db, slackPlatform, logger))
 
 	server := api.NewServer(api.Deps{
 		Config:              cfg,
@@ -220,7 +222,7 @@ func run() error {
 		Support:             support,
 		Connections:         connections,
 		Slack:               slackConnection,
-		SlackInbound:        newSlackInbound(cfg, slackConnection, logger),
+		SlackInbound:        newSlackInbound(slackPlatform, slackConnection, oauthService, logger),
 		CloudConnections:    cloudConnections,
 		ManagedEnvironments: managedEnvironments,
 		Managed:             managedManager,
@@ -234,7 +236,7 @@ func run() error {
 		Store:       readyChecker(storeReadyChecker(db), hubReadyChecker(hydrator)),
 		Identity:    identity,
 		Directory:   directory,
-		OAuth:       newOAuthService(cfg, db, identity, directory, directory, activity),
+		OAuth:       oauthService,
 		MCP:         tools,
 		Invitations: invitations,
 		Feedback:    newFeedbackService(cfg, db, mailer, logger),
@@ -1311,7 +1313,9 @@ func newSlackConnection(cfg config.Config, db *store.Starter, state *store.Lazy,
 		return nil
 	}
 
-	options := []service.SlackOption{service.WithSlackRecorder(activity), service.WithSlackLogger(logger)}
+	options := []service.SlackOption{
+		service.WithSlackRecorder(activity), service.WithSlackLogger(logger), service.WithSlackSessions(store.NewLazyOAuth(db)),
+	}
 	if directory != nil {
 		options = append(options, service.WithSlackTeams(directory))
 	}
@@ -1322,14 +1326,44 @@ func newSlackConnection(cfg config.Config, db *store.Starter, state *store.Lazy,
 	}, options...)
 }
 
-// newSlackInbound takes Slack's signed events in. It is nil whenever there is
-// no Slack connection to serve.
-func newSlackInbound(cfg config.Config, connection *service.SlackConnection, logger *slog.Logger) *service.ChatInbound {
+// newSlackPlatform is Slack's side of the chat integration, sending as the
+// connected workspace's bot. It is nil whenever there is no Slack connection
+// to serve.
+func newSlackPlatform(cfg config.Config, connection *service.SlackConnection) *service.SlackPlatform {
 	if connection == nil {
 		return nil
 	}
 
-	return service.NewChatInbound(service.NewSlackPlatform(cfg.SlackSigningSecret), connection, service.WithInboundLogger(logger))
+	return service.NewSlackPlatform(cfg.SlackSigningSecret,
+		service.WithSlackSender(slackclient.New(slackclient.Options{}), connection))
+}
+
+// chatLinkOption lets people link a chat account when there is a chat platform
+// to link from.
+func chatLinkOption(db *store.Starter, platform *service.SlackPlatform, logger *slog.Logger) service.OAuthOption {
+	if db == nil || platform == nil {
+		return nil
+	}
+
+	return service.WithOAuthChat(db.Slack(), service.NewChatLinkNotice(platform, logger))
+}
+
+// newSlackInbound takes Slack's signed events in. It is nil whenever there is
+// no Slack connection to serve. Events about a person need the authorization
+// server, and are ignored without it.
+func newSlackInbound(
+	platform *service.SlackPlatform, connection *service.SlackConnection, oauth *service.OAuth, logger *slog.Logger,
+) *service.ChatInbound {
+	if connection == nil || platform == nil {
+		return nil
+	}
+
+	options := []service.ChatInboundOption{service.WithInboundLogger(logger)}
+	if oauth != nil {
+		options = append(options, service.WithInboundLinking(service.NewChatLinking(platform, oauth, connection, logger)))
+	}
+
+	return service.NewChatInbound(platform, connection, options...)
 }
 
 // newConnectionsService stores UI-pasted ServiceNow and Anthropic credentials.

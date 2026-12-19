@@ -209,3 +209,110 @@ func safeCode(code string) string {
 
 	return code
 }
+
+// User is a Slack account as the app needs it to link a person.
+type User struct {
+	DisplayName string
+	// Email is empty when the app may not read it or the account has none.
+	Email string
+	// Member is true for a full member of the workspace: not a guest, not an
+	// external user from another workspace, not a bot and not deleted.
+	Member bool
+}
+
+// UserInfo reads one account of a workspace.
+func (c *Client) UserInfo(ctx context.Context, token, workspaceID, userID string) (User, error) {
+	var out struct {
+		OK    bool   `json:"ok"`
+		Error string `json:"error"`
+		User  struct {
+			TeamID            string `json:"team_id"`
+			Deleted           bool   `json:"deleted"`
+			IsBot             bool   `json:"is_bot"`
+			IsRestricted      bool   `json:"is_restricted"`
+			IsUltraRestricted bool   `json:"is_ultra_restricted"`
+			IsStranger        bool   `json:"is_stranger"`
+			Profile           struct {
+				DisplayName string `json:"display_name"`
+				RealName    string `json:"real_name"`
+				Email       string `json:"email"`
+			} `json:"profile"`
+		} `json:"user"`
+	}
+	if err := c.call(ctx, "users.info", token, url.Values{"user": {userID}}, &out); err != nil {
+		return User{}, err
+	}
+	if !out.OK {
+		return User{}, refused("users.info", out.Error)
+	}
+
+	u := out.User
+	name := u.Profile.DisplayName
+	if name == "" {
+		name = u.Profile.RealName
+	}
+
+	return User{
+		DisplayName: name, Email: u.Profile.Email,
+		Member: !u.Deleted && !u.IsBot && !u.IsRestricted && !u.IsUltraRestricted && !u.IsStranger &&
+			(u.TeamID == "" || u.TeamID == workspaceID),
+	}, nil
+}
+
+// PostMessage posts text to a channel, in a thread when thread is set. Links
+// and media are not expanded.
+func (c *Client) PostMessage(ctx context.Context, token, channel, thread, text string) error {
+	form := url.Values{"channel": {channel}, "text": {text}, "unfurl_links": {"false"}, "unfurl_media": {"false"}}
+	if thread != "" {
+		form.Set("thread_ts", thread)
+	}
+
+	return c.send(ctx, "chat.postMessage", token, form)
+}
+
+// PostEphemeral posts a message only one person sees. blocks may be nil.
+func (c *Client) PostEphemeral(ctx context.Context, token, channel, user, thread, text string, blocks []map[string]any) error {
+	form := url.Values{"channel": {channel}, "user": {user}, "text": {text}}
+	if thread != "" {
+		form.Set("thread_ts", thread)
+	}
+	if blocks != nil {
+		encoded, err := json.Marshal(blocks)
+		if err != nil {
+			return fmt.Errorf("slack: encode the blocks: %w", err)
+		}
+		form.Set("blocks", string(encoded))
+	}
+
+	return c.send(ctx, "chat.postEphemeral", token, form)
+}
+
+// PublishHome replaces a person's home view of the app.
+func (c *Client) PublishHome(ctx context.Context, token, userID string, view map[string]any) error {
+	encoded, err := json.Marshal(view)
+	if err != nil {
+		return fmt.Errorf("slack: encode the view: %w", err)
+	}
+
+	return c.send(ctx, "views.publish", token, url.Values{"user_id": {userID}, "view": {string(encoded)}})
+}
+
+// send calls a method whose answer is only whether Slack accepted it.
+func (c *Client) send(ctx context.Context, method, token string, form url.Values) error {
+	var out struct {
+		OK    bool   `json:"ok"`
+		Error string `json:"error"`
+	}
+	if err := c.call(ctx, method, token, form, &out); err != nil {
+		return err
+	}
+	if !out.OK {
+		return refused(method, out.Error)
+	}
+
+	return nil
+}
+
+func refused(method, code string) error {
+	return fmt.Errorf("slack: %s refused: %s: %w", method, safeCode(code), ErrRefused)
+}

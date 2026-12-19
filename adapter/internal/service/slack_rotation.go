@@ -97,3 +97,22 @@ func (c *SlackConnection) markBroken(ctx context.Context, values map[string]stri
 
 	return ErrSlackBroken
 }
+
+// WorkspaceToken is AccessToken for a workspace named by its id, which is how
+// an event names the Organization it is for.
+func (c *SlackConnection) WorkspaceToken(ctx context.Context, workspaceID string) (string, error) {
+	if !c.configured() {
+		return "", ErrSlackUnavailable
+	}
+
+	organization, err := c.workspaces.WorkspaceOrganization(ctx, workspaceID)
+	if err != nil {
+		if errors.Is(err, store.ErrSlackWorkspaceUnknown) {
+			return "", ErrSlackNotConnected
+		}
+
+		return "", fmt.Errorf("read the Slack connection: %w", err)
+	}
+
+	return c.AccessToken(ctx, organization)
+}
