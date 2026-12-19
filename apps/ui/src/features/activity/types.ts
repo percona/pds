@@ -13,6 +13,8 @@ export type ActivityAction =
   | "agent.revoke"
   | "slack.connect"
   | "slack.disconnect"
+  | "slack.channel_map"
+  | "slack.channel_unmap"
   | "slack.broken";
 
 /** The client kinds the adapter records. Anything else renders as its raw value. */

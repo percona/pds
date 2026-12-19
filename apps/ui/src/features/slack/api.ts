@@ -1,5 +1,10 @@
 import { requestJson } from "@/lib/api";
-import type { SlackConnectionStatus, SlackUnavailableReason } from "./types";
+import type {
+  SlackChannel,
+  SlackConnectionStatus,
+  SlackMappings,
+  SlackUnavailableReason,
+} from "./types";
 
 const reasons: readonly SlackUnavailableReason[] = ["not_configured", "off"];
 
@@ -32,4 +37,30 @@ export async function startSlackInstall(signal?: AbortSignal): Promise<string> {
 
 export function deleteSlackConnection(signal?: AbortSignal): Promise<void> {
   return requestJson<void>("/api/slack/connection", { method: "DELETE", signal });
+}
+
+export function fetchSlackChannels(signal?: AbortSignal): Promise<SlackChannel[]> {
+  return requestJson<SlackChannel[]>("/api/slack/channels", { signal });
+}
+
+export function fetchSlackMappings(signal?: AbortSignal): Promise<SlackMappings> {
+  return requestJson<SlackMappings>("/api/slack/mappings", { signal });
+}
+
+export type MapTeamInput = {
+  teamId: number;
+  channelId: string;
+  events: string[];
+  confirmShared: boolean;
+};
+
+export function putSlackMapping(input: MapTeamInput): Promise<void> {
+  return requestJson<void>(`/api/slack/mappings/${input.teamId}`, {
+    method: "PUT",
+    body: { channelId: input.channelId, events: input.events, confirmShared: input.confirmShared },
+  });
+}
+
+export function deleteSlackMapping(teamId: number): Promise<void> {
+  return requestJson<void>(`/api/slack/mappings/${teamId}`, { method: "DELETE" });
 }

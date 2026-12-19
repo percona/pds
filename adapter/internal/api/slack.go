@@ -4,6 +4,10 @@ import (
 	"encoding/json"
 	"errors"
 	"net/http"
+	"strconv"
+	"strings"
+
+	"github.com/go-chi/chi/v5"
 
 	"github.com/percona/pds/adapter/internal/features"
 	"github.com/percona/pds/adapter/internal/service"
@@ -109,8 +113,98 @@ func (s *Server) handleSlackInbound(w http.ResponseWriter, r *http.Request) {
 	}
 }
 
+// handleSlackChannels lists the channels the app was invited to.
+func (s *Server) handleSlackChannels(w http.ResponseWriter, r *http.Request) {
+	channels, err := s.slack.Channels(r.Context())
+	if err != nil {
+		Respond(w, r, nil, slackError(err))
+
+		return
+	}
+
+	Respond(w, r, channels, nil)
+}
+
+// handleSlackMappings lists every Team with the channel it is mapped to.
+func (s *Server) handleSlackMappings(w http.ResponseWriter, r *http.Request) {
+	mappings, err := s.slack.Mappings(r.Context())
+	if err != nil {
+		Respond(w, r, nil, slackError(err))
+
+		return
+	}
+
+	Respond(w, r, mappings, nil)
+}
+
+type slackMapRequest struct {
+	ChannelID     string   `json:"channelId"`
+	Events        []string `json:"events"`
+	ConfirmShared bool     `json:"confirmShared"`
+}
+
+// handleSlackMapTeam maps a Team to a channel, or changes its channel or events.
+func (s *Server) handleSlackMapTeam(w http.ResponseWriter, r *http.Request) {
+	team, err := strconv.ParseUint(chi.URLParam(r, "team"), 10, 32)
+	if err != nil {
+		Respond(w, r, nil, NotFound("That team does not exist."))
+
+		return
+	}
+
+	var req slackMapRequest
+	if err := s.decode(r, &req); err != nil {
+		Respond(w, r, nil, err)
+
+		return
+	}
+
+	err = s.slack.MapTeam(r.Context(), service.SlackMapInput{
+		TeamID: uint(team), ChannelID: strings.TrimSpace(req.ChannelID), Events: req.Events, ConfirmShared: req.ConfirmShared,
+	})
+	if err != nil {
+		Respond(w, r, nil, slackError(err))
+
+		return
+	}
+
+	Respond(w, r, nil, nil)
+}
+
+// handleSlackUnmapTeam stops a Team's alerts going to its channel.
+func (s *Server) handleSlackUnmapTeam(w http.ResponseWriter, r *http.Request) {
+	team, err := strconv.ParseUint(chi.URLParam(r, "team"), 10, 32)
+	if err != nil {
+		Respond(w, r, nil, NotFound("That team does not exist."))
+
+		return
+	}
+
+	if err := s.slack.UnmapTeam(r.Context(), uint(team)); err != nil {
+		Respond(w, r, nil, slackError(err))
+
+		return
+	}
+
+	Respond(w, r, nil, nil)
+}
+
 func slackError(err error) error {
 	switch {
+	case errors.Is(err, service.ErrSlackChannelNotInvited):
+		return Validation("The app is not in that channel. In Slack, open the channel and run /invite @PDS, then try again.")
+	case errors.Is(err, service.ErrSlackChannelShared):
+		return Conflict("Members of this channel will see both teams' alerts.")
+	case errors.Is(err, service.ErrSlackTeamUnknown):
+		return NotFound("That team does not exist.")
+	case errors.Is(err, service.ErrSlackEvents):
+		return Validation("Choose at least one event.")
+	case errors.Is(err, service.ErrSlackNotMapped):
+		return NotFound("That team has no channel.")
+	case errors.Is(err, service.ErrSlackBroken):
+		return Downstream("Slack stopped responding to PDS. Reconnect Slack.", err)
+	case errors.Is(err, service.ErrSlackChannels):
+		return Downstream("Slack did not list its channels. Try again in a moment.", err)
 	case errors.Is(err, service.ErrSlackUnavailable):
 		return NotImplemented("Slack is not available on this control plane.")
 	case errors.Is(err, service.ErrSlackForbidden):

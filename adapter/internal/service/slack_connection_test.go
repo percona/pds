@@ -30,6 +30,7 @@ type fakeWorkspaces struct {
 	// releaseGate, when set, holds ReleaseWorkspace until it is closed.
 	releaseGate chan struct{}
 	workspaces  map[string]uint
+	mappings    map[uint]store.ChannelMapping
 	states      map[string]store.SlackInstallState
 }
 
@@ -132,6 +133,10 @@ type fakeSlackAPI struct {
 	revoked    []string
 	exchanged  []string
 	redirected []string
+	// channels is what Slack says the bot is in.
+	channels      []slackclient.Channel
+	channelsErr   error
+	channelTokens []string
 }
 
 func (f *fakeSlackAPI) Exchange(_ context.Context, _, _, code, redirect string) (slackclient.Install, error) {
@@ -175,6 +180,7 @@ type slackWorld struct {
 	secrets    *fakeStore
 	api        *fakeSlackAPI
 	events     *recordingSpy
+	teams      fakeTeams
 	now        time.Time
 }
 

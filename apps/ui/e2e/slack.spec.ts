@@ -18,6 +18,39 @@ async function stubSlack(page: Page, status: Record<string, unknown>) {
     }),
   );
   await page.route("**/api/slack/connection", (route) => route.fulfill({ json: status }));
+  await page.route("**/api/slack/mappings", (route) =>
+    route.fulfill({
+      json: {
+        events: [
+          "alert_critical",
+          "alert_warning",
+          "backup_failed",
+          "restore_failed",
+          "stopped_reporting",
+        ],
+        defaultEvents: ["alert_critical", "backup_failed", "restore_failed", "stopped_reporting"],
+        teams: [
+          {
+            teamId: 1,
+            teamName: "payments",
+            channelId: "G0OPS",
+            channelName: "ops",
+            private: true,
+            events: ["alert_critical", "backup_failed", "stopped_reporting"],
+          },
+          { teamId: 2, teamName: "search" },
+        ],
+      },
+    }),
+  );
+  await page.route("**/api/slack/channels", (route) =>
+    route.fulfill({
+      json: [
+        { id: "C0ALERTS", name: "alerts" },
+        { id: "G0OPS", name: "ops", private: true },
+      ],
+    }),
+  );
 }
 
 const connected = {
@@ -52,6 +85,25 @@ for (const theme of ["light", "dark"] as const) {
     await expect(page.getByText("Acme Corp")).toBeVisible();
     await expect(page.getByRole("button", { name: "Disconnect" })).toBeVisible();
     await page.screenshot({ path: `test-results/slack-connected-${theme}.png`, fullPage: true });
+  });
+
+  test(`an admin maps a team to a channel in ${theme} mode`, async ({ page }) => {
+    await useTheme(page, theme);
+    await page.emulateMedia({ reducedMotion: "reduce" });
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await stubSlack(page, connected);
+
+    await page.goto("slack");
+
+    const team = page.getByRole("listitem").filter({ hasText: "search" });
+    await expect(team.getByText("No channel")).toBeVisible();
+    await page.screenshot({ path: `test-results/slack-channels-${theme}.png`, fullPage: true });
+
+    await team.getByRole("button", { name: "Map channel" }).click();
+    const dialog = page.getByRole("dialog");
+    await expect(dialog.getByText(/\/invite @PDS/)).toBeVisible();
+    await expect(dialog.getByRole("checkbox", { name: "Warnings" })).not.toBeChecked();
+    await page.screenshot({ path: `test-results/slack-map-${theme}.png`, fullPage: true });
   });
 
   test(`an admin sees a broken connection and can reconnect in ${theme} mode`, async ({ page }) => {
