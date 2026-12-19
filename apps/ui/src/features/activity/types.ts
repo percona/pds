@@ -13,7 +13,9 @@ export type ActivityAction =
   | "agent.revoke"
   | "slack.connect"
   | "slack.disconnect"
-  | "slack.broken";
+  | "slack.broken"
+  | "slack.link"
+  | "slack.unlink";
 
 /** The client kinds the adapter records. Anything else renders as its raw value. */
 export type ActivityClient = "mcp" | "chat";

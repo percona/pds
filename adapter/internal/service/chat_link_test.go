@@ -112,6 +112,7 @@ func TestAnUnlinkedMemberIsOfferedAConnectLinkInTheirThread(t *testing.T) {
 	screen, err := w.oauth.ConsentScreen(t.Context(), w.ada, w.linkToken(t))
 	require.NoError(t, err)
 	assert.Equal(t, "Ana", screen.Chat.UserName)
+	assert.Equal(t, "Acme", screen.Chat.WorkspaceName, "the workspace is named as Slack named it")
 }
 
 func TestAGuestOrExternalUserIsToldOnlyMembersMayUsePDS(t *testing.T) {

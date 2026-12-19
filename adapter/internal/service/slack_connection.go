@@ -62,7 +62,7 @@ const (
 
 // slackScopes are the bot scopes the app asks for. chat:write.public is left
 // out on purpose: the app has to be invited to a channel before it can post.
-var slackScopes = []string{"chat:write", "im:history", "users:read.email"}
+var slackScopes = []string{"chat:write", "im:history", "users:read", "users:read.email"}
 
 // SlackScopes returns the bot scopes an install asks for.
 func SlackScopes() []string { return slices.Clone(slackScopes) }

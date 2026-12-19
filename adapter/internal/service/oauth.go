@@ -784,6 +784,9 @@ func (o *OAuth) Deny(ctx context.Context, who auth.Identity, token string) (stri
 		return "", err
 	}
 
+	if row.Chat.User != "" {
+		return o.issuer + "/", nil
+	}
 	log.FromContext(ctx).InfoContext(ctx, "a person did not allow an agent to sign in",
 		"user", who.Scope.UserID, "client_kind", row.ClientKind, "client_host", row.ClientHost)
 

@@ -52,7 +52,7 @@ func (s *Server) requireOAuth(next http.Handler) http.Handler {
 // accounts, which is approved on the same page.
 func (s *Server) requireAgentConsole(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if s.oauth == nil || !(s.features.Enabled(r.Context(), features.MCP) || s.features.Enabled(r.Context(), features.Slack)) {
+		if s.oauth == nil || (!s.features.Enabled(r.Context(), features.MCP) && !s.features.Enabled(r.Context(), features.Slack)) {
 			Respond(w, r, nil, NotFound("That endpoint does not exist."))
 
 			return

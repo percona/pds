@@ -747,8 +747,9 @@ front of the UI forwards `/api/` already.
 1. Create the app from `deploy/slack/app-manifest.yaml`. Replace every
    `PDS_PUBLIC_URL` with `adapter.hub.publicURL` (no trailing slash), then paste
    the file into Slack under Create New App, From a manifest. The manifest asks
-   for the `chat:write`, `im:history` and `users:read.email` bot scopes and turns
-   token rotation on. It does not ask for `chat:write.public`, so the app must be
+   for the `chat:write`, `im:history`, `users:read` and `users:read.email` bot
+   scopes, subscribes to direct messages, App Home opens and account changes,
+   shows App Home, and turns token rotation on. It does not ask for `chat:write.public`, so the app must be
    invited to a channel before it can post there.
 2. Put the app's three values in a Secret that you manage, from Basic Information
    in Slack, and point the chart at it:
@@ -775,6 +776,19 @@ disconnects. Disconnect on the Slack page revokes the bot token with Slack, then
 deletes the connection and records one entry in Activity. The bot token and
 refresh token are sealed with `STATE_ENCRYPTION_KEY` like every other stored
 credential, and never reach logs, errors, responses or Activity.
+
+A member of the workspace links their Slack account once. The first message to the
+app gets a Connect button, or a message only they see, that opens the console's
+consent page for ten minutes and one use. The page names the Slack workspace and
+the Slack user, and the person picks read or change access and, as an admin, a
+Team. A Slack session never gets passwords, SQL writes or delete. Linking is
+refused for a User of another Organization and when the Slack email and the PDS
+email are both known and differ; guests and external users are told only members
+may use PDS. A link lasts 30 days and ends after 7 idle days. Disconnect in App
+Home, revoking the session on the AI agents page, a deactivated Slack account,
+and disconnecting the workspace each remove it, and Activity records links and
+unlinks naming the Slack user. A PDS User without an email, such as one from
+the password era, can link: the email check applies only when both sides have one.
 
 ## Landing page
 

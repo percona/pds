@@ -375,3 +375,16 @@ func TestTooManyLinkRequestsFromOneSlackUserAreRefused(t *testing.T) {
 
 	assert.ErrorIs(t, err, service.ErrChatLinkRate)
 }
+
+func TestCancellingALinkSpendsItAndLandsInTheConsole(t *testing.T) {
+	c := newChatRig(t)
+	token := c.start(t)
+
+	redirect, err := c.svc.Deny(t.Context(), c.user, token)
+
+	require.NoError(t, err)
+	assert.Equal(t, oauthIssuer+"/", redirect)
+	assert.Zero(t, c.rows.SessionCount())
+	_, err = c.svc.Approve(t.Context(), c.user, token, c.consentFor(c.user, readOnly()))
+	assert.ErrorIs(t, err, service.ErrAuthorizationGone)
+}
