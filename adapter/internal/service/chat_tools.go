@@ -67,6 +67,11 @@ type chatTools struct {
 	// ended is how the turn was cut short by an approval that expired or was
 	// abandoned, or empty.
 	ended atomic.Value
+	// changeCtx is the context a change runs on once the person approved it. It
+	// is not cancelled by a stop: a change that was submitted keeps running.
+	changeCtx context.Context
+	// submitted is set when a change call has been made.
+	submitted atomic.Bool
 }
 
 // connectTools opens the turn's session. The caller is the person who asked,
@@ -244,7 +249,12 @@ func (t *chatTools) call(ctx context.Context, block claude.ContentBlock) claude.
 
 		return result
 	}
-	answer, err := t.session.CallTool(ctx, &sdk.CallToolParams{Name: block.Name, Arguments: block.Input})
+	callCtx := ctx
+	if _, changes := t.changes[block.Name]; changes && t.changeCtx != nil {
+		callCtx = t.changeCtx
+		t.submitted.Store(true)
+	}
+	answer, err := t.session.CallTool(callCtx, &sdk.CallToolParams{Name: block.Name, Arguments: block.Input})
 	if err != nil {
 		log.FromContext(ctx).WarnContext(ctx, "a chat tool call was not made",
 			slog.String("tool", block.Name),
