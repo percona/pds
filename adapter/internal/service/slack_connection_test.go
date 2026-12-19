@@ -180,8 +180,24 @@ type slackWorld struct {
 	secrets    *fakeStore
 	api        *fakeSlackAPI
 	events     *recordingSpy
+	sessions   *fakeChatSessions
 	teams      fakeTeams
 	now        time.Time
+}
+
+// fakeChatSessions remembers whose Slack sessions were deleted.
+type fakeChatSessions struct {
+	mu      sync.Mutex
+	deleted []uint
+}
+
+func (f *fakeChatSessions) DeleteChatSessions(_ context.Context, organization uint) error {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+
+	f.deleted = append(f.deleted, organization)
+
+	return nil
 }
 
 func newSlackWorld(t *testing.T, mutate ...func(*service.SlackOptions)) *slackWorld {
@@ -191,6 +207,7 @@ func newSlackWorld(t *testing.T, mutate ...func(*service.SlackOptions)) *slackWo
 		workspaces: newFakeWorkspaces(),
 		secrets:    &fakeStore{},
 		events:     &recordingSpy{},
+		sessions:   &fakeChatSessions{},
 		now:        time.Date(2026, 5, 1, 12, 0, 0, 0, time.UTC),
 		api: &fakeSlackAPI{install: slackclient.Install{
 			BotToken: slackBotTok, RefreshToken: slackRefresh, ExpiresIn: 43200,
@@ -204,7 +221,8 @@ func newSlackWorld(t *testing.T, mutate ...func(*service.SlackOptions)) *slackWo
 	for _, m := range mutate {
 		m(&opts)
 	}
-	w.svc = service.NewSlackConnection(w.secrets, w.workspaces, w.api, opts, service.WithSlackRecorder(w.events))
+	w.svc = service.NewSlackConnection(w.secrets, w.workspaces, w.api, opts,
+		service.WithSlackRecorder(w.events), service.WithSlackSessions(w.sessions))
 
 	return w
 }
@@ -535,4 +553,14 @@ func TestAMemberSeesWhetherSlackIsConnected(t *testing.T) {
 	require.NoError(t, err)
 	assert.True(t, status.Connected)
 	assert.Equal(t, "Acme", status.WorkspaceName)
+}
+
+func TestDisconnectingRevokesEverySlackSessionOfTheOrganization(t *testing.T) {
+	w := newSlackWorld(t)
+	ctx := slackAdmin(1, 7)
+	require.NoError(t, install(t, w, ctx))
+
+	require.NoError(t, w.svc.Disconnect(ctx))
+
+	assert.Equal(t, []uint{1}, w.sessions.deleted)
 }

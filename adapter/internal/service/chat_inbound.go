@@ -35,6 +35,7 @@ type ChatAck struct {
 type ChatInbound struct {
 	platform   ChatPlatform
 	connection *SlackConnection
+	linking    *ChatLinking
 	logger     *slog.Logger
 	now        func() time.Time
 
@@ -49,6 +50,11 @@ type ChatInboundOption func(*ChatInbound)
 // WithInboundClock sets the clock event ids and timestamps are judged by.
 func WithInboundClock(now func() time.Time) ChatInboundOption {
 	return func(c *ChatInbound) { c.now = now }
+}
+
+// WithInboundLinking sets who answers the events about a person.
+func WithInboundLinking(linking *ChatLinking) ChatInboundOption {
+	return func(c *ChatInbound) { c.linking = linking }
 }
 
 // WithInboundLogger sets the logger. It is given a reason for each refusal and
@@ -116,8 +122,17 @@ func (c *ChatInbound) receive(ctx context.Context, header http.Header, body io.R
 		return ChatAck{}, nil
 	}
 
-	if delivery.Event == ChatEventUninstalled {
-		c.start(ctx, delivery.WorkspaceID)
+	switch delivery.Event {
+	case ChatEventUninstalled:
+		c.start(ctx, func(ctx context.Context) {
+			if err := c.connection.Uninstalled(ctx, delivery.WorkspaceID); err != nil {
+				c.logger.ErrorContext(ctx, "slack uninstall cleanup failed", "err", err)
+			}
+		})
+	case ChatEventMessage, ChatEventHomeOpened, ChatEventDisconnect, ChatEventUserLeft:
+		if c.linking != nil {
+			c.start(ctx, func(ctx context.Context) { c.linking.Handle(ctx, delivery) })
+		}
 	}
 
 	return ChatAck{}, nil
@@ -146,8 +161,8 @@ func (c *ChatInbound) repeated(eventID string, now time.Time) bool {
 	return false
 }
 
-// start ends the workspace's connection after the request has been answered.
-func (c *ChatInbound) start(ctx context.Context, workspaceID string) {
+// start runs work after the request has been answered.
+func (c *ChatInbound) start(ctx context.Context, work func(context.Context)) {
 	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), chatHandlerTimeout)
 
 	c.work.Add(1)
@@ -155,9 +170,7 @@ func (c *ChatInbound) start(ctx context.Context, workspaceID string) {
 		defer c.work.Done()
 		defer cancel()
 
-		if err := c.connection.Uninstalled(ctx, workspaceID); err != nil {
-			c.logger.ErrorContext(ctx, "slack uninstall cleanup failed", "err", err)
-		}
+		work(ctx)
 	}()
 }
 

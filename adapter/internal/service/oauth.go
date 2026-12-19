@@ -96,6 +96,9 @@ type OAuthStore interface {
 	TouchAgentSession(ctx context.Context, id string, now time.Time) error
 	AgentSessions(ctx context.Context, organizationID, userID uint, now time.Time) ([]store.AgentSession, error)
 	DeleteAgentSession(ctx context.Context, id string) error
+	ReplaceChatSession(ctx context.Context, session store.AgentSession) ([]store.AgentSession, error)
+	ChatSession(ctx context.Context, workspace, user string) (store.AgentSession, error)
+	DeleteChatSessions(ctx context.Context, organization uint) error
 	PurgeOAuth(ctx context.Context, now time.Time) error
 }
 
@@ -122,6 +125,7 @@ type OAuth struct {
 	docs     ClientDocuments
 	members  OAuthMembers
 	recorder ActivityRecorder
+	chat     chatLinks
 	issuer   string
 	resource string
 	now      func() time.Time
@@ -132,6 +136,7 @@ type OAuth struct {
 	allRegistered *rateLimiter
 	tokenRequests *rateLimiter
 	authorizing   *rateLimiter
+	chatOffers    *rateLimiter
 }
 
 // OAuthOption configures NewOAuth.
@@ -181,6 +186,7 @@ func NewOAuth(
 	o.allRegistered = newRateLimiter(registrationAllLimit, registrationWindow, 1, clock)
 	o.tokenRequests = newRateLimiter(tokenLimit, tokenWindow, limiterKeys, clock)
 	o.authorizing = newRateLimiter(authorizeLimit, authorizeWindow, limiterKeys, clock)
+	o.chatOffers = newRateLimiter(chatOfferLimit, pendingRequestLifetime, limiterKeys, clock)
 
 	return o
 }
@@ -509,6 +515,8 @@ type PendingAuthorization struct {
 	// Requested bounds what the person may grant.
 	Requested oauth.Requested
 	ExpiresAt time.Time
+	// Chat is the chat account the request links, nil for an agent signing in.
+	Chat *ChatIdentity
 }
 
 // Pending describes a parked request to the person who owns it.
@@ -525,7 +533,7 @@ func (o *OAuth) Pending(ctx context.Context, who auth.Identity, token string) (P
 		ClientName: row.ClientName, ClientHost: row.ClientHost, ClientKind: row.ClientKind,
 		RedirectURI: row.RedirectURI, RedirectHost: redirect.Hostname(),
 		LoopbackRedirect: oauth.IsLoopbackRedirect(row.RedirectURI),
-		Requested:        requested, ExpiresAt: row.ExpiresAt,
+		Requested:        requested, ExpiresAt: row.ExpiresAt, Chat: chatIdentityOf(row),
 	}, nil
 }
 
@@ -570,7 +578,16 @@ func (o *OAuth) ConsentScreen(ctx context.Context, who auth.Identity, token stri
 
 	screen := ConsentScreen{PendingAuthorization: pending, Organizations: make([]ConsentOrganization, 0, len(memberships))}
 	local := pending.ClientKind == clientKindLocal
+	var chatOrganization uint
+	if pending.Chat != nil {
+		if chatOrganization, err = o.chatOrganization(ctx, pending.Chat.WorkspaceID); err != nil {
+			return ConsentScreen{}, err
+		}
+	}
 	for _, member := range memberships {
+		if pending.Chat != nil && member.ID != chatOrganization {
+			continue
+		}
 		placement, err := o.people.Membership(ctx, who.Scope.UserID, member.ID)
 		if errors.Is(err, store.ErrNoMembership) {
 			continue
@@ -594,6 +611,9 @@ func (o *OAuth) ConsentScreen(ctx context.Context, who auth.Identity, token stri
 			Passwords: local && pending.Requested.Passwords && settings.Passwords,
 			SQLWrites: local && pending.Requested.SQLWrites && settings.SQLWrites,
 		})
+	}
+	if pending.Chat != nil && len(screen.Organizations) == 0 {
+		return ConsentScreen{}, ErrChatOrganization
 	}
 
 	return screen, nil
@@ -621,7 +641,7 @@ func (o *OAuth) parked(ctx context.Context, who auth.Identity, token string) (st
 	}
 
 	row, err := o.store.Request(ctx, auth.HashToken(token), o.now())
-	if errors.Is(err, store.ErrOAuthRequestUnknown) || (err == nil && row.UserID != who.Scope.UserID) {
+	if errors.Is(err, store.ErrOAuthRequestUnknown) || (err == nil && row.Chat.User == "" && row.UserID != who.Scope.UserID) {
 		return store.OAuthRequest{}, ErrAuthorizationGone
 	}
 	if err != nil {
@@ -661,6 +681,9 @@ func (o *OAuth) Approve(ctx context.Context, who auth.Identity, token string, co
 	}
 	if err := o.checkGrants(ctx, placement, row, consent.Grants); err != nil {
 		return "", err
+	}
+	if row.Chat.User != "" {
+		return o.approveChat(ctx, who, token, row, placement, consent)
 	}
 
 	// The check read the request; this is the step that spends it, so two
@@ -728,6 +751,11 @@ func (o *OAuth) checkGrants(ctx context.Context, placement store.Placement, row 
 	if (grants.Passwords || grants.SQLWrites) && row.ClientKind != clientKindLocal {
 		return ErrConsentGrants
 	}
+	// A Slack session never gets passwords, SQL writes or delete, whatever the
+	// request says or the Organization allows.
+	if row.ClientKind == store.ChatSessionKind && (grants.Passwords || grants.SQLWrites || grants.Access.Allows(auth.AccessChangeDelete)) {
+		return ErrConsentGrants
+	}
 
 	settings, err := o.limits.AI(ctx, placement.OrganizationID)
 	if err != nil {
@@ -756,6 +784,9 @@ func (o *OAuth) Deny(ctx context.Context, who auth.Identity, token string) (stri
 		return "", err
 	}
 
+	if row.Chat.User != "" {
+		return o.issuer + "/", nil
+	}
 	log.FromContext(ctx).InfoContext(ctx, "a person did not allow an agent to sign in",
 		"user", who.Scope.UserID, "client_kind", row.ClientKind, "client_host", row.ClientHost)
 
@@ -1103,28 +1134,48 @@ func (o *OAuth) Authenticate(ctx context.Context, raw, path string) (AgentCaller
 		return AgentCaller{}, ErrTokenAudience
 	}
 
-	placement, err := o.people.Membership(ctx, session.UserID, session.OrganizationID)
-	if errors.Is(err, store.ErrNoMembership) {
-		return AgentCaller{}, ErrTokenInvalid
-	}
-	if err != nil {
-		return AgentCaller{}, fmt.Errorf("read membership: %w", err)
-	}
-	team, err := o.resolveTeam(ctx, placement, session.TeamID)
-	if errors.Is(err, ErrConsentTarget) {
+	agent, ended, err := o.sessionCaller(ctx, session, now)
+	if ended != "" {
 		return AgentCaller{}, ErrTokenInvalid
 	}
 	if err != nil {
 		return AgentCaller{}, err
 	}
+	if oauth.CredentialRoute(path) && !agent.Passwords {
+		return AgentCaller{}, ErrTokenScope
+	}
+
+	return agent, nil
+}
+
+// sessionCaller turns a live session into the caller it stands for now: the
+// person must still belong where it was made, in the Team it acts in, and what
+// it may do is the lowest of the grant, the Organization's limit and the role.
+// A session that no longer holds is answered with the reason it ended and no
+// error. Using a session is recorded at most once a minute.
+func (o *OAuth) sessionCaller(ctx context.Context, session store.AgentSession, now time.Time) (AgentCaller, ChatEndReason, error) {
+	placement, err := o.people.Membership(ctx, session.UserID, session.OrganizationID)
+	if errors.Is(err, store.ErrNoMembership) {
+		return AgentCaller{}, ChatEndAccess, nil
+	}
+	if err != nil {
+		return AgentCaller{}, "", fmt.Errorf("read membership: %w", err)
+	}
+	team, err := o.resolveTeam(ctx, placement, session.TeamID)
+	if errors.Is(err, ErrConsentTarget) {
+		return AgentCaller{}, ChatEndTeam, nil
+	}
+	if err != nil {
+		return AgentCaller{}, "", err
+	}
 
 	settings, err := o.limits.AI(ctx, session.OrganizationID)
 	if err != nil {
 		if errors.Is(err, store.ErrOrganizationUnknown) {
-			return AgentCaller{}, ErrTokenInvalid
+			return AgentCaller{}, ChatEndAccess, nil
 		}
 
-		return AgentCaller{}, fmt.Errorf("read organization limits: %w", err)
+		return AgentCaller{}, "", fmt.Errorf("read organization limits: %w", err)
 	}
 
 	if now.Sub(session.LastUsedAt) >= agentTouchInterval {
@@ -1133,12 +1184,7 @@ func (o *OAuth) Authenticate(ctx context.Context, raw, path string) (AgentCaller
 		}
 	}
 
-	agent := callerFor(session, placement, team, settings)
-	if oauth.CredentialRoute(path) && !agent.Passwords {
-		return AgentCaller{}, ErrTokenScope
-	}
-
-	return agent, nil
+	return callerFor(session, placement, team, settings), "", nil
 }
 
 func callerFor(session store.AgentSession, placement store.Placement, team auth.Team, settings store.AISettings) AgentCaller {
@@ -1148,6 +1194,14 @@ func callerFor(session store.AgentSession, placement store.Placement, team auth.
 		SQLWrites: session.SQLWrites && settings.SQLWrites,
 	}
 	agent := oauth.AgentName(session.ClientName, session.ClientHost)
+	clientKind := auth.ClientMCP
+	if session.ClientKind == store.ChatSessionKind {
+		grants.Passwords, grants.SQLWrites = false, false
+		if grants.Access.Allows(auth.AccessChangeDelete) {
+			grants.Access = auth.AccessChange
+		}
+		clientKind = auth.ClientSlack
+	}
 
 	subject := fmt.Sprintf("user:%d", placement.UserID)
 	method := store.SignInOIDC
@@ -1164,7 +1218,7 @@ func callerFor(session store.AgentSession, placement store.Placement, team auth.
 					OrganizationName: placement.OrganizationName, Role: placement.Role,
 					Team: team,
 				},
-				Client: auth.Client{Kind: auth.ClientMCP, Agent: agent},
+				Client: auth.Client{Kind: clientKind, Agent: agent},
 				Method: method,
 			},
 			Access: grants.Access,

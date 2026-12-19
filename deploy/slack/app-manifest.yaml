@@ -11,7 +11,7 @@ features:
     display_name: PDS
     always_online: false
   app_home:
-    home_tab_enabled: false
+    home_tab_enabled: true
     messages_tab_enabled: true
     messages_tab_read_only_enabled: false
 oauth_config:
@@ -21,6 +21,7 @@ oauth_config:
     bot:
       - chat:write
       - im:history
+      - users:read
       - users:read.email
       - channels:read
       - groups:read
@@ -29,6 +30,8 @@ settings:
     request_url: PDS_PUBLIC_URL/api/slack/events
     bot_events:
       - message.im
+      - app_home_opened
+      - user_change
       - app_uninstalled
       - tokens_revoked
   interactivity:

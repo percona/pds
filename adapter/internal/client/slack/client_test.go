@@ -237,6 +237,105 @@ func TestRefreshWithoutANewPairIsNotATokenToUse(t *testing.T) {
 	assert.NotErrorIs(t, err, slack.ErrRefused)
 }
 
+func TestUserInfoReadsTheDisplayNameEmailAndMembership(t *testing.T) {
+	cases := map[string]struct {
+		user   map[string]any
+		member bool
+	}{
+		"member": {map[string]any{"id": "U1", "team_id": "T1"}, true},
+		"guest":  {map[string]any{"id": "U1", "team_id": "T1", "is_restricted": true}, false},
+		"single channel guest": {
+			map[string]any{"id": "U1", "team_id": "T1", "is_ultra_restricted": true}, false,
+		},
+		"external": {map[string]any{"id": "U1", "team_id": "T9"}, false},
+		"stranger": {map[string]any{"id": "U1", "team_id": "T1", "is_stranger": true}, false},
+		"bot":      {map[string]any{"id": "U1", "team_id": "T1", "is_bot": true}, false},
+		"deleted":  {map[string]any{"id": "U1", "team_id": "T1", "deleted": true}, false},
+	}
+	for name, tc := range cases {
+		client := newClient(t, func(w http.ResponseWriter, r *http.Request) {
+			assert.Equal(t, "/api/users.info", r.URL.Path)
+			assert.Equal(t, "Bearer xoxb-bot", r.Header.Get("Authorization"))
+			require.NoError(t, r.ParseForm())
+			assert.Equal(t, "U1", r.PostForm.Get("user"))
+			tc.user["profile"] = map[string]any{"display_name": "ana", "real_name": "Ana Lopez", "email": "ana@example.com"}
+			_ = json.NewEncoder(w).Encode(map[string]any{"ok": true, "user": tc.user})
+		})
+
+		got, err := client.UserInfo(context.Background(), "xoxb-bot", "T1", "U1")
+
+		require.NoError(t, err, name)
+		assert.Equal(t, slack.User{DisplayName: "ana", Email: "ana@example.com", Member: tc.member}, got, name)
+	}
+}
+
+func TestUserInfoFallsBackToTheRealNameWhenThereIsNoDisplayName(t *testing.T) {
+	client := newClient(t, func(w http.ResponseWriter, _ *http.Request) {
+		_ = json.NewEncoder(w).Encode(map[string]any{"ok": true, "user": map[string]any{
+			"id": "U1", "team_id": "T1", "profile": map[string]any{"real_name": "Ana Lopez"},
+		}})
+	})
+
+	got, err := client.UserInfo(context.Background(), "xoxb-bot", "T1", "U1")
+
+	require.NoError(t, err)
+	assert.Equal(t, "Ana Lopez", got.DisplayName)
+}
+
+func TestUserInfoRefusedNamesTheCodeAndNotTheToken(t *testing.T) {
+	client := newClient(t, func(w http.ResponseWriter, _ *http.Request) {
+		_ = json.NewEncoder(w).Encode(map[string]any{"ok": false, "error": "user_not_found"})
+	})
+
+	_, err := client.UserInfo(context.Background(), "xoxb-secret", "T1", "U1")
+
+	require.ErrorIs(t, err, slack.ErrRefused)
+	assert.Contains(t, err.Error(), "user_not_found")
+	assert.NotContains(t, err.Error(), "xoxb-secret")
+}
+
+func TestPostEphemeralCarriesTheBlocksAndTheRecipient(t *testing.T) {
+	client := newClient(t, func(w http.ResponseWriter, r *http.Request) {
+		assert.Equal(t, "/api/chat.postEphemeral", r.URL.Path)
+		require.NoError(t, r.ParseForm())
+		assert.Equal(t, "U1", r.PostForm.Get("user"))
+		assert.Equal(t, "D1", r.PostForm.Get("channel"))
+		assert.Equal(t, "1700000000.000100", r.PostForm.Get("thread_ts"))
+		assert.Equal(t, "text", r.PostForm.Get("text"))
+		assert.Equal(t, "false", r.PostForm.Get("unfurl_links"))
+		assert.JSONEq(t, `[{"type":"section"}]`, r.PostForm.Get("blocks"))
+		_ = json.NewEncoder(w).Encode(map[string]any{"ok": true})
+	})
+
+	err := client.PostEphemeral(context.Background(), "xoxb-bot", "D1", "U1", "1700000000.000100",
+		slack.Message{Text: "text", Blocks: []map[string]any{{"type": "section"}}})
+
+	require.NoError(t, err)
+}
+
+func TestPublishHomeSendsTheViewAsJSON(t *testing.T) {
+	client := newClient(t, func(w http.ResponseWriter, r *http.Request) {
+		assert.Equal(t, "/api/views.publish", r.URL.Path)
+		require.NoError(t, r.ParseForm())
+		assert.Equal(t, "U1", r.PostForm.Get("user_id"))
+		assert.JSONEq(t, `{"type":"home","blocks":[]}`, r.PostForm.Get("view"))
+		_ = json.NewEncoder(w).Encode(map[string]any{"ok": true})
+	})
+
+	require.NoError(t, client.PublishHome(context.Background(), "xoxb-bot", "U1", map[string]any{"type": "home", "blocks": []any{}}))
+}
+
+func TestASendSlackRefusesIsAnErrorThatNamesTheCode(t *testing.T) {
+	client := newClient(t, func(w http.ResponseWriter, _ *http.Request) {
+		_ = json.NewEncoder(w).Encode(map[string]any{"ok": false, "error": "channel_not_found"})
+	})
+
+	err := client.PostEphemeral(context.Background(), "xoxb-bot", "D1", "U1", "", slack.Message{Text: "hello"})
+
+	require.ErrorIs(t, err, slack.ErrRefused)
+	assert.Contains(t, err.Error(), "channel_not_found")
+}
+
 func TestPostMessageSendsBlocksWithPreviewsOffAndReturnsTheTimestamp(t *testing.T) {
 	var form map[string]string
 	var auth string

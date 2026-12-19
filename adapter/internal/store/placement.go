@@ -32,7 +32,10 @@ type Placement struct {
 	Username string
 	// Login is the password login name, empty for a person an identity
 	// provider vouches for.
-	Login            string
+	Login string
+	// Email is the address the User signed up with, empty for a User who has
+	// none, such as one of the password era.
+	Email            string
 	OrganizationID   uint
 	OrganizationName string
 	Role             string
@@ -76,6 +79,7 @@ func placements(tx *gorm.DB) *gorm.DB {
 		Select("u.id AS user_id, " +
 			"COALESCE(NULLIF(u.name, ''), NULLIF(u.email, ''), u.username) AS username, " +
 			"CASE WHEN u.issuer = 'password' THEN u.subject ELSE '' END AS login, " +
+			"u.email, " +
 			"m.organization_id, o.name AS organization_name, m.role, " +
 			"t.id AS team_id, t.name AS team_name").
 		Joins("JOIN hub_memberships m ON m.user_id = u.id").

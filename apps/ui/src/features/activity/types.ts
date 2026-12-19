@@ -15,7 +15,9 @@ export type ActivityAction =
   | "slack.disconnect"
   | "slack.channel_map"
   | "slack.channel_unmap"
-  | "slack.broken";
+  | "slack.broken"
+  | "slack.link"
+  | "slack.unlink";
 
 /** The client kinds the adapter records. Anything else renders as its raw value. */
 export type ActivityClient = "mcp" | "chat";

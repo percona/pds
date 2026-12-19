@@ -99,6 +99,31 @@ describe("ConnectedAgents", () => {
     expect(within(rows[1] as HTMLElement).getByText("claude.example")).toHaveClass("font-mono");
   });
 
+  it("labels a Slack session with its workspace and Slack user, and says it is disconnected on revoke", async () => {
+    serve([
+      session({
+        id: "s3",
+        name: "Slack",
+        host: "",
+        kind: "slack",
+        chatWorkspace: "Acme Slack",
+        chatUser: "Ana",
+        access: "read",
+      }),
+    ]);
+    const user = userEvent.setup();
+
+    renderWithProviders(<ConnectedAgents />);
+
+    const row = await screen.findByRole("listitem");
+    expect(row).toHaveTextContent(
+      "SlackWorkspace Acme Slack, Slack user Ana, Read only, signed in",
+    );
+    expect(row).not.toHaveTextContent("No address to check");
+    await user.click(within(row).getByRole("button", { name: "Sign out Slack" }));
+    await vi.waitFor(() => expect(toast.success).toHaveBeenCalledWith("Slack disconnected"));
+  });
+
   it("says when an app registered itself and has no address", async () => {
     serve([session({ kind: "dcr", host: "" })]);
 

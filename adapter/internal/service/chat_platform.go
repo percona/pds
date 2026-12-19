@@ -20,6 +20,15 @@ type ChatPlatform interface {
 	// Decode turns an authenticated body into a ChatDelivery. A body it cannot
 	// read wraps ErrChatRefused.
 	Decode(contentType string, body []byte) (ChatDelivery, error)
+	// Person says who a chat account is, as the platform knows them.
+	Person(ctx context.Context, workspaceID, userID string) (ChatPerson, error)
+	// OfferConnect shows a person text with a Connect button for link, or, where
+	// the platform cannot show one, a message only they see that carries it.
+	OfferConnect(ctx context.Context, to ChatTarget, text, link string) error
+	// Say posts one message where the person asked.
+	Say(ctx context.Context, to ChatTarget, text string) error
+	// ShowHome replaces the person's home view of the app.
+	ShowHome(ctx context.Context, workspaceID, userID string, home ChatHome) error
 	// Post puts a message in a channel and returns the reference to edit and
 	// reply to it by. Previews are off and the text is never read for mentions
 	// or links.
@@ -28,6 +37,38 @@ type ChatPlatform interface {
 	Update(ctx context.Context, token, channel, ref string, message ChatCard) error
 	// Reply adds a line of text in the thread of a message.
 	Reply(ctx context.Context, token, channel, ref, text string) error
+}
+
+// ChatTarget is where a message goes: to one person, in the conversation they
+// started.
+type ChatTarget struct {
+	WorkspaceID string
+	UserID      string
+	Channel     string
+	// Thread is the conversation the message belongs to, empty for none.
+	Thread string
+}
+
+// ChatPerson is a chat account as the platform describes it.
+type ChatPerson struct {
+	DisplayName string
+	// Email is empty when the platform does not tell it.
+	Email string
+	// Member is true for a full member of the workspace, and false for a guest,
+	// an external user from another workspace, a bot or a deleted account.
+	Member bool
+}
+
+// ChatHome is what the app's home view shows a person.
+type ChatHome struct {
+	Linked   bool
+	Username string
+	Team     string
+	// ConnectURL opens the consent page, set for a person who is not linked and
+	// may link.
+	ConnectURL string
+	// Notice is a sentence about why the person cannot link or must link again.
+	Notice string
 }
 
 // ChatCard is a message in the words every platform shares: a heading, a
@@ -58,6 +99,15 @@ type ChatEventKind string
 // ChatEventUninstalled means the platform withdrew the app from a workspace.
 const ChatEventUninstalled ChatEventKind = "uninstalled"
 
+// What a person does in the app: write to it, open its home view, press
+// Disconnect there, or leave the workspace.
+const (
+	ChatEventMessage    ChatEventKind = "message"
+	ChatEventHomeOpened ChatEventKind = "home_opened"
+	ChatEventDisconnect ChatEventKind = "disconnect"
+	ChatEventUserLeft   ChatEventKind = "user_left"
+)
+
 // ChatDelivery is one authenticated request, normalized by the platform.
 type ChatDelivery struct {
 	// Challenge is set for the platform's check of the endpoint, and is the
@@ -71,6 +121,11 @@ type ChatDelivery struct {
 	EventID string
 	// Event is empty for a delivery the core takes no action on.
 	Event ChatEventKind
+	// UserID is the chat account the event is about, and Channel and Thread are
+	// where it happened. Thread is the conversation a message belongs to.
+	UserID  string
+	Channel string
+	Thread  string
 }
 
 // ErrChatRefused means a request failed a check. It carries no detail a caller

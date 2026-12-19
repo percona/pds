@@ -13,6 +13,11 @@ import (
 )
 
 type slackManifest struct {
+	Features struct {
+		AppHome struct {
+			HomeTab bool `json:"home_tab_enabled"`
+		} `json:"app_home"`
+	} `json:"features"`
 	OAuth struct {
 		RedirectURLs []string `json:"redirect_urls"`
 		Scopes       struct {
@@ -21,7 +26,8 @@ type slackManifest struct {
 	} `json:"oauth_config"`
 	Settings struct {
 		Events struct {
-			RequestURL string `json:"request_url"`
+			RequestURL string   `json:"request_url"`
+			BotEvents  []string `json:"bot_events"`
 		} `json:"event_subscriptions"`
 		Interactivity struct {
 			RequestURL string `json:"request_url"`
@@ -40,6 +46,10 @@ func TestTheShippedAppManifestMatchesWhatTheInstallAsksFor(t *testing.T) {
 	assert.Equal(t, []string{placeholder + service.SlackCallbackPath}, manifest.OAuth.RedirectURLs)
 	assert.ElementsMatch(t, service.SlackScopes(), manifest.OAuth.Scopes.Bot)
 	assert.True(t, manifest.Settings.TokenRotation, "token rotation is on")
+	assert.True(t, manifest.Features.AppHome.HomeTab, "App Home shows who the person is connected as")
+	assert.ElementsMatch(t, []string{
+		"message.im", "app_home_opened", "user_change", "app_uninstalled", "tokens_revoked",
+	}, manifest.Settings.Events.BotEvents)
 
 	prefix := placeholder + "/api/slack/"
 	assert.True(t, strings.HasPrefix(manifest.Settings.Events.RequestURL, prefix))

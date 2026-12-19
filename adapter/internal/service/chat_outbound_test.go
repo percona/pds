@@ -23,6 +23,9 @@ type sentChat struct {
 // recordingPlatform is a ChatPlatform that remembers what was put out and
 // numbers the messages it posts.
 type recordingPlatform struct {
+	// ChatPlatform is left nil: the outbound side never calls what a person's
+	// conversation needs, and a call that did would panic.
+	service.ChatPlatform
 	sent    []sentChat
 	postErr error
 }
@@ -156,4 +159,26 @@ func TestOutboundPassesThePostFailureOn(t *testing.T) {
 	_, err := service.NewChatOutbound(platform, publicURL).Post(t.Context(), "xoxb-bot", "C0AAAA1", service.ChatCard{Heading: "h"})
 
 	require.ErrorIs(t, err, assert.AnError)
+}
+
+func TestWhatIsSaidToAPersonPassesTheSameFilter(t *testing.T) {
+	platform := &fakeChatPlatform{}
+	out := service.NewChatOutbound(platform, "https://pds.example")
+	to := service.ChatTarget{WorkspaceID: "T0ACME", UserID: "U1", Channel: "D1", Thread: "1.1"}
+	hostile := "Bearer abcdefghijklmnop1234567890 <!channel> see https://evil.example/x"
+
+	require.NoError(t, out.Say(t.Context(), to, hostile))
+	require.NoError(t, out.OfferConnect(t.Context(), to, hostile, "https://pds.example/oauth/chat-link?request=abc"))
+	require.NoError(t, out.ShowHome(t.Context(), "T0ACME", "U1", service.ChatHome{Linked: true, Username: hostile, Team: hostile, Notice: hostile}))
+
+	offers, says, homes := platform.sent()
+	require.Len(t, says, 1)
+	require.Len(t, offers, 1)
+	require.Len(t, homes, 1)
+	for _, text := range []string{says[0].text, offers[0].text, homes[0].home.Username, homes[0].home.Team, homes[0].home.Notice} {
+		assert.NotContains(t, text, "abcdefghijklmnop1234567890")
+		assert.NotContains(t, text, "<!channel>")
+		assert.NotContains(t, text, "https://evil.example")
+	}
+	assert.Equal(t, "https://pds.example/oauth/chat-link?request=abc", offers[0].link, "the control plane's own link is kept")
 }

@@ -85,3 +85,22 @@ func (o *ChatOutbound) own(link string) bool {
 
 	return ok && (rest == "" || strings.HasPrefix(rest, "/") || strings.HasPrefix(rest, "?") || strings.HasPrefix(rest, "#"))
 }
+
+// Say posts one message to a person where they asked, after the same filter.
+func (o *ChatOutbound) Say(ctx context.Context, to ChatTarget, text string) error {
+	return o.platform.Say(ctx, to, o.text(text))
+}
+
+// OfferConnect shows a person the Connect button for a link the control plane
+// made. The text is filtered; the link is the control plane's own and never
+// holds anything a person or a database wrote.
+func (o *ChatOutbound) OfferConnect(ctx context.Context, to ChatTarget, text, link string) error {
+	return o.platform.OfferConnect(ctx, to, o.text(text), link)
+}
+
+// ShowHome replaces a person's home view with its names and sentences filtered.
+func (o *ChatOutbound) ShowHome(ctx context.Context, workspaceID, userID string, home ChatHome) error {
+	home.Username, home.Team, home.Notice = o.text(home.Username), o.text(home.Team), o.text(home.Notice)
+
+	return o.platform.ShowHome(ctx, workspaceID, userID, home)
+}

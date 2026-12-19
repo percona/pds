@@ -70,7 +70,7 @@ func (m worldMembers) Members(_ context.Context, organization uint) ([]store.Mem
 	return m[organization], nil
 }
 
-func newConsentWorld(t *testing.T, flags map[string]bool) *consentWorld {
+func newConsentWorld(t *testing.T, flags map[string]bool, extra ...service.OAuthOption) *consentWorld {
 	t.Helper()
 
 	rows := newMemoryIdentityStore()
@@ -86,7 +86,7 @@ func newConsentWorld(t *testing.T, flags map[string]bool) *consentWorld {
 	}
 	for name, at := range map[string]store.Placement{
 		"root": {UserID: 1, OrganizationID: 1, OrganizationName: "acme", Role: store.RoleAdmin, TeamID: 1, TeamName: "default"},
-		"ann":  {UserID: 2, OrganizationID: 1, OrganizationName: "acme", Role: store.RoleUser, TeamID: 1, TeamName: "default"},
+		"ann":  {UserID: 2, Email: "ann@example.com", OrganizationID: 1, OrganizationName: "acme", Role: store.RoleUser, TeamID: 1, TeamName: "default"},
 		"bob":  {UserID: 3, OrganizationID: 1, OrganizationName: "acme", Role: store.RoleUser, TeamID: 2, TeamName: "payments"},
 		"gus":  {UserID: 4, OrganizationID: 2, OrganizationName: "globex", Role: store.RoleAdmin, TeamID: 3, TeamName: "default"},
 	} {
@@ -111,7 +111,7 @@ func newConsentWorld(t *testing.T, flags map[string]bool) *consentWorld {
 		2: {{UserID: 4, Name: "Gus Dee", Role: store.RoleAdmin}, {UserID: 2, Name: "Ann Lee", Role: store.RoleAdmin}},
 	}
 	w.svc = service.NewOAuth(w.mem, identity, limits, w.docs, oauthTestIssuer,
-		service.WithOAuthMembers(members), service.WithOAuthRecorder(w.events))
+		append([]service.OAuthOption{service.WithOAuthMembers(members), service.WithOAuthRecorder(w.events)}, extra...)...)
 	w.srv = api.NewServer(api.Deps{
 		Config:   testConfig(),
 		Logger:   log.New(io.Discard, log.FormatJSON, slog.LevelDebug),

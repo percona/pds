@@ -63,8 +63,11 @@ const (
 // slackScopes are the bot scopes the app asks for. chat:write.public is left
 // out on purpose: the app has to be invited to a channel before it can post.
 // channels:read and groups:read let the console list the channels it was
-// invited to.
-var slackScopes = []string{"chat:write", "im:history", "users:read.email", "channels:read", "groups:read"}
+// invited to. users:read and users:read.email tell who a person is, so an
+// account can be linked to a PDS User.
+var slackScopes = []string{
+	"chat:write", "im:history", "users:read", "users:read.email", "channels:read", "groups:read",
+}
 
 // SlackScopes returns the bot scopes an install asks for.
 func SlackScopes() []string { return slices.Clone(slackScopes) }
@@ -140,6 +143,7 @@ type SlackConnection struct {
 	recorder   ActivityRecorder
 	logger     *slog.Logger
 	teams      SlackTeams
+	sessions   SlackSessions
 	// locks holds one mutex per workspace, so a refresh or a cleanup never runs
 	// twice at once for the same connection.
 	locks sync.Map
@@ -151,6 +155,17 @@ type SlackOption func(*SlackConnection)
 // WithSlackRecorder wires the activity log.
 func WithSlackRecorder(recorder ActivityRecorder) SlackOption {
 	return func(c *SlackConnection) { c.recorder = recorder }
+}
+
+// SlackSessions holds the sessions of people who linked their Slack account.
+type SlackSessions interface {
+	DeleteChatSessions(ctx context.Context, organization uint) error
+}
+
+// WithSlackSessions lets a disconnect or an uninstall end every Slack session
+// of the Organization.
+func WithSlackSessions(sessions SlackSessions) SlackOption {
+	return func(c *SlackConnection) { c.sessions = sessions }
 }
 
 // WithSlackTeams lets work that starts in Slack act in an Organization.
@@ -408,6 +423,11 @@ func (c *SlackConnection) Disconnect(ctx context.Context) error {
 // actor is empty for an admin's request and ActorSystem for Slack's own
 // notice.
 func (c *SlackConnection) remove(ctx context.Context, organization uint, workspaceName, actor string) error {
+	if c.sessions != nil {
+		if err := c.sessions.DeleteChatSessions(ctx, organization); err != nil {
+			return fmt.Errorf("delete the Slack sessions: %w", err)
+		}
+	}
 	if err := c.secrets.DeleteSecret(ctx, c.opts.Namespace, c.opts.SecretName); err != nil {
 		return fmt.Errorf("delete the Slack connection: %w", err)
 	}

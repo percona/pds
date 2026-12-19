@@ -44,6 +44,10 @@ _Avoid_: Integration, bot, Slack app install
 A messaging service people talk to PDS in, such as Slack. The core of the chat integration speaks to it through one interface that decides whether an inbound request is really the platform's and says what it contains. Slack is the only one.
 _Avoid_: Messenger, channel, bot framework
 
+**Chat identity**:
+A person's account on a chat platform in one workspace: the workspace id and the platform's user id. A person links it once, through the consent page, to a PDS User; the link is an agent session with client kind `slack` and no tokens, found by the chat identity on every message. One chat identity links one User and one User links one chat identity.
+_Avoid_: Slack login, bot user, handle
+
 **Allowed regions**:
 The AWS regions a cloud connection lets the control plane act in, either a chosen list or all regions. Never empty.
 _Avoid_: Region limit, region scope
