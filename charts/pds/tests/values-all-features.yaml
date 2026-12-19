@@ -46,6 +46,9 @@ adapter:
   features:
     chat: false
     assistant: false
+    slack: true
+  slack:
+    existingSecret: pds-slack
   logLevel: debug
   everestURL: http://everest.everest-system.svc.cluster.local:8080
   everestBackupStorage: backups

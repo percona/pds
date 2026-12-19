@@ -1279,12 +1279,29 @@ spec:
               value: "oci://ghcr.io/example/charts"
             - name: HUB_MANAGED_OUTGOING_CIDRS
               value: "203.0.113.7/32,198.51.100.0/24"
+            - name: SLACK_CLIENT_ID
+              valueFrom:
+                secretKeyRef:
+                  name: pds-slack
+                  key: SLACK_CLIENT_ID
+            - name: SLACK_CLIENT_SECRET
+              valueFrom:
+                secretKeyRef:
+                  name: pds-slack
+                  key: SLACK_CLIENT_SECRET
+            - name: SLACK_SIGNING_SECRET
+              valueFrom:
+                secretKeyRef:
+                  name: pds-slack
+                  key: SLACK_SIGNING_SECRET
             - name: ADAPTER_FEATURE_ACTIVITY
               value: "true"
             - name: ADAPTER_FEATURE_ASSISTANT
               value: "false"
             - name: ADAPTER_FEATURE_CHAT
               value: "false"
+            - name: ADAPTER_FEATURE_SLACK
+              value: "true"
           livenessProbe:
             httpGet:
               path: /healthz

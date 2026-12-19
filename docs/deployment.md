@@ -732,6 +732,50 @@ If discovery fails at start, the adapter logs
 and the error, and keeps serving the password login. Fix the issuer and
 restart the adapter.
 
+## Slack
+
+An Organization admin connects the Organization's Slack workspace from the
+console's Slack page with Add to Slack. The Percona-hosted control plane keeps
+Slack off; a self-hosted one needs its own Slack app. The page says why Add to
+Slack is missing: no Slack app is configured, or the `slack` surface is off.
+
+The control plane's public address (`adapter.hub.publicURL`) must be reachable
+from the internet, because Slack calls `/api/slack/events`,
+`/api/slack/interactions` and `/api/slack/oauth/callback` on it. Whatever sits in
+front of the UI forwards `/api/` already.
+
+1. Create the app from `deploy/slack/app-manifest.yaml`. Replace every
+   `PDS_PUBLIC_URL` with `adapter.hub.publicURL` (no trailing slash), then paste
+   the file into Slack under Create New App, From a manifest. The manifest asks
+   for the `chat:write`, `im:history` and `users:read.email` bot scopes and turns
+   token rotation on. It does not ask for `chat:write.public`, so the app must be
+   invited to a channel before it can post there.
+2. Put the app's three values in a Secret that you manage, from Basic Information
+   in Slack, and point the chart at it:
+
+   ```bash
+   kubectl -n everest-system create secret generic pds-slack \
+     --from-literal=SLACK_CLIENT_ID=<client id> \
+     --from-literal=SLACK_CLIENT_SECRET=<client secret> \
+     --from-literal=SLACK_SIGNING_SECRET=<signing secret>
+   helm upgrade --install pds charts/pds --reuse-values \
+     --set adapter.slack.existingSecret=pds-slack
+   ```
+
+   On a host without the chart, set the same three names as environment
+   variables.
+3. Turn the surface on with `adapter.features.slack=true`
+   (`ADAPTER_FEATURE_SLACK=true`). It is the one surface that is off by default.
+
+Add to Slack is then offered to Organization admins. The attempt is good for ten
+minutes and one use, and finishes only for the same admin, in the same session,
+still an admin. One workspace connects to one Organization: a second
+Organization installing into a connected workspace is refused until the first
+disconnects. Disconnect on the Slack page revokes the bot token with Slack, then
+deletes the connection and records one entry in Activity. The bot token and
+refresh token are sealed with `STATE_ENCRYPTION_KEY` like every other stored
+credential, and never reach logs, errors, responses or Activity.
+
 ## Landing page
 
 The console lives under `/app/` in every install. With the landing page on, as
