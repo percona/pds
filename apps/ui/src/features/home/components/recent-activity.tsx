@@ -93,6 +93,7 @@ const pastTense: Record<string, string> = {
   "agent.revoke": "signed out",
   "slack.connect": "connected",
   "slack.disconnect": "disconnected",
+  "slack.broken": "lost the connection to",
   "invitation.create": "invited",
   "invitation.resend": "resent the invite to",
   "invitation.revoke": "revoked the invite to",

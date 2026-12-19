@@ -172,4 +172,28 @@ describe("SlackConnection", () => {
 
     expect(await screen.findByText("The Slack connection could not be read.")).toBeVisible();
   });
+
+  it("tells an admin Slack stopped responding and reconnects the same workspace", async () => {
+    const user = userEvent.setup();
+    stubSlack({ ...connected, broken: true });
+    renderWithProviders(<SlackConnection />);
+
+    const alert = await screen.findByRole("alert");
+    expect(alert).toHaveTextContent("Slack stopped responding to PDS. Reconnect Slack.");
+    expect(screen.getByText("Acme Corp")).toBeInTheDocument();
+    await user.click(within(alert).getByRole("button", { name: "Reconnect" }));
+
+    await waitFor(() =>
+      expect(visit).toHaveBeenCalledWith("https://slack.com/oauth/v2/authorize?state=s"),
+    );
+  });
+
+  it("shows no banner while the connection works", async () => {
+    stubSlack(connected);
+    renderWithProviders(<SlackConnection />);
+
+    await screen.findByText("Acme Corp");
+
+    expect(screen.queryByRole("button", { name: "Reconnect" })).not.toBeInTheDocument();
+  });
 });
