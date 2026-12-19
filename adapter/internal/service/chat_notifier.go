@@ -177,6 +177,7 @@ type teamPass struct {
 	team    auth.Team
 	token   string
 	records map[string]store.ChatNotification
+	bursts  burstPass
 }
 
 func recordKey(kind, fingerprint string) string { return kind + "\x00" + fingerprint }
@@ -216,6 +217,7 @@ func (n *ChatNotifier) notifyTeam(ctx context.Context, mapping store.ChannelMapp
 	pass.reporting(report)
 	pass.alerts(report)
 	pass.restores(snapshot.FailedRestores)
+	pass.flushGroups()
 }
 
 func (p *teamPass) enabled(event string) bool { return slices.Contains(p.mapping.EventTypes, event) }
@@ -246,9 +248,11 @@ func (p *teamPass) reporting(report *AlertReport) {
 }
 
 // alerts posts alerts that started, reopens or resolves the ones that changed,
-// and leaves alone any whose environment cannot say.
+// and leaves alone any whose environment cannot say. Alerts held in a grouped
+// message change it, and it is edited once at the end of the pass.
 func (p *teamPass) alerts(report *AlertReport) {
 	firing := map[string]bool{}
+	var fresh []Alert
 	for _, alert := range report.Alerts {
 		firing[alert.ID] = true
 		event := alertEvent(alert)
@@ -259,15 +263,19 @@ func (p *teamPass) alerts(report *AlertReport) {
 		row, held := p.records[recordKey(store.NotificationAlert, alert.ID)]
 		switch {
 		case !held:
-			p.post(p.alertRow(store.ChatNotification{}, alert), p.alertCard(p.alertRow(store.ChatNotification{}, alert)))
+			fresh = append(fresh, alert)
 		case row.State == store.NotificationResolved && row.ResolvedAt != nil && p.now().Sub(*row.ResolvedAt) <= notifierReopenWindow:
 			row.State, row.ResolvedAt = store.NotificationFiring, nil
-			p.edit(row, p.alertCard(row))
+			if row.BurstGroup != "" {
+				p.changeGroupMember(row)
+			} else {
+				p.edit(row, p.alertCard(row))
+			}
 		case row.State == store.NotificationResolved:
-			fresh := p.alertRow(row, alert)
-			p.post(fresh, p.alertCard(fresh))
+			fresh = append(fresh, alert)
 		}
 	}
+	p.startAlerts(fresh)
 
 	states := map[string]string{}
 	for _, env := range report.Environments {
@@ -287,6 +295,11 @@ func (p *teamPass) alerts(report *AlertReport) {
 
 		now := p.now().UTC()
 		row.State, row.ResolvedAt = store.NotificationResolved, &now
+		if row.BurstGroup != "" {
+			p.changeGroupMember(row)
+
+			continue
+		}
 		if p.edit(row, p.alertCard(row)) {
 			p.reply(row, fmt.Sprintf("Resolved after %d min.", resolvedMinutes(row)))
 		}
@@ -330,12 +343,21 @@ func (p *teamPass) post(row store.ChatNotification, card ChatCard) {
 // edit replaces a message and keeps the new state of its record. It reports
 // whether Slack took the edit, and keeps the old state when it did not.
 func (p *teamPass) edit(row store.ChatNotification, card ChatCard) bool {
+	if !p.update(row, card) {
+		return false
+	}
+	p.save(row)
+
+	return true
+}
+
+// update replaces the message a record points at, without touching the record.
+func (p *teamPass) update(row store.ChatNotification, card ChatCard) bool {
 	if err := p.deps.Out.Update(p.ctx, p.token, row.ChannelRef, row.MessageRef, card); err != nil {
 		p.failed("edit", row, err)
 
 		return false
 	}
-	p.save(row)
 
 	return true
 }
@@ -369,7 +391,7 @@ func (p *teamPass) alertRow(row store.ChatNotification, alert Alert) store.ChatN
 	row.Rule, row.Severity, row.Title, row.Summary = alert.Rule, alert.Severity, ruleTitle(alert.Rule), alert.Summary
 	row.Database = alert.Labels["cluster"]
 	row.ActionLabel, row.ActionPath = alert.Action.Label, actionPath(alert)
-	row.StartedAt, row.ResolvedAt = alert.StartsAt.UTC(), nil
+	row.StartedAt, row.ResolvedAt, row.BurstGroup = alert.StartsAt.UTC(), nil, ""
 
 	return row
 }
