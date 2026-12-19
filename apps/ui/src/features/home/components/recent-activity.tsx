@@ -91,6 +91,8 @@ const pastTense: Record<string, string> = {
   "monitoring.password-read": "copied the monitoring password of",
   "database.credential-read": "read the connection string of",
   "agent.revoke": "signed out",
+  "slack.connect": "connected",
+  "slack.disconnect": "disconnected",
   "invitation.create": "invited",
   "invitation.resend": "resent the invite to",
   "invitation.revoke": "revoked the invite to",

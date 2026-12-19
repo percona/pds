@@ -49,14 +49,15 @@ describe("flag names", () => {
       "metrics",
       "activity",
       "mcp",
+      "slack",
     ]);
   });
 
-  it("defaults every surface on", () => {
+  it("defaults every surface on except Slack", () => {
     const flags = allFeaturesOn();
 
     for (const name of featureFlagNames) {
-      expect(flags[name]).toBe(true);
+      expect(flags[name]).toBe(name !== "slack");
     }
   });
 });

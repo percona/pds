@@ -33,6 +33,7 @@ func TestNamesCoverEverySurface(t *testing.T) {
 		features.Metrics,
 		features.Activity,
 		features.MCP,
+		features.Slack,
 	}
 
 	assert.Equal(t, want, features.Names())
@@ -86,12 +87,23 @@ func TestNamesAreStableAcrossCalls(t *testing.T) {
 	assert.Equal(t, features.Databases, features.Names()[0])
 }
 
-func TestDefaultsLeaveEverySurfaceOn(t *testing.T) {
+func TestDefaultsLeaveEverySurfaceOnButSlack(t *testing.T) {
 	set := newSet(t, nil)
 
 	for _, name := range features.Names() {
+		if name == features.Slack {
+			continue
+		}
 		assert.True(t, set.Enabled(context.Background(), name), "%s should default on", name)
 	}
+}
+
+func TestSlackIsOffByDefaultAndOnWhenConfigured(t *testing.T) {
+	ctx := context.Background()
+
+	assert.False(t, newSet(t, nil).Enabled(ctx, features.Slack))
+	assert.True(t, newSet(t, map[string]bool{features.Slack: true}).Enabled(ctx, features.Slack))
+	assert.False(t, newSet(t, nil).Resolve(ctx)[features.Slack])
 }
 
 func TestUnknownFlagIsOn(t *testing.T) {

@@ -1,0 +1,100 @@
+package api
+
+import (
+	"errors"
+	"net/http"
+
+	"github.com/percona/pds/adapter/internal/features"
+	"github.com/percona/pds/adapter/internal/service"
+)
+
+// slackPage is the console page the callback sends the browser back to. The
+// result rides in the query as a code, and the page owns the sentences.
+const slackPage = "/app/slack"
+
+// Results the callback reports to the Slack connection page.
+const (
+	slackConnected = "connected"
+	slackNotSaved  = "not_saved"
+	slackTaken     = "taken"
+)
+
+// handleSlackStatus reports whether Slack can be connected and whether it is.
+// It answers whatever the flag is, so the page can say why Add to Slack is not
+// offered instead of reading a refusal. A turned off flag hides a connection
+// along with the button.
+func (s *Server) handleSlackStatus(w http.ResponseWriter, r *http.Request) {
+	status, err := s.slack.Status(r.Context())
+	if err != nil {
+		Respond(w, r, nil, Internal("The Slack connection could not be read.", err))
+
+		return
+	}
+	if status.Available && !s.features.Enabled(r.Context(), features.Slack) {
+		status = service.SlackStatus{Reason: service.SlackTurnedOff}
+	}
+
+	Respond(w, r, status, nil)
+}
+
+// handleSlackInstall starts Add to Slack and answers where to send the
+// browser. It is a POST so a link on another site cannot start one.
+func (s *Server) handleSlackInstall(w http.ResponseWriter, r *http.Request) {
+	to, err := s.slack.StartInstall(r.Context(), sessionCookie(r))
+	if err != nil {
+		Respond(w, r, nil, slackError(err))
+
+		return
+	}
+
+	Respond(w, r, map[string]string{"url": to}, nil)
+}
+
+// handleSlackCallback finishes Add to Slack. The browser is mid navigation, so
+// every outcome goes back to the console page with a code, never to a JSON
+// body.
+func (s *Server) handleSlackCallback(w http.ResponseWriter, r *http.Request) {
+	query := r.URL.Query()
+
+	result := slackConnected
+	if query.Get("error") != "" {
+		result = slackNotSaved
+	} else if err := s.slack.CompleteInstall(r.Context(), sessionCookie(r), query.Get("state"), query.Get("code")); err != nil {
+		result = slackNotSaved
+		switch {
+		case errors.Is(err, service.ErrSlackWorkspaceTaken):
+			result = slackTaken
+		case errors.Is(err, service.ErrSlackNotSaved), errors.Is(err, service.ErrSlackAlreadyConnected):
+		default:
+			s.logger.ErrorContext(r.Context(), "slack install could not be saved", "err", err)
+		}
+	}
+
+	http.Redirect(w, r, slackPage+"?slack="+result, http.StatusFound)
+}
+
+// handleSlackDisconnect revokes the token with Slack and removes the connection.
+func (s *Server) handleSlackDisconnect(w http.ResponseWriter, r *http.Request) {
+	if err := s.slack.Disconnect(r.Context()); err != nil {
+		Respond(w, r, nil, slackError(err))
+
+		return
+	}
+
+	Respond(w, r, nil, nil)
+}
+
+func slackError(err error) error {
+	switch {
+	case errors.Is(err, service.ErrSlackUnavailable):
+		return NotImplemented("Slack is not available on this control plane.")
+	case errors.Is(err, service.ErrSlackForbidden):
+		return Forbidden("Only an organization admin can do that.")
+	case errors.Is(err, service.ErrSlackNotConnected):
+		return NotFound("This organization has no Slack connection.")
+	case errors.Is(err, service.ErrSlackRevoke):
+		return Downstream("Slack did not revoke the connection. Try again in a moment.", err)
+	default:
+		return Internal("The Slack connection could not be changed.", err)
+	}
+}

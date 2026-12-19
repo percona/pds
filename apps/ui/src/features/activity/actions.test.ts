@@ -14,6 +14,8 @@ describe("describeAction", () => {
       "connection.delete",
       "monitoring.password-read",
       "database.credential-read",
+      "slack.connect",
+      "slack.disconnect",
       "invitation.create",
       "support_access.open",
     ].map((action) => describeAction(action).label);
@@ -29,6 +31,8 @@ describe("describeAction", () => {
       "Remove connection",
       "Copy monitoring password",
       "Read connection string",
+      "Connect Slack",
+      "Disconnect Slack",
       "Invite person",
       "Open support access",
     ]);

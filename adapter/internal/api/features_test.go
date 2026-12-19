@@ -78,6 +78,7 @@ var gatedRoutes = []oneRoute{
 	{features.Assistant, http.MethodGet, "/api/assistant/models"},
 	{features.Metrics, http.MethodGet, "/api/databases/spoke-a/pds.db/metrics"},
 	{features.Activity, http.MethodGet, "/api/activity"},
+	{features.Slack, http.MethodPost, "/api/slack/install"},
 }
 
 func TestDatabaseAlertsRouteRefusesAnIdWithoutAnEnvironment(t *testing.T) {
@@ -214,7 +215,7 @@ func TestSurfaceOffAnswersNotImplemented(t *testing.T) {
 }
 
 func TestEverySurfaceOnLeavesTheRoutesReachable(t *testing.T) {
-	srv := newFeatureServer(t, nil)
+	srv := newFeatureServer(t, map[string]bool{features.Slack: true})
 
 	for _, route := range gatedRoutes {
 		t.Run(route.flag, func(t *testing.T) {
@@ -322,7 +323,7 @@ func TestFeatureRouteOmitsARetiredName(t *testing.T) {
 	assert.Len(t, flags, len(features.Names()))
 }
 
-func TestFeatureRoutePublishesEveryNameOnByDefault(t *testing.T) {
+func TestFeatureRoutePublishesEveryNameOnByDefaultExceptSlack(t *testing.T) {
 	srv := newFeatureServer(t, nil)
 
 	rec := do(t, srv, http.MethodGet, "/api/features", nil)
@@ -331,7 +332,7 @@ func TestFeatureRoutePublishesEveryNameOnByDefault(t *testing.T) {
 	flags := decodeBody(t, rec)["flags"].(map[string]any)
 
 	for _, name := range features.Names() {
-		assert.Equal(t, true, flags[name], "%s should default on", name)
+		assert.Equal(t, name != features.Slack, flags[name], "%s default", name)
 	}
 }
 

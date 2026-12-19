@@ -27,6 +27,7 @@ import (
 	"github.com/percona/pds/adapter/internal/client/mongo"
 	"github.com/percona/pds/adapter/internal/client/pmm"
 	"github.com/percona/pds/adapter/internal/client/ses"
+	slackclient "github.com/percona/pds/adapter/internal/client/slack"
 	"github.com/percona/pds/adapter/internal/client/tailnet"
 	"github.com/percona/pds/adapter/internal/config"
 	"github.com/percona/pds/adapter/internal/engine"
@@ -216,6 +217,7 @@ func run() error {
 		Metrics:             metrics,
 		Support:             support,
 		Connections:         connections,
+		Slack:               newSlackConnection(cfg, db, state, activity, logger),
 		CloudConnections:    cloudConnections,
 		ManagedEnvironments: managedEnvironments,
 		Managed:             managedManager,
@@ -1285,6 +1287,33 @@ func newKubeClient(logger *slog.Logger) *kube.Client {
 	return client
 }
 
+// newVault seals credentials in the adapter database under the Organization of
+// the request's Team.
+func newVault(state *store.Lazy) *service.Vault {
+	return service.NewVault(func(ctx context.Context) service.ConnectionState {
+		team, _ := auth.TeamFromContext(ctx)
+		if resolved := state.For(team).State(); resolved != nil {
+			return resolved
+		}
+
+		return nil
+	})
+}
+
+// newSlackConnection connects an Organization's Slack workspace. Without a
+// database, or without all three of the deployment's Slack app values, it
+// reads as a control plane with no Slack app.
+func newSlackConnection(cfg config.Config, db *store.Starter, state *store.Lazy, activity *service.Activity, logger *slog.Logger) *service.SlackConnection {
+	if db == nil || state == nil || !cfg.SlackConfigured() {
+		return nil
+	}
+
+	return service.NewSlackConnection(newVault(state), db.Slack(), slackclient.New(slackclient.Options{}), service.SlackOptions{
+		ClientID: cfg.SlackClientID, ClientSecret: cfg.SlackClientSecret, PublicURL: cfg.HubPublicURL,
+		Namespace: cfg.ConnectionsNamespace(),
+	}, service.WithSlackRecorder(activity), service.WithSlackLogger(logger))
+}
+
 // newConnectionsService stores UI-pasted ServiceNow and Anthropic credentials.
 // A nil store falls back to env for GET and refuses PUT.
 func newConnectionsService(
@@ -1301,14 +1330,7 @@ func newConnectionsService(
 	// With a database the credentials live in rows, sealed. Without one they
 	// stay in the Secrets they have always been in.
 	if state != nil {
-		secrets = service.NewVault(func(ctx context.Context) service.ConnectionState {
-			team, _ := auth.TeamFromContext(ctx)
-			if resolved := state.For(team).State(); resolved != nil {
-				return resolved
-			}
-
-			return nil
-		})
+		secrets = newVault(state)
 	}
 
 	return service.NewConnections(secrets, service.ConnectionsOptions{

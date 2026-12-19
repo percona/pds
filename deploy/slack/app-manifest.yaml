@@ -1,0 +1,37 @@
+# The Slack app for a self-hosted control plane. Replace every PDS_PUBLIC_URL
+# with the control plane's public address, the value of HUB_PUBLIC_URL with no
+# trailing slash, before you paste this into Slack's "Create app from a
+# manifest". The paths sit under /api/slack/ and the control plane serves them
+# without a Slack session, so the address must be reachable from the internet.
+display_information:
+  name: PDS
+  description: Ask about your databases and approve changes from Slack.
+features:
+  bot_user:
+    display_name: PDS
+    always_online: false
+  app_home:
+    home_tab_enabled: false
+    messages_tab_enabled: true
+    messages_tab_read_only_enabled: false
+oauth_config:
+  redirect_urls:
+    - PDS_PUBLIC_URL/api/slack/oauth/callback
+  scopes:
+    bot:
+      - chat:write
+      - im:history
+      - users:read.email
+settings:
+  event_subscriptions:
+    request_url: PDS_PUBLIC_URL/api/slack/events
+    bot_events:
+      - message.im
+      - app_uninstalled
+      - tokens_revoked
+  interactivity:
+    is_enabled: true
+    request_url: PDS_PUBLIC_URL/api/slack/interactions
+  org_deploy_enabled: false
+  socket_mode_enabled: false
+  token_rotation_enabled: true

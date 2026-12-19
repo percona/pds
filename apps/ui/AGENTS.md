@@ -103,7 +103,7 @@ a skipped or focused test.
 - The sidebar starts with Environments, then Chats, AI agents, Activity and Support.
   Under the logo sits the organization switcher: a dialog for an admin or a
   person in several organizations, a static label for anybody else. An admin
-  also gets an Organization group, which holds Teams, Users and Settings.
+  also gets an Organization group, which holds Teams, Users, Slack and Settings.
 - Signed out, the card offers Google and GitHub first with the password form
   behind a disclosure, and signing up asks only for the organization name.
 - The consent page (`/authorize-agent?request=<token>`) is a card outside the app shell. It names

@@ -1,0 +1,175 @@
+// Package slack is the adapter's one connection to the Slack Web API: the
+// install exchange and token revocation. Every error it returns is safe to
+// log: it names Slack's error code or the HTTP status and never a token, a
+// secret or a response body.
+package slack
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"net/http"
+	"net/url"
+	"strings"
+	"time"
+)
+
+// DefaultBaseURL is Slack's API host.
+const DefaultBaseURL = "https://slack.com"
+
+const (
+	requestTimeout = 15 * time.Second
+	// maxBody bounds what is read from Slack.
+	maxBody = 1 << 20
+)
+
+// Options configures a client. HTTP and BaseURL exist so a test reaches a fake.
+type Options struct {
+	BaseURL string
+	HTTP    *http.Client
+}
+
+// Client calls the Slack Web API.
+type Client struct {
+	baseURL string
+	http    *http.Client
+}
+
+// New returns a client.
+func New(opts Options) *Client {
+	base := strings.TrimRight(strings.TrimSpace(opts.BaseURL), "/")
+	if base == "" {
+		base = DefaultBaseURL
+	}
+	httpClient := opts.HTTP
+	if httpClient == nil {
+		httpClient = &http.Client{Timeout: requestTimeout}
+	}
+
+	return &Client{baseURL: base, http: httpClient}
+}
+
+// Install is what Slack hands back for an authorization code.
+type Install struct {
+	BotToken      string
+	RefreshToken  string
+	ExpiresIn     int
+	BotUserID     string
+	AppID         string
+	WorkspaceID   string
+	WorkspaceName string
+}
+
+type accessResponse struct {
+	OK           bool   `json:"ok"`
+	Error        string `json:"error"`
+	AccessToken  string `json:"access_token"`
+	RefreshToken string `json:"refresh_token"`
+	ExpiresIn    int    `json:"expires_in"`
+	BotUserID    string `json:"bot_user_id"`
+	AppID        string `json:"app_id"`
+	Team         struct {
+		ID   string `json:"id"`
+		Name string `json:"name"`
+	} `json:"team"`
+}
+
+// Exchange trades an authorization code for the workspace's bot token. The
+// credentials travel in the form body, never the query.
+func (c *Client) Exchange(ctx context.Context, clientID, clientSecret, code, redirectURI string) (Install, error) {
+	form := url.Values{
+		"client_id":     {clientID},
+		"client_secret": {clientSecret},
+		"code":          {code},
+		"redirect_uri":  {redirectURI},
+	}
+
+	var out accessResponse
+	if err := c.call(ctx, "oauth.v2.access", "", form, &out); err != nil {
+		return Install{}, err
+	}
+	if !out.OK {
+		return Install{}, fmt.Errorf("slack: oauth.v2.access refused: %s", safeCode(out.Error))
+	}
+	if out.AccessToken == "" || out.RefreshToken == "" || out.Team.ID == "" {
+		return Install{}, errors.New("slack: oauth.v2.access answered without a rotating bot token and a workspace")
+	}
+
+	return Install{
+		BotToken: out.AccessToken, RefreshToken: out.RefreshToken, ExpiresIn: out.ExpiresIn,
+		BotUserID: out.BotUserID, AppID: out.AppID, WorkspaceID: out.Team.ID, WorkspaceName: out.Team.Name,
+	}, nil
+}
+
+// Revoke invalidates a bot token with Slack. A token Slack no longer knows is
+// already revoked, which is what the caller wanted.
+func (c *Client) Revoke(ctx context.Context, token string) error {
+	var out struct {
+		OK    bool   `json:"ok"`
+		Error string `json:"error"`
+	}
+	if err := c.call(ctx, "auth.revoke", token, nil, &out); err != nil {
+		return err
+	}
+	if out.OK {
+		return nil
+	}
+	switch out.Error {
+	case "token_revoked", "invalid_auth", "account_inactive":
+		return nil
+	}
+
+	return fmt.Errorf("slack: auth.revoke refused: %s", safeCode(out.Error))
+}
+
+func (c *Client) call(ctx context.Context, method, bearer string, form url.Values, out any) error {
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, c.baseURL+"/api/"+method, strings.NewReader(form.Encode()))
+	if err != nil {
+		return fmt.Errorf("slack: build the %s request: %w", method, err)
+	}
+	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+	if bearer != "" {
+		req.Header.Set("Authorization", "Bearer "+bearer)
+	}
+
+	resp, err := c.http.Do(req)
+	if err != nil {
+		// A transport error can carry the URL but never the form or the header.
+		var transport *url.Error
+		if errors.As(err, &transport) {
+			err = transport.Err
+		}
+
+		return fmt.Errorf("slack: %s did not complete: %w", method, err)
+	}
+	defer func() { _ = resp.Body.Close() }()
+
+	if resp.StatusCode != http.StatusOK {
+		return fmt.Errorf("slack: %s answered %d", method, resp.StatusCode)
+	}
+	if err := json.NewDecoder(io.LimitReader(resp.Body, maxBody)).Decode(out); err != nil {
+		return fmt.Errorf("slack: %s answered something unreadable", method)
+	}
+
+	return nil
+}
+
+// safeCode keeps a Slack error code to the characters a code uses, so nothing
+// else Slack sends reaches a log.
+func safeCode(code string) string {
+	if len(code) > 64 {
+		return "unknown"
+	}
+	for _, r := range code {
+		if (r < 'a' || r > 'z') && r != '_' && (r < '0' || r > '9') {
+			return "unknown"
+		}
+	}
+	if code == "" {
+		return "unknown"
+	}
+
+	return code
+}

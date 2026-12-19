@@ -183,6 +183,13 @@ type Config struct {
 	ServiceNowAPIKey      string
 	ServiceNowClientToken string
 
+	// SlackClientID, SlackClientSecret and SlackSigningSecret are the
+	// deployment's Slack app. They come from a Kubernetes Secret, and Slack is
+	// not offered until all three are set.
+	SlackClientID      string
+	SlackClientSecret  string
+	SlackSigningSecret string
+
 	// PodNamespace is the namespace the adapter pod runs in, where the
 	// connection Secrets live. Empty means EverestNamespace.
 	PodNamespace string
@@ -471,6 +478,9 @@ func Load() (Config, error) {
 		SupportGuideURL:            strings.TrimSpace(lookup("SUPPORT_GUIDE_URL", "")),
 		ServiceNowAPIKey:           lookup("SN_API_KEY", ""),
 		ServiceNowClientToken:      lookup("SN_CLIENT_TOKEN", ""),
+		SlackClientID:              strings.TrimSpace(lookup("SLACK_CLIENT_ID", "")),
+		SlackClientSecret:          strings.TrimSpace(lookup("SLACK_CLIENT_SECRET", "")),
+		SlackSigningSecret:         strings.TrimSpace(lookup("SLACK_SIGNING_SECRET", "")),
 		PodNamespace:               strings.TrimSpace(lookup("POD_NAMESPACE", "")),
 		ServiceNowSecretName:       strings.TrimSpace(lookup("SN_SECRET_NAME", defaultServiceNowSecretName)),
 		AssistantSecretName:        strings.TrimSpace(lookup("ASSISTANT_SECRET_NAME", defaultAssistantSecretName)),
@@ -802,6 +812,11 @@ func loadSupportTailnet() (SupportTailnet, error) {
 	}
 
 	return out, nil
+}
+
+// SlackConfigured reports whether this deployment has a Slack app to install.
+func (c Config) SlackConfigured() bool {
+	return c.SlackClientID != "" && c.SlackClientSecret != "" && c.SlackSigningSecret != ""
 }
 
 // String renders the configuration for startup logs. Secrets are reported as
