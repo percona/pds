@@ -377,6 +377,18 @@ func (c *Chat) replyOnTranscript(ctx context.Context, req ChatRequest, budget *t
 	return reply, nil
 }
 
+// Ready says whether the Anthropic provider can run a turn now, which is
+// whether the Organization has a key. A caller that must not start a turn it
+// cannot answer asks first.
+func (c *Chat) Ready(ctx context.Context) error {
+	if c == nil {
+		return ErrAssistantUnavailable
+	}
+	_, err := c.completerFor(ctx, ProviderAnthropic, claude.DefaultModel, "")
+
+	return err
+}
+
 // anyDone returns a channel that closes when either channel does, and stops
 // watching when ctx ends. A nil channel never fires.
 func anyDone(ctx context.Context, first, second <-chan struct{}) <-chan struct{} {

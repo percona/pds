@@ -38,6 +38,10 @@ type SlackPeople interface {
 	PostMessage(ctx context.Context, token, channel, threadTS string, message slackclient.Message) (string, error)
 	PostEphemeral(ctx context.Context, token, channel, user, thread string, message slackclient.Message) error
 	PublishHome(ctx context.Context, token, userID string, view map[string]any) error
+	SetThreadStatus(ctx context.Context, token, channel, threadTS, status string) error
+	StartStream(ctx context.Context, token, channel, threadTS, workspaceID, userID string) (string, error)
+	AppendStream(ctx context.Context, token, channel, ts, markdown string) error
+	StopStream(ctx context.Context, token, channel, ts string) error
 }
 
 // SlackPlatform is Slack's side of ChatPlatform.
@@ -213,6 +217,7 @@ type slackEnvelope struct {
 		TS          string `json:"ts"`
 		ThreadTS    string `json:"thread_ts"`
 		BotID       string `json:"bot_id"`
+		Text        string `json:"text"`
 		// User is an id for a message and the home view, and the whole account
 		// for a change of account.
 		User json.RawMessage `json:"user"`
@@ -263,8 +268,11 @@ func (p *SlackPlatform) Decode(contentType string, body []byte) (ChatDelivery, e
 				thread := event.ThreadTS
 				if thread == "" {
 					thread = event.TS
+				} else {
+					delivery.ThreadAt = slackTime(thread)
 				}
 				delivery.Event, delivery.UserID, delivery.Channel, delivery.Thread = ChatEventMessage, user, event.Channel, thread
+				delivery.Text = event.Text
 			}
 		}
 	case "app_home_opened":
@@ -282,6 +290,18 @@ func (p *SlackPlatform) Decode(contentType string, body []byte) (ChatDelivery, e
 	}
 
 	return delivery, nil
+}
+
+// slackTime is the moment a message timestamp names, or zero for one that is
+// not a timestamp.
+func slackTime(ts string) time.Time {
+	seconds, _, _ := strings.Cut(ts, ".")
+	value, err := strconv.ParseInt(seconds, 10, 64)
+	if err != nil {
+		return time.Time{}
+	}
+
+	return time.Unix(value, 0)
 }
 
 // rawString reads a JSON string, and is empty for anything else.

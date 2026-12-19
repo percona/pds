@@ -45,11 +45,28 @@ type ChatLinking struct {
 	oauth     *OAuth
 	workspace *SlackConnection
 	logger    *slog.Logger
+	turns     *ChatTurns
+}
+
+// ChatLinkingOption configures a ChatLinking.
+type ChatLinkingOption func(*ChatLinking)
+
+// WithLinkingTurns sets who answers the messages of a linked person. Without
+// it such a message is ignored.
+func WithLinkingTurns(turns *ChatTurns) ChatLinkingOption {
+	return func(l *ChatLinking) { l.turns = turns }
 }
 
 // NewChatLinking returns the linking side of the chat integration.
-func NewChatLinking(platform ChatPlatform, out *ChatOutbound, oauth *OAuth, workspace *SlackConnection, logger *slog.Logger) *ChatLinking {
-	return &ChatLinking{platform: platform, out: out, oauth: oauth, workspace: workspace, logger: logger}
+func NewChatLinking(
+	platform ChatPlatform, out *ChatOutbound, oauth *OAuth, workspace *SlackConnection, logger *slog.Logger, options ...ChatLinkingOption,
+) *ChatLinking {
+	l := &ChatLinking{platform: platform, out: out, oauth: oauth, workspace: workspace, logger: logger}
+	for _, option := range options {
+		option(l)
+	}
+
+	return l
 }
 
 // Handle acts on one event about a person.
@@ -75,10 +92,14 @@ func (l *ChatLinking) Handle(ctx context.Context, d ChatDelivery) {
 func (l *ChatLinking) message(ctx context.Context, d ChatDelivery) error {
 	to := ChatTarget{WorkspaceID: d.WorkspaceID, UserID: d.UserID, Channel: d.Channel, Thread: d.Thread}
 
-	_, err := l.oauth.AuthenticateChat(ctx, d.WorkspaceID, d.UserID)
+	caller, err := l.oauth.AuthenticateChat(ctx, d.WorkspaceID, d.UserID)
 	var ended *ChatSessionEnded
 	switch {
 	case err == nil:
+		if l.turns != nil {
+			l.turns.Ask(ctx, d, caller)
+		}
+
 		return nil
 	case errors.Is(err, ErrChatNotLinked):
 		return l.offer(ctx, d, to, chatConnectPrompt)

@@ -66,7 +66,7 @@ const (
 // invited to. users:read and users:read.email tell who a person is, so an
 // account can be linked to a PDS User.
 var slackScopes = []string{
-	"chat:write", "im:history", "users:read", "users:read.email", "channels:read", "groups:read",
+	"chat:write", "assistant:write", "im:history", "users:read", "users:read.email", "channels:read", "groups:read",
 }
 
 // SlackScopes returns the bot scopes an install asks for.

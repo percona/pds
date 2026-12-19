@@ -747,10 +747,14 @@ front of the UI forwards `/api/` already.
 1. Create the app from `deploy/slack/app-manifest.yaml`. Replace every
    `PDS_PUBLIC_URL` with `adapter.hub.publicURL` (no trailing slash), then paste
    the file into Slack under Create New App, From a manifest. The manifest asks
-   for the `chat:write`, `im:history`, `users:read`, `users:read.email`,
-   `channels:read` and `groups:read` bot scopes, subscribes to direct messages,
+   for the `chat:write`, `assistant:write`, `im:history`, `users:read`,
+   `users:read.email`, `channels:read` and `groups:read` bot scopes, turns on
+   Slack's agent view so people can ask the Assistant in the app's direct
+   message, subscribes to direct messages,
    App Home opens and account changes, shows App Home, and turns token rotation
-   on. `channels:read` and `groups:read` let the console list the channels the
+   on. `assistant:write` lets the app show a status line and stream an answer, which
+   a workspace on a Slack plan without the agent experience does not allow.
+   `channels:read` and `groups:read` let the console list the channels the
    app was invited to, and `users:read` and `users:read.email` tell who a person
    is when they link their account. A workspace connected before a scope was
    added must be disconnected and connected again before what needs it works.
