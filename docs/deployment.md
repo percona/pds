@@ -747,9 +747,14 @@ front of the UI forwards `/api/` already.
 1. Create the app from `deploy/slack/app-manifest.yaml`. Replace every
    `PDS_PUBLIC_URL` with `adapter.hub.publicURL` (no trailing slash), then paste
    the file into Slack under Create New App, From a manifest. The manifest asks
-   for the `chat:write`, `im:history`, `users:read` and `users:read.email` bot
-   scopes, subscribes to direct messages, App Home opens and account changes,
-   shows App Home, and turns token rotation on. It does not ask for `chat:write.public`, so the app must be
+   for the `chat:write`, `im:history`, `users:read`, `users:read.email`,
+   `channels:read` and `groups:read` bot scopes, subscribes to direct messages,
+   App Home opens and account changes, shows App Home, and turns token rotation
+   on. `channels:read` and `groups:read` let the console list the channels the
+   app was invited to, and `users:read` and `users:read.email` tell who a person
+   is when they link their account. A workspace connected before a scope was
+   added must be disconnected and connected again before what needs it works.
+   It does not ask for `chat:write.public`, so the app must be
    invited to a channel before it can post there.
 2. Put the app's three values in a Secret that you manage, from Basic Information
    in Slack, and point the chart at it:
@@ -776,6 +781,19 @@ disconnects. Disconnect on the Slack page revokes the bot token with Slack, then
 deletes the connection and records one entry in Activity. The bot token and
 refresh token are sealed with `STATE_ENCRYPTION_KEY` like every other stored
 credential, and never reach logs, errors, responses or Activity.
+
+A connected workspace gets notifications with no model key. A background loop
+in the control plane reads each mapped Team's alerts every 30 seconds and
+posts to that Team's channel: one message when an alert starts, edited to
+"Resolved after N min" with a thread reply when it ends. An alert that fires
+again within ten minutes of resolving reopens its message. An environment that
+stops reporting gets one message, its alerts stay open, and the message is
+edited when it reports again. Which events a channel hears is the mapping's
+checkboxes. Messages go out through one filter that removes credentials,
+turns every link that is not the control plane's own address into plain text
+and never mentions everyone. The `chat_notifications` table keeps what was
+posted, so a restart posts nothing twice. No environment reports restores
+yet, so the failed restore event has no source until one does.
 
 A member of the workspace links their Slack account once. The first message to the
 app gets a Connect button, or a message only they see, that opens the console's

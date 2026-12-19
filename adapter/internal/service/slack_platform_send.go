@@ -3,17 +3,14 @@ package service
 import (
 	"context"
 	"fmt"
-	"strings"
+
+	slackclient "github.com/percona/pds/adapter/internal/client/slack"
 )
 
-// slackMarkup escapes the three characters Slack's markup reads, so a name a
-// person chose cannot become a mention or a link.
-var slackMarkup = strings.NewReplacer("&", "&amp;", "<", "&lt;", ">", "&gt;")
-
 // token returns the workspace's bot token, or ErrSlackUnavailable when the
-// platform was built to receive only.
+// platform was built without a way to send as the workspace.
 func (p *SlackPlatform) token(ctx context.Context, workspaceID string) (string, error) {
-	if p.messenger == nil || p.tokens == nil {
+	if p.people == nil || p.tokens == nil {
 		return "", ErrSlackUnavailable
 	}
 
@@ -32,7 +29,7 @@ func (p *SlackPlatform) Person(ctx context.Context, workspaceID, userID string) 
 		return ChatPerson{}, err
 	}
 
-	user, err := p.messenger.UserInfo(ctx, token, workspaceID, userID)
+	user, err := p.people.UserInfo(ctx, token, workspaceID, userID)
 	if err != nil {
 		return ChatPerson{}, fmt.Errorf("read the Slack account: %w", err)
 	}
@@ -48,11 +45,9 @@ func (p *SlackPlatform) OfferConnect(ctx context.Context, to ChatTarget, text, l
 		return err
 	}
 
-	blocks := []map[string]any{
-		slackSection(slackMarkup.Replace(text)),
-		{"type": "actions", "elements": []map[string]any{slackConnectButton(link)}},
-	}
-	if err := p.messenger.PostEphemeral(ctx, token, to.Channel, to.UserID, to.Thread, text, blocks); err != nil {
+	message := slackMessage(ChatCard{Text: text, Button: &ChatButton{Label: "Connect", URL: link}})
+	message.Text = text
+	if err := p.people.PostEphemeral(ctx, token, to.Channel, to.UserID, to.Thread, message); err != nil {
 		return fmt.Errorf("offer the Connect button: %w", err)
 	}
 
@@ -65,7 +60,7 @@ func (p *SlackPlatform) Say(ctx context.Context, to ChatTarget, text string) err
 	if err != nil {
 		return err
 	}
-	if err := p.messenger.PostMessage(ctx, token, to.Channel, to.Thread, text); err != nil {
+	if _, err := p.people.PostMessage(ctx, token, to.Channel, to.Thread, slackclient.Message{Text: text}); err != nil {
 		return fmt.Errorf("post to Slack: %w", err)
 	}
 
@@ -83,7 +78,7 @@ func (p *SlackPlatform) ShowHome(ctx context.Context, workspaceID, userID string
 	var blocks []map[string]any
 	if home.Linked {
 		blocks = []map[string]any{
-			slackSection(fmt.Sprintf("Connected as %s, team %s", slackMarkup.Replace(home.Username), slackMarkup.Replace(home.Team))),
+			slackText(fmt.Sprintf("Connected as %s, team %s", home.Username, home.Team)),
 			{"type": "actions", "elements": []map[string]any{{
 				"type": "button", "text": map[string]any{"type": "plain_text", "text": "Disconnect"}, "action_id": slackActionDisconnect,
 			}}},
@@ -93,26 +88,21 @@ func (p *SlackPlatform) ShowHome(ctx context.Context, workspaceID, userID string
 		if text == "" {
 			text = chatConnectPrompt
 		}
-		blocks = []map[string]any{slackSection(slackMarkup.Replace(text))}
+		blocks = []map[string]any{slackText(text)}
 		if home.ConnectURL != "" {
-			blocks = append(blocks, map[string]any{"type": "actions", "elements": []map[string]any{slackConnectButton(home.ConnectURL)}})
+			blocks = append(blocks, slackMessage(ChatCard{Button: &ChatButton{Label: "Connect", URL: home.ConnectURL}}).Blocks...)
 		}
 	}
 
-	if err := p.messenger.PublishHome(ctx, token, userID, map[string]any{"type": "home", "blocks": blocks}); err != nil {
+	if err := p.people.PublishHome(ctx, token, userID, map[string]any{"type": "home", "blocks": blocks}); err != nil {
 		return fmt.Errorf("publish the home view: %w", err)
 	}
 
 	return nil
 }
 
-func slackSection(text string) map[string]any {
-	return map[string]any{"type": "section", "text": map[string]any{"type": "mrkdwn", "text": text}}
-}
-
-func slackConnectButton(link string) map[string]any {
-	return map[string]any{
-		"type": "button", "text": map[string]any{"type": "plain_text", "text": "Connect"},
-		"url": link, "action_id": slackActionConnect, "style": "primary",
-	}
+// slackText is a section of plain text, which Slack does not read for links,
+// mentions or formatting, so a name a person chose cannot become any of them.
+func slackText(text string) map[string]any {
+	return slackMessage(ChatCard{Text: text}).Blocks[0]
 }

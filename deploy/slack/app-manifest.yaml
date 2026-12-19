@@ -23,6 +23,8 @@ oauth_config:
       - im:history
       - users:read
       - users:read.email
+      - channels:read
+      - groups:read
 settings:
   event_subscriptions:
     request_url: PDS_PUBLIC_URL/api/slack/events

@@ -95,6 +95,8 @@ const (
 	ActionCloudConnectionRemove  = "cloud_connection.remove"
 	ActionSlackConnect           = "slack.connect"
 	ActionSlackDisconnect        = "slack.disconnect"
+	ActionSlackChannelMap        = "slack.channel_map"
+	ActionSlackChannelUnmap      = "slack.channel_unmap"
 	ActionSlackBroken            = "slack.broken"
 	ActionSlackLink              = "slack.link"
 	ActionSlackUnlink            = "slack.unlink"

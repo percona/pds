@@ -18,20 +18,20 @@ const (
 
 // ChatLinkNotice says in the chat that a person linked their account.
 type ChatLinkNotice struct {
-	platform ChatPlatform
-	logger   *slog.Logger
+	out    *ChatOutbound
+	logger *slog.Logger
 }
 
 // NewChatLinkNotice returns the notifier OAuth tells when a chat account is
 // linked.
-func NewChatLinkNotice(platform ChatPlatform, logger *slog.Logger) *ChatLinkNotice {
-	return &ChatLinkNotice{platform: platform, logger: logger}
+func NewChatLinkNotice(out *ChatOutbound, logger *slog.Logger) *ChatLinkNotice {
+	return &ChatLinkNotice{out: out, logger: logger}
 }
 
 // Linked posts one message in the thread where the person asked.
 func (n *ChatLinkNotice) Linked(ctx context.Context, link store.ChatLink, summary ChatLinkSummary) {
 	to := ChatTarget{WorkspaceID: link.Workspace, UserID: link.User, Channel: link.Channel, Thread: link.Thread}
-	if err := n.platform.Say(ctx, to, fmt.Sprintf(chatLinkedFormat, summary.Username, summary.Team)); err != nil {
+	if err := n.out.Say(ctx, to, fmt.Sprintf(chatLinkedFormat, summary.Username, summary.Team)); err != nil {
 		n.logger.WarnContext(ctx, "the link confirmation was not sent", "err", err)
 	}
 }
@@ -41,14 +41,15 @@ func (n *ChatLinkNotice) Linked(ctx context.Context, link store.ChatLink, summar
 // app's home view.
 type ChatLinking struct {
 	platform  ChatPlatform
+	out       *ChatOutbound
 	oauth     *OAuth
 	workspace *SlackConnection
 	logger    *slog.Logger
 }
 
 // NewChatLinking returns the linking side of the chat integration.
-func NewChatLinking(platform ChatPlatform, oauth *OAuth, workspace *SlackConnection, logger *slog.Logger) *ChatLinking {
-	return &ChatLinking{platform: platform, oauth: oauth, workspace: workspace, logger: logger}
+func NewChatLinking(platform ChatPlatform, out *ChatOutbound, oauth *OAuth, workspace *SlackConnection, logger *slog.Logger) *ChatLinking {
+	return &ChatLinking{platform: platform, out: out, oauth: oauth, workspace: workspace, logger: logger}
 }
 
 // Handle acts on one event about a person.
@@ -96,10 +97,10 @@ func (l *ChatLinking) offer(ctx context.Context, d ChatDelivery, to ChatTarget, 
 		return err
 	}
 	if notice != "" {
-		return l.platform.Say(ctx, to, notice)
+		return l.out.Say(ctx, to, notice)
 	}
 
-	return l.platform.OfferConnect(ctx, to, text, link)
+	return l.out.OfferConnect(ctx, to, text, link)
 }
 
 // connectURL parks a link for the person and returns where it opens. A person
@@ -157,5 +158,5 @@ func (l *ChatLinking) home(ctx context.Context, d ChatDelivery) error {
 		}
 	}
 
-	return l.platform.ShowHome(ctx, d.WorkspaceID, d.UserID, home)
+	return l.out.ShowHome(ctx, d.WorkspaceID, d.UserID, home)
 }

@@ -1,0 +1,106 @@
+package service
+
+import (
+	"context"
+	"regexp"
+	"strings"
+)
+
+var (
+	outboundURL       = regexp.MustCompile(`(?i)\bhttps?://[^\s<>()]+`)
+	outboundBroadcast = regexp.MustCompile(`(?i)<![^>]*>|@(here|channel|everyone)\b`)
+)
+
+// ChatOutbound is the one exit every message to a chat platform leaves by,
+// notifications included. Whatever composed a message, nothing leaves with a
+// credential in it, a link that is not the control plane's own, or a mention of
+// everyone.
+type ChatOutbound struct {
+	platform  ChatPlatform
+	publicURL string
+}
+
+// NewChatOutbound returns the exit for a platform. publicURL is the control
+// plane's own address, the only one a link may point to.
+func NewChatOutbound(platform ChatPlatform, publicURL string) *ChatOutbound {
+	return &ChatOutbound{platform: platform, publicURL: strings.ToLower(strings.TrimRight(strings.TrimSpace(publicURL), "/"))}
+}
+
+// Post filters a message and posts it, returning the reference to edit it by.
+func (o *ChatOutbound) Post(ctx context.Context, token, channel string, card ChatCard) (string, error) {
+	return o.platform.Post(ctx, token, channel, o.clean(card))
+}
+
+// Update filters a message and replaces the one the reference names.
+func (o *ChatOutbound) Update(ctx context.Context, token, channel, ref string, card ChatCard) error {
+	return o.platform.Update(ctx, token, channel, ref, o.clean(card))
+}
+
+// Reply filters a line of text and adds it to a message's thread.
+func (o *ChatOutbound) Reply(ctx context.Context, token, channel, ref, text string) error {
+	return o.platform.Reply(ctx, token, channel, ref, o.text(text))
+}
+
+func (o *ChatOutbound) clean(card ChatCard) ChatCard {
+	out := ChatCard{Heading: o.text(card.Heading), Text: o.text(card.Text)}
+	for _, field := range card.Fields {
+		out.Fields = append(out.Fields, ChatField{Name: o.text(field.Name), Value: o.text(field.Value)})
+	}
+	if card.Button != nil && o.own(card.Button.URL) {
+		out.Button = &ChatButton{Label: o.text(card.Button.Label), URL: card.Button.URL}
+	}
+
+	return out
+}
+
+// text takes a credential, a foreign link and a mention of everyone out of
+// text. A foreign address stays readable, without its scheme, and so is no
+// longer a link.
+func (o *ChatOutbound) text(text string) string {
+	text = redactCredentials(text)
+	text = outboundURL.ReplaceAllStringFunc(text, func(link string) string {
+		if o.own(link) {
+			return link
+		}
+
+		return link[strings.Index(link, "://")+len("://"):]
+	})
+
+	return outboundBroadcast.ReplaceAllStringFunc(text, func(mention string) string {
+		if strings.HasPrefix(mention, "<!") {
+			return ""
+		}
+
+		return strings.TrimPrefix(mention, "@")
+	})
+}
+
+// own reports whether a link points into the control plane's own address. A
+// host that only starts with it, or one it is the userinfo of, is not.
+func (o *ChatOutbound) own(link string) bool {
+	if o.publicURL == "" {
+		return false
+	}
+	rest, ok := strings.CutPrefix(strings.ToLower(link), o.publicURL)
+
+	return ok && (rest == "" || strings.HasPrefix(rest, "/") || strings.HasPrefix(rest, "?") || strings.HasPrefix(rest, "#"))
+}
+
+// Say posts one message to a person where they asked, after the same filter.
+func (o *ChatOutbound) Say(ctx context.Context, to ChatTarget, text string) error {
+	return o.platform.Say(ctx, to, o.text(text))
+}
+
+// OfferConnect shows a person the Connect button for a link the control plane
+// made. The text is filtered; the link is the control plane's own and never
+// holds anything a person or a database wrote.
+func (o *ChatOutbound) OfferConnect(ctx context.Context, to ChatTarget, text, link string) error {
+	return o.platform.OfferConnect(ctx, to, o.text(text), link)
+}
+
+// ShowHome replaces a person's home view with its names and sentences filtered.
+func (o *ChatOutbound) ShowHome(ctx context.Context, workspaceID, userID string, home ChatHome) error {
+	home.Username, home.Team, home.Notice = o.text(home.Username), o.text(home.Team), o.text(home.Notice)
+
+	return o.platform.ShowHome(ctx, workspaceID, userID, home)
+}

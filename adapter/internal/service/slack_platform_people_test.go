@@ -126,15 +126,19 @@ func (f *fakeSlackMessenger) UserInfo(_ context.Context, token, workspaceID, use
 	return f.user, f.record("users.info", token, map[string]any{"workspace": workspaceID, "user": userID})
 }
 
-func (f *fakeSlackMessenger) PostMessage(_ context.Context, token, channel, thread, text string) error {
-	return f.record("chat.postMessage", token, map[string]any{"channel": channel, "thread": thread, "text": text})
+func (f *fakeSlackMessenger) PostMessage(
+	_ context.Context, token, channel, thread string, message slackclient.Message,
+) (string, error) {
+	return "1700000000.000200", f.record("chat.postMessage", token, map[string]any{
+		"channel": channel, "thread": thread, "text": message.Text, "blocks": message.Blocks,
+	})
 }
 
 func (f *fakeSlackMessenger) PostEphemeral(
-	_ context.Context, token, channel, user, thread, text string, blocks []map[string]any,
+	_ context.Context, token, channel, user, thread string, message slackclient.Message,
 ) error {
 	return f.record("chat.postEphemeral", token, map[string]any{
-		"channel": channel, "user": user, "thread": thread, "text": text, "blocks": blocks,
+		"channel": channel, "user": user, "thread": thread, "text": message.Text, "blocks": message.Blocks,
 	})
 }
 
@@ -157,7 +161,7 @@ func slackSender(t *testing.T) (*service.SlackPlatform, *fakeSlackMessenger) {
 
 	messenger := &fakeSlackMessenger{user: slackclient.User{DisplayName: "ana", Email: "ana@example.com", Member: true}}
 
-	return service.NewSlackPlatform(slackSigningSecret, service.WithSlackSender(messenger, fakeSlackTokens{})), messenger
+	return service.NewSlackPlatform(slackSigningSecret, service.WithSlackPeople(messenger, fakeSlackTokens{})), messenger
 }
 
 // asJSON is a value as Slack would receive it, so a test reads blocks the way
@@ -201,9 +205,9 @@ func TestSlackPlatformOffersConnectAsAnEphemeralMessageWithAButton(t *testing.T)
 	blocks, err := json.Marshal(sent.fields["blocks"])
 	require.NoError(t, err)
 	assert.JSONEq(t, `[
-		{"type":"section","text":{"type":"mrkdwn","text":"Connect your PDS account to use PDS here."}},
+		{"type":"section","text":{"type":"plain_text","text":"Connect your PDS account to use PDS here."}},
 		{"type":"actions","elements":[{"type":"button","text":{"type":"plain_text","text":"Connect"},
-			"url":"https://pds.example/oauth/chat-link?request=abc","action_id":"pds_connect","style":"primary"}]}
+			"url":"https://pds.example/oauth/chat-link?request=abc"}]}
 	]`, string(blocks))
 }
 
@@ -214,6 +218,7 @@ func TestSlackPlatformSaysOneMessageInTheThread(t *testing.T) {
 
 	assert.Equal(t, []sentToSlack{{"chat.postMessage", "xoxb-T0ACME", map[string]any{
 		"channel": "D1", "thread": "1.1", "text": "Connected as Ada, team payments. Ask again.",
+		"blocks": []map[string]any(nil),
 	}}}, messenger.sent)
 }
 
@@ -227,7 +232,7 @@ func TestSlackPlatformHomeShowsWhoIsConnectedWithDisconnect(t *testing.T) {
 	raw, err := json.Marshal(view["blocks"])
 	require.NoError(t, err)
 	assert.JSONEq(t, `[
-		{"type":"section","text":{"type":"mrkdwn","text":"Connected as Ada &lt;ops&gt;, team payments"}},
+		{"type":"section","text":{"type":"plain_text","text":"Connected as Ada <ops>, team payments"}},
 		{"type":"actions","elements":[{"type":"button","text":{"type":"plain_text","text":"Disconnect"},"action_id":"pds_disconnect"}]}
 	]`, string(raw))
 }
@@ -251,7 +256,7 @@ func TestSlackPlatformHomeOffersConnectOrSaysWhyNot(t *testing.T) {
 func TestSlackPlatformReportsATokenItCannotGet(t *testing.T) {
 	messenger := &fakeSlackMessenger{}
 	platform := service.NewSlackPlatform(slackSigningSecret,
-		service.WithSlackSender(messenger, fakeSlackTokens{err: service.ErrSlackBroken}))
+		service.WithSlackPeople(messenger, fakeSlackTokens{err: service.ErrSlackBroken}))
 
 	_, err := platform.Person(t.Context(), "T0ACME", "U1")
 	assert.ErrorIs(t, err, service.ErrSlackBroken)

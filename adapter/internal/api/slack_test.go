@@ -4,13 +4,16 @@ import (
 	"bytes"
 	"context"
 	"encoding/base64"
+	"encoding/json"
 	"io"
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
+	"strconv"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -32,8 +35,13 @@ const (
 )
 
 type apiSlack struct {
-	install slackclient.Install
-	revoked []string
+	install  slackclient.Install
+	revoked  []string
+	channels []slackclient.Channel
+}
+
+func (a *apiSlack) Channels(_ context.Context, _ string) ([]slackclient.Channel, error) {
+	return a.channels, nil
 }
 
 func (a *apiSlack) Exchange(_ context.Context, _, _, _, _ string) (slackclient.Install, error) {
@@ -81,7 +89,7 @@ func newSlackFixture(t *testing.T, flags map[string]bool, configure func(*servic
 	remote := &apiSlack{install: slackclient.Install{
 		BotToken: apiSlackBot, RefreshToken: apiSlackRefresh, ExpiresIn: 43200,
 		BotUserID: "U0BOT", AppID: "A0APP", WorkspaceID: "T0ACME", WorkspaceName: "Acme",
-	}}
+	}, channels: []slackclient.Channel{{ID: "C0ALERTS", Name: "alerts"}, {ID: "G0OPS", Name: "ops", Private: true}}}
 	opts := service.SlackOptions{ClientID: "111.222", ClientSecret: "csecret", PublicURL: testConfig().HubPublicURL}
 	if configure != nil {
 		configure(&opts)
@@ -253,4 +261,122 @@ func TestSlackSecretsNeverReachTheActivityLog(t *testing.T) {
 		}
 	}
 	assert.Equal(t, []string{service.ActionSlackConnect, service.ActionSlackDisconnect}, actions)
+}
+
+func (f slackFixture) send(t *testing.T, session *http.Cookie, method, target, body string) *httptest.ResponseRecorder {
+	t.Helper()
+
+	req := withCookie(httptest.NewRequest(method, target, strings.NewReader(body)), session)
+	req.Header.Set("Content-Type", "application/json")
+	rec := httptest.NewRecorder()
+	f.server.ServeHTTP(rec, req)
+
+	return rec
+}
+
+// connected is a fixture with the workspace installed and a second Team.
+func connectedSlack(t *testing.T) (slackFixture, uint, uint) {
+	t.Helper()
+
+	f := newSlackFixture(t, slackOn, nil)
+	require.Equal(t, "/app/slack?slack=connected", f.install(t, f.admin).Header().Get("Location"))
+	first, err := f.db.Identity().Team(t.Context(), f.org, "default")
+	require.NoError(t, err)
+	second, err := f.db.Identity().CreateTeam(t.Context(), f.org, "search", time.Now().UTC())
+	require.NoError(t, err)
+
+	return f, first.ID, second.ID
+}
+
+func mapBody(channel string, confirm bool, events ...string) string {
+	body, _ := json.Marshal(map[string]any{"channelId": channel, "events": events, "confirmShared": confirm})
+
+	return string(body)
+}
+
+func TestAnAdminListsTheChannelsTheAppIsIn(t *testing.T) {
+	f, _, _ := connectedSlack(t)
+
+	rec := f.request(t, f.admin, http.MethodGet, "/api/slack/channels")
+
+	require.Equal(t, http.StatusOK, rec.Code, rec.Body.String())
+	assert.JSONEq(t, `[{"id":"C0ALERTS","name":"alerts"},{"id":"G0OPS","name":"ops","private":true}]`, rec.Body.String())
+}
+
+func TestAMemberCannotReadOrChangeMappings(t *testing.T) {
+	f, team, _ := connectedSlack(t)
+	f.addUser(t, "auth0|bob", "user")
+	bob := f.signInAs(t, "auth0|bob")
+	target := "/api/slack/mappings/" + strconv.Itoa(int(team))
+
+	assert.Equal(t, http.StatusForbidden, f.request(t, bob, http.MethodGet, "/api/slack/channels").Code)
+	assert.Equal(t, http.StatusForbidden, f.request(t, bob, http.MethodGet, "/api/slack/mappings").Code)
+	assert.Equal(t, http.StatusForbidden, f.send(t, bob, http.MethodPut, target, mapBody("C0ALERTS", false, "alert_critical")).Code)
+	assert.Equal(t, http.StatusForbidden, f.request(t, bob, http.MethodDelete, target).Code)
+}
+
+func TestAnAdminMapsATeamAndSeesIt(t *testing.T) {
+	f, team, other := connectedSlack(t)
+	target := "/api/slack/mappings/" + strconv.Itoa(int(team))
+
+	put := f.send(t, f.admin, http.MethodPut, target, mapBody("G0OPS", false, "alert_critical", "alert_warning"))
+	require.Equal(t, http.StatusNoContent, put.Code, put.Body.String())
+
+	rec := f.request(t, f.admin, http.MethodGet, "/api/slack/mappings")
+	require.Equal(t, http.StatusOK, rec.Code)
+	var got service.SlackMappings
+	require.NoError(t, json.Unmarshal(rec.Body.Bytes(), &got))
+	assert.Equal(t, []service.SlackTeamMapping{
+		{TeamID: team, TeamName: "default", ChannelID: "G0OPS", ChannelName: "ops", Private: true, Events: []string{"alert_critical", "alert_warning"}},
+		{TeamID: other, TeamName: "search"},
+	}, got.Teams)
+	assert.Equal(t, []string{"alert_critical", "backup_failed", "restore_failed", "stopped_reporting"}, got.DefaultEvents)
+}
+
+func TestSharingAChannelAsksForConfirmationFirst(t *testing.T) {
+	f, team, other := connectedSlack(t)
+	require.Equal(t, http.StatusNoContent, f.send(t, f.admin, http.MethodPut, "/api/slack/mappings/"+strconv.Itoa(int(team)), mapBody("C0ALERTS", false, "alert_critical")).Code)
+	target := "/api/slack/mappings/" + strconv.Itoa(int(other))
+
+	refused := f.send(t, f.admin, http.MethodPut, target, mapBody("C0ALERTS", false, "alert_critical"))
+	require.Equal(t, http.StatusConflict, refused.Code)
+	assert.Equal(t, "Members of this channel will see both teams' alerts.", decodeBody(t, refused)["message"])
+
+	confirmed := f.send(t, f.admin, http.MethodPut, target, mapBody("C0ALERTS", true, "alert_critical"))
+	require.Equal(t, http.StatusNoContent, confirmed.Code)
+}
+
+func TestAChannelTheAppIsNotInSaysHowToInviteIt(t *testing.T) {
+	f, team, _ := connectedSlack(t)
+
+	rec := f.send(t, f.admin, http.MethodPut, "/api/slack/mappings/"+strconv.Itoa(int(team)), mapBody("C0NOPE", false, "alert_critical"))
+
+	require.Equal(t, http.StatusBadRequest, rec.Code)
+	assert.Contains(t, decodeBody(t, rec)["message"], "/invite")
+}
+
+func TestAnAdminUnmapsATeamAndItIsRecorded(t *testing.T) {
+	f, team, _ := connectedSlack(t)
+	target := "/api/slack/mappings/" + strconv.Itoa(int(team))
+	require.Equal(t, http.StatusNoContent, f.send(t, f.admin, http.MethodPut, target, mapBody("C0ALERTS", false, "alert_critical")).Code)
+
+	require.Equal(t, http.StatusNoContent, f.request(t, f.admin, http.MethodDelete, target).Code)
+	assert.Equal(t, http.StatusNotFound, f.request(t, f.admin, http.MethodDelete, target).Code)
+
+	var actions []string
+	for _, event := range f.events.events {
+		actions = append(actions, event.Action)
+	}
+	assert.Equal(t, []string{service.ActionSlackConnect, service.ActionSlackChannelMap, service.ActionSlackChannelUnmap}, actions)
+}
+
+func TestDisconnectingSlackDeletesTheMappings(t *testing.T) {
+	f, team, _ := connectedSlack(t)
+	require.Equal(t, http.StatusNoContent, f.send(t, f.admin, http.MethodPut, "/api/slack/mappings/"+strconv.Itoa(int(team)), mapBody("C0ALERTS", false, "alert_critical")).Code)
+
+	require.Equal(t, http.StatusNoContent, f.request(t, f.admin, http.MethodDelete, "/api/slack/connection").Code)
+
+	left, err := f.db.Slack().Mappings(t.Context(), f.org)
+	require.NoError(t, err)
+	assert.Empty(t, left)
 }

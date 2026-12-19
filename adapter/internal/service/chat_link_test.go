@@ -50,13 +50,14 @@ func newLinkWorld(t *testing.T) *linkWorld {
 
 	clock := func() time.Time { return w.now }
 	logger := slog.New(slog.NewJSONHandler(w.logs, nil))
+	out := service.NewChatOutbound(w.platform, "https://pds.example")
 	w.oauth = service.NewOAuth(w.rows, w.people, &fakeOAuthLimits{settings: store.AISettings{Access: "change_delete"}},
 		&fakeClientDocs{docs: map[string]clientmeta.Document{}}, "https://pds.example",
 		service.WithOAuthClock(clock), service.WithOAuthRecorder(w.events),
-		service.WithOAuthChat(w.workspaces, service.NewChatLinkNotice(w.platform, logger)))
+		service.WithOAuthChat(w.workspaces, service.NewChatLinkNotice(out, logger)))
 	w.inbound = service.NewChatInbound(w.platform, w.svc,
 		service.WithInboundClock(func() time.Time { return w.clock }), service.WithInboundLogger(logger),
-		service.WithInboundLinking(service.NewChatLinking(w.platform, w.oauth, w.svc, logger)))
+		service.WithInboundLinking(service.NewChatLinking(w.platform, out, w.oauth, w.svc, logger)))
 
 	return w
 }
