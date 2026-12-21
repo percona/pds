@@ -141,9 +141,9 @@ func slackMessage(message ChatCard) slackclient.Message {
 	if message.Text != "" {
 		blocks = append(blocks, map[string]any{"type": "section", "text": plain(message.Text, slackSectionMax)})
 	}
-	for start := 0; start < len(message.Fields); start += slackFieldsMax {
-		fields := make([]map[string]any, 0, slackFieldsMax)
-		for _, field := range message.Fields[start:min(len(message.Fields), start+slackFieldsMax)] {
+	for _, batch := range inBatches(message.Fields, slackFieldsMax) {
+		fields := make([]map[string]any, 0, len(batch))
+		for _, field := range batch {
 			fields = append(fields, plain(field.Name+"\n"+field.Value, slackFieldMax))
 		}
 		blocks = append(blocks, map[string]any{"type": "section", "fields": fields})
@@ -151,20 +151,39 @@ func slackMessage(message ChatCard) slackclient.Message {
 	if len(message.Actions) > 0 {
 		buttons := make([]map[string]any, 0, len(message.Actions))
 		for _, action := range message.Actions {
-			buttons = append(buttons, map[string]any{
-				"type": "button", "text": map[string]any{"type": "plain_text", "text": truncateRunes(action.Label, 75)},
-				"action_id": action.ID, "value": action.Value,
-			})
+			button := slackButton(action.Label)
+			button["action_id"], button["value"] = action.ID, action.Value
+			buttons = append(buttons, button)
 		}
 		blocks = append(blocks, map[string]any{"type": "actions", "elements": buttons})
 	}
 	if button := message.Button; button != nil {
-		blocks = append(blocks, map[string]any{"type": "actions", "elements": []map[string]any{{
-			"type": "button", "text": map[string]any{"type": "plain_text", "text": truncateRunes(button.Label, 75)}, "url": button.URL,
-		}}})
+		link := slackButton(button.Label)
+		link["url"] = button.URL
+		blocks = append(blocks, map[string]any{"type": "actions", "elements": []map[string]any{link}})
 	}
 
 	return slackclient.Message{Text: message.Heading, Blocks: blocks}
+}
+
+// slackButtonLabelMax is the most characters Slack shows on a button.
+const slackButtonLabelMax = 75
+
+// slackButton is a button with its label, to which the caller adds what the
+// press does.
+func slackButton(label string) map[string]any {
+	return map[string]any{"type": "button", "text": map[string]any{"type": "plain_text", "text": truncateRunes(label, slackButtonLabelMax)}}
+}
+
+// inBatches splits items into batches of at most size, the most fields a
+// section holds.
+func inBatches[T any](items []T, size int) [][]T {
+	var out [][]T
+	for start := 0; start < len(items); start += size {
+		out = append(out, items[start:min(len(items), start+size)])
+	}
+
+	return out
 }
 
 func truncateRunes(text string, limit int) string {

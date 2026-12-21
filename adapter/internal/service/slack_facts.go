@@ -8,12 +8,6 @@ import (
 	slackclient "github.com/percona/pds/adapter/internal/client/slack"
 )
 
-// The ids of the approval buttons, which come back with a press.
-const (
-	slackActionApprove = "pds_approve"
-	slackActionDecline = "pds_decline"
-)
-
 // slackFallback is the text a notification shows for a message that is only
 // blocks.
 const slackFallback = "Details from PDS"
@@ -40,13 +34,18 @@ func slackFacts(facts ChatFacts) slackclient.Message {
 		blocks = append(blocks, map[string]any{"type": "section", "text": slackMarkdown(slackMarkup(facts.Text), slackSectionMax)})
 	}
 	for _, group := range facts.Groups {
-		for i := 0; i < len(group.Fields) || i == 0; i += maxChatGroupFields {
+		batches := inBatches(group.Fields, maxChatGroupFields)
+		if len(batches) == 0 {
+			// A group with no fields still gets its title.
+			batches = [][]ChatField{nil}
+		}
+		for i, batch := range batches {
 			section := map[string]any{"type": "section"}
 			if i == 0 && group.Title != "" {
 				section["text"] = slackMarkdown("*"+slackEscaper.Replace(group.Title)+"*", slackSectionMax)
 			}
 			var fields []map[string]any
-			for _, field := range group.Fields[i:min(i+maxChatGroupFields, len(group.Fields))] {
+			for _, field := range batch {
 				fields = append(fields, slackMarkdown("*"+slackEscaper.Replace(field.Name)+"*\n"+slackMarkup(field.Value), slackFieldMax))
 			}
 			if len(fields) > 0 {
@@ -75,7 +74,7 @@ func slackFacts(facts ChatFacts) slackclient.Message {
 }
 
 func slackFactButton(button ChatFactButton) map[string]any {
-	out := map[string]any{"type": "button", "text": map[string]any{"type": "plain_text", "text": truncateRunes(button.Label, 75)}}
+	out := slackButton(button.Label)
 	switch {
 	case button.ApprovalID == "":
 		out["url"] = button.URL
