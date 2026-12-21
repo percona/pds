@@ -74,8 +74,9 @@ type ChatApproval struct {
 	// Destructive is a call that cannot be undone. Approving it takes the
 	// database's name.
 	Destructive bool `json:"destructive"`
-	// OpenToInternet is a call the person chose to open to every address.
-	OpenToInternet bool           `json:"openToInternet,omitempty"`
+	// OpenToInternet is a call the person chose to open to every address. Only
+	// the Slack card reads it, so it is not part of the console's event.
+	OpenToInternet bool           `json:"-"`
 	Lines          []ApprovalLine `json:"lines"`
 	ExpiresAt      time.Time      `json:"expiresAt"`
 }
