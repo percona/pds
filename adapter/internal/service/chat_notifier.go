@@ -98,6 +98,7 @@ type ChatNotifier struct {
 	now      func() time.Time
 	interval time.Duration
 	logger   *slog.Logger
+	enabled  func(context.Context) bool
 }
 
 // ChatNotifierOption configures a ChatNotifier.
@@ -112,6 +113,13 @@ func WithNotifierClock(now func() time.Time) ChatNotifierOption {
 // token or message text.
 func WithNotifierLogger(logger *slog.Logger) ChatNotifierOption {
 	return func(n *ChatNotifier) { n.logger = logger }
+}
+
+// WithNotifierEnabled sets the check each pass makes before it posts anything.
+// A pass while it says no does nothing, so turning Slack off stops the alerts
+// without a restart.
+func WithNotifierEnabled(enabled func(context.Context) bool) ChatNotifierOption {
+	return func(n *ChatNotifier) { n.enabled = enabled }
 }
 
 // NewChatNotifier returns the notifier.
@@ -144,6 +152,10 @@ func (n *ChatNotifier) Run(ctx context.Context) {
 // Notify makes one pass over every mapped Team. A failure for one Team is
 // logged and leaves the others, and the same pass runs again next time.
 func (n *ChatNotifier) Notify(ctx context.Context) {
+	if n.enabled != nil && !n.enabled(ctx) {
+		return
+	}
+
 	mappings, err := n.deps.Mappings.AllMappings(ctx)
 	if err != nil {
 		n.logger.WarnContext(ctx, "the notifier could not read the channel mappings", slog.String("cause", log.RedactText(err.Error())))

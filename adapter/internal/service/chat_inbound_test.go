@@ -360,3 +360,23 @@ func TestADeliveryTheCoreDoesNotActOnIsAcknowledged(t *testing.T) {
 	w.inbound.Wait()
 	assert.Empty(t, disconnects(w.events.all()))
 }
+
+// With the Slack flag off, a signed event from a connected workspace gets the
+// same refusal as an unknown workspace, and nothing it asks for runs. Turning
+// the flag back on needs no restart.
+func TestAConnectedWorkspaceIsRefusedWhileSlackIsOff(t *testing.T) {
+	w := newInboundWorld(t)
+	enabled := false
+	w.inbound = service.NewChatInbound(w.platform, w.svc,
+		service.WithInboundClock(func() time.Time { return w.clock }),
+		service.WithInboundEnabled(func(context.Context) bool { return enabled }))
+
+	_, err := w.receive(`{}`)
+	assert.ErrorIs(t, err, service.ErrChatRefused)
+	assert.Empty(t, disconnects(w.events.all()))
+
+	enabled = true
+	_, err = w.receive(`{}`)
+	assert.NoError(t, err)
+	w.awaitDisconnect(t)
+}

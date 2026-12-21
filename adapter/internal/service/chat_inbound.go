@@ -38,6 +38,7 @@ type ChatInbound struct {
 	linking    *ChatLinking
 	logger     *slog.Logger
 	now        func() time.Time
+	enabled    func(context.Context) bool
 
 	mu   sync.Mutex
 	seen map[string]time.Time
@@ -50,6 +51,13 @@ type ChatInboundOption func(*ChatInbound)
 // WithInboundClock sets the clock event ids and timestamps are judged by.
 func WithInboundClock(now func() time.Time) ChatInboundOption {
 	return func(c *ChatInbound) { c.now = now }
+}
+
+// WithInboundEnabled sets the check every request makes before it is acted on.
+// While it says no, a signed request gets the refusal an unknown workspace
+// gets, so turning Slack off stops it without a restart.
+func WithInboundEnabled(enabled func(context.Context) bool) ChatInboundOption {
+	return func(c *ChatInbound) { c.enabled = enabled }
 }
 
 // WithInboundLinking sets who answers the events about a person.
@@ -111,6 +119,9 @@ func (c *ChatInbound) receive(ctx context.Context, header http.Header, body io.R
 		return ChatAck{Challenge: delivery.Challenge}, nil
 	}
 
+	if c.enabled != nil && !c.enabled(ctx) {
+		return ChatAck{}, refuseChat("slack is not enabled")
+	}
 	if err := c.connection.Known(ctx, delivery.WorkspaceID, delivery.AppID); err != nil {
 		if errors.Is(err, ErrSlackNotConnected) || errors.Is(err, ErrSlackUnavailable) {
 			return ChatAck{}, refuseChat("workspace or app not connected")
