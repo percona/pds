@@ -22,12 +22,13 @@ import {
   useSlackConnection,
   useStartSlackInstall,
 } from "../hooks/use-slack-connection";
+import { defaultOrigin } from "@/features/agents";
 import { TeamChannels } from "./team-channels";
 import type { SlackConnectionStatus, SlackInstallResult, SlackUnavailableReason } from "../types";
 
 const hostedReason = "Contact Percona support.";
 
-const dataHandlingUrl = "https://pds.percona.com/slack-data-handling/";
+const dataHandlingUrl = `${defaultOrigin}/slack-data-handling/`;
 
 /** What a self-hosted admin does about each reason Add to Slack is missing. */
 const selfHostedReasons: Record<SlackUnavailableReason, string> = {
