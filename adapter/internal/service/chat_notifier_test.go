@@ -3,6 +3,7 @@ package service_test
 import (
 	"context"
 	"errors"
+	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -27,6 +28,8 @@ func (f fakeNotifierMappings) AllMappings(context.Context) ([]store.ChannelMappi
 type fakeNotifierRecords struct {
 	mu   sync.Mutex
 	rows []store.ChatNotification
+	// saveErr fails every save.
+	saveErr error
 }
 
 func (f *fakeNotifierRecords) ForTeam(_ context.Context, team uint) ([]store.ChatNotification, error) {
@@ -46,6 +49,10 @@ func (f *fakeNotifierRecords) ForTeam(_ context.Context, team uint) ([]store.Cha
 func (f *fakeNotifierRecords) Save(_ context.Context, n store.ChatNotification) (store.ChatNotification, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
+
+	if f.saveErr != nil {
+		return store.ChatNotification{}, f.saveErr
+	}
 
 	if n.ID == 0 {
 		n.ID = uint(len(f.rows) + 1)
@@ -469,4 +476,33 @@ func TestNothingIsPostedWhileSlackIsOff(t *testing.T) {
 	enabled = true
 	w.notify(notifier)
 	assert.Len(t, w.platform.sent, 1)
+}
+
+func TestAFailedSaveDoesNotRepostTheAlertEveryPass(t *testing.T) {
+	w := newNotifierWorld(t)
+	w.records.saveErr = errors.New("database is down")
+	w.source.set(11, live(nodeDown("abc")))
+	notifier := w.notifier()
+
+	w.notify(notifier)
+	w.notify(notifier)
+	w.notify(notifier)
+
+	assert.Len(t, w.platform.sent, 1, "the message went out once, and the pass after a failed save remembers it")
+}
+
+func TestAnAlertWithAnOverlongIdIsStoredAndNotPostedTwice(t *testing.T) {
+	w := newNotifierWorld(t)
+	alert := nodeDown(strings.Repeat("f", 400))
+	alert.Environment = strings.Repeat("e", 300)
+	w.source.set(11, live(alert))
+	notifier := w.notifier()
+
+	w.notify(notifier)
+	w.notify(notifier)
+
+	assert.Len(t, w.platform.sent, 1)
+	require.Len(t, w.records.rows, 1)
+	assert.Len(t, w.records.rows[0].Fingerprint, 255)
+	assert.Len(t, w.records.rows[0].Environment, 128)
 }
