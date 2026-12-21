@@ -133,7 +133,22 @@ func (p *SlackPlatform) OpenStream(ctx context.Context, to ChatTarget) (ChatStre
 		return nil, agentError("start the reply", err)
 	}
 
-	return &slackStream{people: p.people, token: token, channel: to.Channel, ts: ts}, nil
+	return &slackStream{people: p.people, token: token, workspace: to.WorkspaceID, channel: to.Channel, ts: ts}, nil
+}
+
+// ResumeStream finds a streamed message by the workspace, channel and timestamp
+// its Ref gave.
+func (p *SlackPlatform) ResumeStream(ctx context.Context, ref string) (ChatStream, error) {
+	parts := strings.Split(ref, "/")
+	if len(parts) != 3 {
+		return nil, errors.New("the stream reference is not one this app gave out")
+	}
+	token, err := p.token(ctx, parts[0])
+	if err != nil {
+		return nil, err
+	}
+
+	return &slackStream{people: p.people, token: token, workspace: parts[0], channel: parts[1], ts: parts[2]}, nil
 }
 
 func agentError(what string, err error) error {
@@ -146,11 +161,15 @@ func agentError(what string, err error) error {
 
 // slackStream is a message Slack streams text into.
 type slackStream struct {
-	people  SlackPeople
-	token   string
-	channel string
-	ts      string
+	people    SlackPeople
+	token     string
+	workspace string
+	channel   string
+	ts        string
 }
+
+// Ref is the workspace, channel and timestamp that find the message again.
+func (s *slackStream) Ref() string { return s.workspace + "/" + s.channel + "/" + s.ts }
 
 // slackEscaper writes the three characters Slack reads as markup the way Slack
 // asks for them to be shown, so a streamed answer cannot mention anyone.

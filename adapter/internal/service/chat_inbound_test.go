@@ -36,6 +36,7 @@ type fakeChatPlatform struct {
 	statusErr error
 	streams   []*fakeStream
 	streamErr error
+	resumeErr error
 
 	facts []service.ChatFacts
 }

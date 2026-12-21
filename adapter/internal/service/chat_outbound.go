@@ -142,6 +142,17 @@ func (o *ChatOutbound) OpenStream(ctx context.Context, to ChatTarget) (ChatStrea
 	return filteredStream{out: o, stream: stream}, nil
 }
 
+// ResumeStream finds a message an earlier process left open, with the same
+// filter on what is added to it.
+func (o *ChatOutbound) ResumeStream(ctx context.Context, ref string) (ChatStream, error) {
+	stream, err := o.platform.ResumeStream(ctx, ref)
+	if err != nil {
+		return nil, err
+	}
+
+	return filteredStream{out: o, stream: stream}, nil
+}
+
 type filteredStream struct {
 	out    *ChatOutbound
 	stream ChatStream
@@ -152,3 +163,5 @@ func (f filteredStream) Append(ctx context.Context, text string) error {
 }
 
 func (f filteredStream) Stop(ctx context.Context) error { return f.stream.Stop(ctx) }
+
+func (f filteredStream) Ref() string { return f.stream.Ref() }

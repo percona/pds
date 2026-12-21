@@ -33,6 +33,7 @@ settings:
     request_url: PDS_PUBLIC_URL/api/slack/events
     bot_events:
       - message.im
+      - agent_session_stopped
       - app_home_opened
       - user_change
       - app_uninstalled

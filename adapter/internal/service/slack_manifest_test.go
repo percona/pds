@@ -52,7 +52,7 @@ func TestTheShippedAppManifestMatchesWhatTheInstallAsksFor(t *testing.T) {
 	assert.NotEmpty(t, manifest.Features.AssistantView.Description, "conversations run in Slack's agent view")
 	assert.True(t, manifest.Features.AppHome.HomeTab, "App Home shows who the person is connected as")
 	assert.ElementsMatch(t, []string{
-		"message.im", "app_home_opened", "user_change", "app_uninstalled", "tokens_revoked",
+		"message.im", "agent_session_stopped", "app_home_opened", "user_change", "app_uninstalled", "tokens_revoked",
 	}, manifest.Settings.Events.BotEvents)
 
 	prefix := placeholder + "/api/slack/"

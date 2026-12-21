@@ -74,7 +74,13 @@ type chatTools struct {
 	changeCtx context.Context
 	// submitted is set when a change call has been made.
 	submitted atomic.Bool
+	// started is the last change that was submitted, a startedChange.
+	started atomic.Value
 }
+
+// startedChange is a change call that was made: its tool and the database it
+// named, if any.
+type startedChange struct{ tool, database string }
 
 // connectTools opens the turn's session. The caller is the person who asked,
 // so every call is scoped and recorded as theirs, and the provider is the
@@ -227,6 +233,7 @@ func (t *chatTools) call(ctx context.Context, block claude.ContentBlock) claude.
 		return result
 	}
 
+	var started startedChange
 	if change, asks := t.changes[block.Name]; asks {
 		asked := approval{refusal: chatToolNoAsk}
 		if t.approve != nil {
@@ -241,6 +248,7 @@ func (t *chatTools) call(ctx context.Context, block claude.ContentBlock) claude.
 			return result
 		}
 		block.Input = asked.input
+		started = startedChange{tool: block.Name, database: asked.database}
 	}
 
 	select {
@@ -255,6 +263,7 @@ func (t *chatTools) call(ctx context.Context, block claude.ContentBlock) claude.
 	if _, changes := t.changes[block.Name]; changes && t.changeCtx != nil {
 		callCtx = t.changeCtx
 		t.submitted.Store(true)
+		t.started.Store(started)
 	}
 	answer, err := t.session.CallTool(callCtx, &sdk.CallToolParams{Name: block.Name, Arguments: block.Input})
 	if err != nil {

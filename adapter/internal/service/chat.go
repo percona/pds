@@ -124,6 +124,10 @@ type ChatReply struct {
 	// ChangeStarted is set when a stopped turn had already submitted a change,
 	// which keeps running.
 	ChangeStarted bool `json:"-"`
+	// ChangeTool and ChangeDatabase say which change that was, and on which
+	// database when the call named one.
+	ChangeTool     string `json:"-"`
+	ChangeDatabase string `json:"-"`
 }
 
 // chatDatabases is what the Chat reads itself: the list it gives Cursor with
@@ -562,7 +566,12 @@ func (c *Chat) answer(ctx context.Context, req ChatRequest, completer claude.Com
 func stoppedReply(stream *replyStream, tools *chatTools) *ChatReply {
 	stream.flush()
 
-	return &ChatReply{Text: stream.text(), Stopped: true, ChangeStarted: tools.submitted.Load()}
+	reply := &ChatReply{Text: stream.text(), Stopped: true, ChangeStarted: tools.submitted.Load()}
+	if started, ok := tools.started.Load().(startedChange); ok {
+		reply.ChangeTool, reply.ChangeDatabase = started.tool, started.database
+	}
+
+	return reply
 }
 
 // approvalEndedReply is the whole answer of a turn whose approval was not
