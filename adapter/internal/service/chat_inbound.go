@@ -129,7 +129,7 @@ func (c *ChatInbound) receive(ctx context.Context, header http.Header, body io.R
 				c.logger.ErrorContext(ctx, "slack uninstall cleanup failed", "err", err)
 			}
 		})
-	case ChatEventMessage, ChatEventHomeOpened, ChatEventDisconnect, ChatEventUserLeft:
+	case ChatEventMessage, ChatEventHomeOpened, ChatEventDisconnect, ChatEventUserLeft, ChatEventDecision:
 		if c.linking != nil {
 			c.start(ctx, func(ctx context.Context) { c.linking.Handle(ctx, delivery) })
 		}

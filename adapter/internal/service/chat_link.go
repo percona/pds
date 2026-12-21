@@ -83,6 +83,12 @@ func (l *ChatLinking) Handle(ctx context.Context, d ChatDelivery) {
 		}
 	case ChatEventUserLeft:
 		err = l.oauth.UnlinkChat(ctx, d.WorkspaceID, d.UserID, ActorSystem)
+	case ChatEventDecision:
+		if l.turns != nil {
+			l.turns.Decide(ctx, d, func(ctx context.Context) (AgentCaller, error) {
+				return l.oauth.AuthenticateChat(ctx, d.WorkspaceID, d.UserID)
+			})
+		}
 	}
 	if err != nil {
 		l.logger.ErrorContext(ctx, "a chat event was not handled", "event", string(d.Event), "err", err)

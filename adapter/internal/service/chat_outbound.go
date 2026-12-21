@@ -50,6 +50,10 @@ func (o *ChatOutbound) clean(card ChatCard) ChatCard {
 		out.Button = &ChatButton{Label: o.text(card.Button.Label), URL: card.Button.URL}
 	}
 
+	for _, action := range card.Actions {
+		out.Actions = append(out.Actions, ChatCardAction{ID: action.ID, Label: o.text(action.Label), Value: action.Value})
+	}
+
 	return out
 }
 
@@ -84,6 +88,21 @@ func (o *ChatOutbound) own(link string) bool {
 	rest, ok := strings.CutPrefix(strings.ToLower(link), o.publicURL)
 
 	return ok && (rest == "" || strings.HasPrefix(rest, "/") || strings.HasPrefix(rest, "?") || strings.HasPrefix(rest, "#"))
+}
+
+// PostCard filters a card and posts it in a person's conversation.
+func (o *ChatOutbound) PostCard(ctx context.Context, to ChatTarget, card ChatCard) (string, error) {
+	return o.platform.PostCard(ctx, to, o.clean(card))
+}
+
+// UpdateCard filters a card and replaces the one the reference names.
+func (o *ChatOutbound) UpdateCard(ctx context.Context, to ChatTarget, ref string, card ChatCard) error {
+	return o.platform.UpdateCard(ctx, to, ref, o.clean(card))
+}
+
+// Whisper shows a person a line only they see, after the same filter.
+func (o *ChatOutbound) Whisper(ctx context.Context, to ChatTarget, text string) error {
+	return o.platform.Whisper(ctx, to, o.text(text))
 }
 
 // Say posts one message to a person where they asked, after the same filter.

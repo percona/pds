@@ -148,7 +148,7 @@ func (r *Registry) Server(caller auth.Caller) *sdk.Server {
 // clients the control plane knows may read and nothing more.
 func accessOf(caller auth.Caller) auth.Access {
 	switch caller.Identity.Client.Kind {
-	case auth.ClientChat, auth.ClientMCP:
+	case auth.ClientChat, auth.ClientMCP, auth.ClientSlack:
 		return caller.Access
 	default:
 		return auth.AccessRead

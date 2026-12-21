@@ -173,3 +173,40 @@ func (s *slackStream) Stop(ctx context.Context) error {
 
 	return nil
 }
+
+// PostCard posts a card in the person's conversation.
+func (p *SlackPlatform) PostCard(ctx context.Context, to ChatTarget, card ChatCard) (string, error) {
+	token, err := p.token(ctx, to.WorkspaceID)
+	if err != nil {
+		return "", err
+	}
+	ref, err := p.people.PostMessage(ctx, token, to.Channel, to.Thread, slackMessage(card))
+	if err != nil {
+		return "", fmt.Errorf("post to Slack: %w", err)
+	}
+
+	return ref, nil
+}
+
+// UpdateCard edits a card PostCard posted.
+func (p *SlackPlatform) UpdateCard(ctx context.Context, to ChatTarget, ref string, card ChatCard) error {
+	token, err := p.token(ctx, to.WorkspaceID)
+	if err != nil {
+		return err
+	}
+
+	return p.Update(ctx, token, to.Channel, ref, card)
+}
+
+// Whisper posts a line only the person sees.
+func (p *SlackPlatform) Whisper(ctx context.Context, to ChatTarget, text string) error {
+	token, err := p.token(ctx, to.WorkspaceID)
+	if err != nil {
+		return err
+	}
+	if err := p.people.PostEphemeral(ctx, token, to.Channel, to.UserID, to.Thread, slackclient.Message{Text: text}); err != nil {
+		return fmt.Errorf("whisper in Slack: %w", err)
+	}
+
+	return nil
+}

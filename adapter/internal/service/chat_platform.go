@@ -37,6 +37,14 @@ type ChatPlatform interface {
 	Update(ctx context.Context, token, channel, ref string, message ChatCard) error
 	// Reply adds a line of text in the thread of a message.
 	Reply(ctx context.Context, token, channel, ref, text string) error
+	// PostCard puts a message in the conversation a person started and returns
+	// the reference to edit it by.
+	PostCard(ctx context.Context, to ChatTarget, message ChatCard) (string, error)
+	// UpdateCard replaces a message PostCard returned the reference of, in the
+	// conversation it was posted to.
+	UpdateCard(ctx context.Context, to ChatTarget, ref string, message ChatCard) error
+	// Whisper posts a line only the person sees, in their conversation.
+	Whisper(ctx context.Context, to ChatTarget, text string) error
 	// SetStatus shows a status line in the conversation while the answer is
 	// being worked out. The platform clears it when the answer arrives. A
 	// platform without the experience wraps ErrChatNoAgentExperience.
@@ -100,6 +108,16 @@ type ChatCard struct {
 	Fields  []ChatField
 	// Button is nil when the message has no next step.
 	Button *ChatButton
+	// Actions are buttons the platform sends back when they are pressed.
+	Actions []ChatCardAction
+}
+
+// ChatCardAction is a button whose press comes back to the control plane. ID says
+// which button it is and Value carries what it is about.
+type ChatCardAction struct {
+	ID    string
+	Label string
+	Value string
 }
 
 // ChatField is one labelled fact of a message.
@@ -119,6 +137,9 @@ type ChatEventKind string
 
 // ChatEventUninstalled means the platform withdrew the app from a workspace.
 const ChatEventUninstalled ChatEventKind = "uninstalled"
+
+// ChatEventDecision means a person pressed Approve or Reject on a card.
+const ChatEventDecision ChatEventKind = "decision"
 
 // What a person does in the app: write to it, open its home view, press
 // Disconnect there, or leave the workspace.
@@ -149,6 +170,10 @@ type ChatDelivery struct {
 	Thread  string
 	// Text is what a message says.
 	Text string
+	// ApprovalID and Approve say which card a decision is about and what it
+	// answered.
+	ApprovalID string
+	Approve    bool
 	// ThreadAt is when the thread a message was written in began, and zero for
 	// a message that starts one.
 	ThreadAt time.Time

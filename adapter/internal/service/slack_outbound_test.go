@@ -118,3 +118,27 @@ func (*fakeChatPlatform) Update(context.Context, string, string, string, service
 }
 
 func (*fakeChatPlatform) Reply(context.Context, string, string, string, string) error { return nil }
+
+func TestSlackPlatformShowsActionsAsButtonsThatComeBackWithTheirValue(t *testing.T) {
+	sender := &fakeSlackSender{}
+	platform := service.NewSlackPlatform(slackSigningSecret, service.WithSlackSender(sender))
+	var fields []service.ChatField
+	for i := range 12 {
+		fields = append(fields, service.ChatField{Name: "Setting", Value: string(rune('a' + i))})
+	}
+
+	_, err := platform.Post(t.Context(), "xoxb-bot", "D0ANA", service.ChatCard{
+		Heading: "Scale a database", Fields: fields,
+		Actions: []service.ChatCardAction{{ID: "pds_approve", Label: "Approve", Value: "abc"}, {ID: "pds_reject", Label: "Reject", Value: "abc"}},
+	})
+
+	require.NoError(t, err)
+	blocks := sender.posted[0].message.Blocks
+	require.Len(t, blocks, 4, "a header, twelve fields in two sections, and the buttons")
+	assert.Len(t, blocks[1]["fields"], 10)
+	assert.Len(t, blocks[2]["fields"], 2)
+	assert.Equal(t, []map[string]any{
+		{"type": "button", "text": map[string]any{"type": "plain_text", "text": "Approve"}, "action_id": "pds_approve", "value": "abc"},
+		{"type": "button", "text": map[string]any{"type": "plain_text", "text": "Reject"}, "action_id": "pds_reject", "value": "abc"},
+	}, blocks[3]["elements"])
+}

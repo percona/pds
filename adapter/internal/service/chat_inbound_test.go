@@ -20,6 +20,7 @@ import (
 // fakeChatPlatform feeds the core what a platform would, and remembers the
 // order it was asked in.
 type fakeChatPlatform struct {
+	cardLog
 	mu       sync.Mutex
 	calls    []string
 	authErr  error

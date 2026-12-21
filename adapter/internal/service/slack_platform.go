@@ -21,6 +21,12 @@ import (
 // The id of the button the home view shows, which comes back with a press.
 const slackActionDisconnect = "pds_disconnect"
 
+// The buttons of an approval card.
+const (
+	slackActionApprove = "pds_approve"
+	slackActionReject  = "pds_reject"
+)
+
 // slackMaxSkew is how far a request's timestamp may be from the clock. Slack
 // signs the timestamp, so a recorded request cannot be replayed later.
 const slackMaxSkew = 5 * time.Minute
@@ -141,12 +147,22 @@ func slackMessage(message ChatCard) slackclient.Message {
 	if message.Text != "" {
 		blocks = append(blocks, map[string]any{"type": "section", "text": plain(message.Text, slackSectionMax)})
 	}
-	if len(message.Fields) > 0 {
-		fields := make([]map[string]any, 0, len(message.Fields))
-		for _, field := range message.Fields[:min(len(message.Fields), slackFieldsMax)] {
+	for start := 0; start < len(message.Fields); start += slackFieldsMax {
+		fields := make([]map[string]any, 0, slackFieldsMax)
+		for _, field := range message.Fields[start:min(len(message.Fields), start+slackFieldsMax)] {
 			fields = append(fields, plain(field.Name+"\n"+field.Value, slackFieldMax))
 		}
 		blocks = append(blocks, map[string]any{"type": "section", "fields": fields})
+	}
+	if len(message.Actions) > 0 {
+		buttons := make([]map[string]any, 0, len(message.Actions))
+		for _, action := range message.Actions {
+			buttons = append(buttons, map[string]any{
+				"type": "button", "text": map[string]any{"type": "plain_text", "text": truncateRunes(action.Label, 75)},
+				"action_id": action.ID, "value": action.Value,
+			})
+		}
+		blocks = append(blocks, map[string]any{"type": "actions", "elements": buttons})
 	}
 	if button := message.Button; button != nil {
 		blocks = append(blocks, map[string]any{"type": "actions", "elements": []map[string]any{{
@@ -233,8 +249,15 @@ type slackInteraction struct {
 	User struct {
 		ID string `json:"id"`
 	} `json:"user"`
+	Channel struct {
+		ID string `json:"id"`
+	} `json:"channel"`
+	Message struct {
+		ThreadTS string `json:"thread_ts"`
+	} `json:"message"`
 	Actions []struct {
 		ActionID string `json:"action_id"`
+		Value    string `json:"value"`
 	} `json:"actions"`
 }
 
@@ -330,8 +353,13 @@ func decodeSlackInteraction(body []byte) (ChatDelivery, error) {
 
 	delivery := ChatDelivery{WorkspaceID: payload.Team.ID, AppID: payload.AppID}
 	for _, action := range payload.Actions {
-		if action.ActionID == slackActionDisconnect {
+		switch action.ActionID {
+		case slackActionDisconnect:
 			delivery.Event, delivery.UserID = ChatEventDisconnect, payload.User.ID
+		case slackActionApprove, slackActionReject:
+			delivery.Event, delivery.UserID = ChatEventDecision, payload.User.ID
+			delivery.Channel, delivery.Thread = payload.Channel.ID, payload.Message.ThreadTS
+			delivery.ApprovalID, delivery.Approve = action.Value, action.ActionID == slackActionApprove
 		}
 	}
 

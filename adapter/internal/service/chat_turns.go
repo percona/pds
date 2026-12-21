@@ -55,6 +55,8 @@ type ChatTurns struct {
 
 	mu      sync.Mutex
 	running map[string]struct{}
+	// cards are the approval cards posted and not yet forgotten, by approval id.
+	cards map[string]*turnCard
 }
 
 // ChatTurnsOption configures ChatTurns.
@@ -67,7 +69,7 @@ func WithTurnClock(now func() time.Time) ChatTurnsOption {
 
 // NewChatTurns returns the turn runner.
 func NewChatTurns(out *ChatOutbound, chat *Chat, transcripts ChatTranscriptStore, logger *slog.Logger, options ...ChatTurnsOption) *ChatTurns {
-	t := &ChatTurns{out: out, chat: chat, transcripts: transcripts, logger: logger, now: time.Now, running: map[string]struct{}{}}
+	t := &ChatTurns{out: out, chat: chat, transcripts: transcripts, logger: logger, now: time.Now, running: map[string]struct{}{}, cards: map[string]*turnCard{}}
 	for _, option := range options {
 		option(t)
 	}
@@ -123,7 +125,8 @@ func (t *ChatTurns) Ask(ctx context.Context, d ChatDelivery, caller AgentCaller)
 	}
 
 	out := &turnStream{ctx: ctx, out: t.out, to: to, logger: t.logger}
-	reply, err := t.chat.Reply(auth.WithIdentity(ctx, caller.Caller.Identity), ChatRequest{
+	asker := auth.WithIdentity(ctx, caller.Caller.Identity)
+	reply, err := t.chat.Reply(asker, ChatRequest{
 		Provider: ProviderAnthropic, Model: claude.DefaultModel, Message: message, Transcript: history,
 		Progress: func(p ChatProgress) {
 			if err := t.out.SetStatus(ctx, to, p.Label); err != nil {
@@ -131,6 +134,11 @@ func (t *ChatTurns) Ask(ctx context.Context, d ChatDelivery, caller AgentCaller)
 			}
 		},
 		Text: out.write,
+		Approval: func(approval ChatApproval) {
+			out.stop()
+			t.showCard(asker, to, caller.Caller.Identity, approval)
+		},
+		Settled: func(end ChatApprovalEnd) { t.settleCard(ctx, end) },
 	})
 	if err != nil {
 		t.logger.WarnContext(ctx, "a chat turn did not finish", "reason", turnReason(err))
