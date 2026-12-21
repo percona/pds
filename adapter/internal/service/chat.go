@@ -11,6 +11,7 @@ import (
 	"time"
 	"unicode/utf8"
 
+	"github.com/percona/pds/adapter/internal/auth"
 	"github.com/percona/pds/adapter/internal/client/claude"
 	"github.com/percona/pds/adapter/internal/engine"
 	"github.com/percona/pds/adapter/internal/log"
@@ -77,6 +78,14 @@ type ChatRequest struct {
 	// person answers it through Decide. Without it no change is made. It is
 	// called from the goroutine running Reply, never concurrently.
 	Approval func(ChatApproval)
+	// Access, when set, is the most the turn's tools may do. The turn serves
+	// the lowest of it and what the Organization and the person's role allow.
+	Access auth.Access
+	// NoChanges, when set, refuses every change the model asks for with this
+	// sentence instead of putting it to the person, and Refused hears that it
+	// did. The model reads the sentence as the tool's result.
+	NoChanges string
+	Refused   func()
 	// Settled hears how each approval ended, so the card can say so.
 	Settled func(ChatApprovalEnd)
 	// Stop, when set, ends the turn once it is closed: the model call and any
@@ -434,12 +443,13 @@ func (c *Chat) answer(ctx context.Context, req ChatRequest, completer claude.Com
 	}
 	report("Thinking")
 
-	tools, err := c.connectTools(ctx, strings.TrimSpace(req.Provider))
+	tools, err := c.connectTools(ctx, strings.TrimSpace(req.Provider), req.Access)
 	if err != nil {
 		return nil, fmt.Errorf("connect the Chat's tools: %w", err)
 	}
 	defer tools.close(ctx)
 	tools.approve = c.approverFor(ctx, req, budget, gone)
+	tools.noChanges, tools.refused = req.NoChanges, req.Refused
 	tools.changeCtx = ctx
 
 	messages := chatMessagesToClaude(thread)

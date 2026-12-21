@@ -23,6 +23,9 @@ var ErrTeamNameReserved = errors.New("a team cannot be named all")
 // delete.
 var ErrAIAccess = errors.New("the most agents may do is read, change, or change and delete")
 
+// ErrSlackConversations means Slack conversations is not off, read or change.
+var ErrSlackConversations = errors.New("the setting for conversations in Slack is off, read, or change")
+
 const maxTeamName = 128
 
 // DirectoryStore is what an Organization's admin changes: its Teams and the
@@ -85,12 +88,22 @@ func (d *Directory) SetAI(ctx context.Context, organizationID uint, settings sto
 	if !auth.Access(settings.Access).Valid() {
 		return ErrAIAccess
 	}
+	if settings.SlackConversations == "" {
+		current, err := d.store.OrganizationAI(ctx, organizationID)
+		if err != nil {
+			return err
+		}
+		settings.SlackConversations = current.SlackConversations
+	}
+	if !store.ValidSlackConversations(settings.SlackConversations) {
+		return ErrSlackConversations
+	}
 	if err := d.store.SetOrganizationAI(ctx, organizationID, settings); err != nil {
 		return err
 	}
 	if d.recorder != nil {
 		d.recorder.Record(ctx, ActivityEvent{
-			Action: ActionOrganizationAI, Outcome: OutcomeSucceeded, Target: fmt.Sprintf("%s, passwords %s, SQL writes %s", settings.Access, onOff(settings.Passwords), onOff(settings.SQLWrites)),
+			Action: ActionOrganizationAI, Outcome: OutcomeSucceeded, Target: fmt.Sprintf("%s, passwords %s, SQL writes %s, Slack conversations %s", settings.Access, onOff(settings.Passwords), onOff(settings.SQLWrites), settings.SlackConversations),
 		})
 	}
 

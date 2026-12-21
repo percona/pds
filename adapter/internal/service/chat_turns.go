@@ -7,6 +7,7 @@ import (
 	"log/slog"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 	"unicode/utf8"
 
@@ -34,7 +35,19 @@ const (
 	chatThreadGone    = "PDS keeps a conversation for 24 hours, so the earlier messages in this thread are gone. This answer uses only your latest message."
 	chatTurnFailed    = "Something went wrong while answering. Send your message again."
 	chatTurnTimedOut  = "That took too long. Send your message again."
+	chatSlackOff      = "Slack conversations are turned off for your organization. Contact your organization admin."
+	chatSlackReadOnly = "Changes from Slack are turned off for your organization. You can still ask questions here, or make the change in the console."
+	chatTooFast       = "You're sending messages faster than PDS can answer. Try again in a few minutes."
 	chatTurnNotStored = "Your answer was sent, but PDS could not keep this conversation. Earlier messages may be missing next time."
+)
+
+// The most one person and one workspace may send, in any sliding window.
+const (
+	chatPersonLimit     = 20
+	chatPersonWindow    = 10 * time.Minute
+	chatWorkspaceLimit  = 200
+	chatWorkspaceWindow = time.Hour
+	chatLimiterKeys     = 10000
 )
 
 // ChatTranscripts keeps the thread of each conversation on a chat platform.
@@ -55,6 +68,9 @@ type ChatTurns struct {
 
 	mu      sync.Mutex
 	running map[string]struct{}
+
+	people     *rateLimiter
+	workspaces *rateLimiter
 }
 
 // ChatTurnsOption configures ChatTurns.
@@ -71,6 +87,9 @@ func NewChatTurns(out *ChatOutbound, chat *Chat, transcripts ChatTranscriptStore
 	for _, option := range options {
 		option(t)
 	}
+	clock := func() time.Time { return t.now() }
+	t.people = newRateLimiter(chatPersonLimit, chatPersonWindow, chatLimiterKeys, clock)
+	t.workspaces = newRateLimiter(chatWorkspaceLimit, chatWorkspaceWindow, chatLimiterKeys, clock)
 
 	return t
 }
@@ -87,6 +106,16 @@ func (t *ChatTurns) Ask(ctx context.Context, d ChatDelivery, caller AgentCaller)
 	to := ChatTarget{WorkspaceID: d.WorkspaceID, UserID: d.UserID, Channel: d.Channel, Thread: d.Thread}
 	message := strings.TrimSpace(d.Text)
 	if message == "" {
+		return
+	}
+	if caller.SlackConversations == store.SlackOff {
+		t.say(ctx, to, chatSlackOff)
+
+		return
+	}
+	if !t.people.allow(d.WorkspaceID+"/"+d.UserID) || !t.workspaces.allow(d.WorkspaceID) {
+		t.say(ctx, to, chatTooFast)
+
 		return
 	}
 	if utf8.RuneCountInString(message) > maxChatChars {
@@ -123,15 +152,21 @@ func (t *ChatTurns) Ask(ctx context.Context, d ChatDelivery, caller AgentCaller)
 	}
 
 	out := &turnStream{ctx: ctx, out: t.out, to: to, logger: t.logger}
-	reply, err := t.chat.Reply(auth.WithIdentity(ctx, caller.Caller.Identity), ChatRequest{
+	var refused atomic.Bool
+	request := ChatRequest{
 		Provider: ProviderAnthropic, Model: claude.DefaultModel, Message: message, Transcript: history,
+		Access: caller.Caller.Access,
 		Progress: func(p ChatProgress) {
 			if err := t.out.SetStatus(ctx, to, p.Label); err != nil {
 				t.logger.WarnContext(ctx, "the status line was not set")
 			}
 		},
 		Text: out.write,
-	})
+	}
+	if caller.SlackConversations != store.SlackChange {
+		request.NoChanges, request.Refused = chatSlackReadOnly, func() { refused.Store(true) }
+	}
+	reply, err := t.chat.Reply(auth.WithIdentity(ctx, caller.Caller.Identity), request)
 	if err != nil {
 		t.logger.WarnContext(ctx, "a chat turn did not finish", "reason", turnReason(err))
 		out.fail(turnFailure(err))
@@ -140,6 +175,9 @@ func (t *ChatTurns) Ask(ctx context.Context, d ChatDelivery, caller AgentCaller)
 	}
 
 	out.finish(reply.Text)
+	if refused.Load() {
+		t.say(ctx, to, chatSlackReadOnly)
+	}
 	if out.noAgent {
 		t.say(ctx, to, chatPaidPlan)
 	}
