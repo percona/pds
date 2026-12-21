@@ -172,7 +172,7 @@ func TestSlackPlatformRefusesABodyItCannotRead(t *testing.T) {
 func TestSlackPlatformReadsAnApprovalPress(t *testing.T) {
 	platform := service.NewSlackPlatform(slackSigningSecret)
 
-	for action, approve := range map[string]bool{"pds_approve": true, "pds_reject": false} {
+	for action, approve := range map[string]bool{"pds_approve": true, "pds_decline": false} {
 		payload := `{"type":"block_actions","team":{"id":"T0ACME"},"api_app_id":"A0APP","user":{"id":"U0ANA"},` +
 			`"channel":{"id":"D0ANA"},"message":{"ts":"1700000100.000001","thread_ts":"1700000000.000100"},` +
 			`"actions":[{"action_id":"` + action + `","value":"abc123"}]}`

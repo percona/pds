@@ -125,6 +125,7 @@ func (t *ChatTurns) Ask(ctx context.Context, d ChatDelivery, caller AgentCaller)
 	}
 
 	out := &turnStream{ctx: ctx, out: t.out, to: to, logger: t.logger}
+	facts := newTurnFacts()
 	asker := auth.WithIdentity(ctx, caller.Caller.Identity)
 	reply, err := t.chat.Reply(asker, ChatRequest{
 		Provider: ProviderAnthropic, Model: claude.DefaultModel, Message: message, Transcript: history,
@@ -133,7 +134,7 @@ func (t *ChatTurns) Ask(ctx context.Context, d ChatDelivery, caller AgentCaller)
 				t.logger.WarnContext(ctx, "the status line was not set")
 			}
 		},
-		Text: out.write,
+		Text: out.write, ToolResult: facts.hear,
 		Approval: func(approval ChatApproval) {
 			out.stop()
 			t.showCard(asker, to, caller.Caller.Identity, approval)
@@ -150,8 +151,22 @@ func (t *ChatTurns) Ask(ctx context.Context, d ChatDelivery, caller AgentCaller)
 	out.finish(reply.Text)
 	if out.noAgent {
 		t.say(ctx, to, chatPaidPlan)
+	} else {
+		t.show(ctx, to, facts)
 	}
 	t.keep(ctx, d, scope, history, reply.Messages)
+}
+
+// show follows the streamed answer with the facts the turn's tools read, as a
+// message of their own in the thread.
+func (t *ChatTurns) show(ctx context.Context, to ChatTarget, facts *turnFacts) {
+	message, ok := facts.facts(t.out.publicURL)
+	if !ok {
+		return
+	}
+	if err := t.out.Show(ctx, to, message); err != nil {
+		t.logger.WarnContext(ctx, "the facts were not sent")
+	}
 }
 
 func (t *ChatTurns) begin(key string) bool {

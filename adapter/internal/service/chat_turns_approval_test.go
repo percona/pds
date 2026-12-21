@@ -179,7 +179,7 @@ func TestAChangeIsPutToThePersonOnACardBelowTheStreamAndRunsWhenTheyApprove(t *t
 	assert.Equal(t, "Nothing changes until you approve. Expires at 09:15 UTC.", card.card.Text)
 	require.Len(t, card.card.Actions, 2)
 	assert.Equal(t, service.ChatCardAction{ID: "pds_approve", Label: "Approve", Value: approvalIDOf(card)}, card.card.Actions[0])
-	assert.Equal(t, service.ChatCardAction{ID: "pds_reject", Label: "Reject", Value: approvalIDOf(card)}, card.card.Actions[1])
+	assert.Equal(t, service.ChatCardAction{ID: "pds_decline", Label: "Reject", Value: approvalIDOf(card)}, card.card.Actions[1])
 	assert.Empty(t, changeRequests(w.api), "nothing runs before the person presses")
 	require.Len(t, w.platform.opened(), 1)
 	assert.True(t, w.platform.opened()[0].stopped, "the stream stops so the card sits below it")

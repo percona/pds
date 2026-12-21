@@ -35,6 +35,8 @@ type ChatPlatform interface {
 	Post(ctx context.Context, token, channel string, message ChatCard) (string, error)
 	// Update replaces a message Post returned the reference of.
 	Update(ctx context.Context, token, channel, ref string, message ChatCard) error
+	// Show posts facts in the thread the person asked in.
+	Show(ctx context.Context, to ChatTarget, facts ChatFacts) error
 	// Reply adds a line of text in the thread of a message.
 	Reply(ctx context.Context, token, channel, ref, text string) error
 	// PostCard puts a message in the conversation a person started and returns
@@ -202,3 +204,34 @@ func ChatRefusalReason(err error) string {
 
 	return ""
 }
+
+// ChatFacts is a message of facts the control plane built, in the words every
+// platform shares: text, groups of labelled fields, a context line and buttons.
+// A value marks its inline code with backticks and holds no other markup; each
+// platform shows it its own way.
+type ChatFacts struct {
+	Text    string
+	Groups  []ChatFieldGroup
+	Context string
+	Buttons []ChatFactButton
+}
+
+// ChatFieldGroup is labelled fields shown together under an optional title. A
+// platform that shows fewer fields at once splits a long group.
+type ChatFieldGroup struct {
+	Title  string
+	Fields []ChatField
+}
+
+// ChatFactButton is a button that either opens a link into the control plane or
+// answers an approval. A button with an ApprovalID is the decision, to approve
+// when Approve is set and to decline otherwise.
+type ChatFactButton struct {
+	Label      string
+	URL        string
+	ApprovalID string
+	Approve    bool
+}
+
+// maxChatGroupFields is how many fields one group holds.
+const maxChatGroupFields = 10

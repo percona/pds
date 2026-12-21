@@ -209,7 +209,7 @@ func openCard(approval ChatApproval) ChatCard {
 	}
 	card.Actions = []ChatCardAction{
 		{ID: slackActionApprove, Label: approve, Value: approval.ID},
-		{ID: slackActionReject, Label: cardReject, Value: approval.ID},
+		{ID: slackActionDecline, Label: cardReject, Value: approval.ID},
 	}
 
 	return card

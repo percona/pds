@@ -129,7 +129,7 @@ func TestSlackPlatformShowsActionsAsButtonsThatComeBackWithTheirValue(t *testing
 
 	_, err := platform.Post(t.Context(), "xoxb-bot", "D0ANA", service.ChatCard{
 		Heading: "Scale a database", Fields: fields,
-		Actions: []service.ChatCardAction{{ID: "pds_approve", Label: "Approve", Value: "abc"}, {ID: "pds_reject", Label: "Reject", Value: "abc"}},
+		Actions: []service.ChatCardAction{{ID: "pds_approve", Label: "Approve", Value: "abc"}, {ID: "pds_decline", Label: "Reject", Value: "abc"}},
 	})
 
 	require.NoError(t, err)
@@ -139,6 +139,6 @@ func TestSlackPlatformShowsActionsAsButtonsThatComeBackWithTheirValue(t *testing
 	assert.Len(t, blocks[2]["fields"], 2)
 	assert.Equal(t, []map[string]any{
 		{"type": "button", "text": map[string]any{"type": "plain_text", "text": "Approve"}, "action_id": "pds_approve", "value": "abc"},
-		{"type": "button", "text": map[string]any{"type": "plain_text", "text": "Reject"}, "action_id": "pds_reject", "value": "abc"},
+		{"type": "button", "text": map[string]any{"type": "plain_text", "text": "Reject"}, "action_id": "pds_decline", "value": "abc"},
 	}, blocks[3]["elements"])
 }

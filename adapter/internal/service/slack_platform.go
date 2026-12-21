@@ -21,12 +21,6 @@ import (
 // The id of the button the home view shows, which comes back with a press.
 const slackActionDisconnect = "pds_disconnect"
 
-// The buttons of an approval card.
-const (
-	slackActionApprove = "pds_approve"
-	slackActionReject  = "pds_reject"
-)
-
 // slackMaxSkew is how far a request's timestamp may be from the clock. Slack
 // signs the timestamp, so a recorded request cannot be replayed later.
 const slackMaxSkew = 5 * time.Minute
@@ -356,7 +350,7 @@ func decodeSlackInteraction(body []byte) (ChatDelivery, error) {
 		switch action.ActionID {
 		case slackActionDisconnect:
 			delivery.Event, delivery.UserID = ChatEventDisconnect, payload.User.ID
-		case slackActionApprove, slackActionReject:
+		case slackActionApprove, slackActionDecline:
 			delivery.Event, delivery.UserID = ChatEventDecision, payload.User.ID
 			delivery.Channel, delivery.Thread = payload.Channel.ID, payload.Message.ThreadTS
 			delivery.ApprovalID, delivery.Approve = action.Value, action.ActionID == slackActionApprove

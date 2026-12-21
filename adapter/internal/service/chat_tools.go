@@ -62,6 +62,8 @@ type chatTools struct {
 	// approve asks the person. A turn that cannot ask has none, and its
 	// changes are refused.
 	approve approver
+	// heard, when set, is told the text of every call that succeeded.
+	heard func(tool, result string)
 	// slots bounds the calls being made at once.
 	slots chan struct{}
 	// ended is how the turn was cut short by an approval that expired or was
@@ -270,7 +272,11 @@ func (t *chatTools) call(ctx context.Context, block claude.ContentBlock) claude.
 
 		return result
 	}
-	result.Content, result.IsError = clipToolResult(redactCredentials(resultText(answer))), answer.IsError
+	text := redactCredentials(resultText(answer))
+	if t.heard != nil && !answer.IsError {
+		t.heard(block.Name, text)
+	}
+	result.Content, result.IsError = clipToolResult(text), answer.IsError
 
 	return result
 }

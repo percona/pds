@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"log/slog"
+	"net/http"
 	"strings"
 	"sync"
 	"testing"
@@ -130,8 +131,15 @@ type turnWorld struct {
 func newTurnWorld(t *testing.T, rounds ...streamRound) *turnWorld {
 	t.Helper()
 
+	return newTurnWorldOver(t, newToolAPI(), rounds...)
+}
+
+// newTurnWorldOver is a turn world whose tools call api.
+func newTurnWorldOver(t *testing.T, api http.Handler, rounds ...streamRound) *turnWorld {
+	t.Helper()
+
 	w := &turnWorld{linkWorld: newLinkWorld(t), transcripts: &memoryTranscripts{}, completer: &streamingCompleter{rounds: rounds}}
-	w.chat = service.NewChat(newFakeChatDBs(testInstance()), nil, withTestChats(), withToolFixtures(), service.WithChatCompleter(w.completer))
+	w.chat = service.NewChat(newFakeChatDBs(testInstance()), nil, withTestChats(), withTools(api), service.WithChatCompleter(w.completer))
 	w.wire(t, w.chat)
 	w.link(t)
 	w.platform.mu.Lock()

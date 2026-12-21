@@ -37,6 +37,8 @@ type fakeChatPlatform struct {
 	statusErr error
 	streams   []*fakeStream
 	streamErr error
+
+	facts []service.ChatFacts
 }
 
 func (f *fakeChatPlatform) Authenticate(http.Header, []byte, time.Time) error {
@@ -94,6 +96,22 @@ func (f *fakeChatPlatform) Say(_ context.Context, to service.ChatTarget, text st
 	f.says = append(f.says, said{to: to, text: text})
 
 	return nil
+}
+
+func (f *fakeChatPlatform) Show(_ context.Context, _ service.ChatTarget, facts service.ChatFacts) error {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+
+	f.facts = append(f.facts, facts)
+
+	return nil
+}
+
+func (f *fakeChatPlatform) shown() []service.ChatFacts {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+
+	return append([]service.ChatFacts(nil), f.facts...)
 }
 
 func (f *fakeChatPlatform) ShowHome(_ context.Context, workspaceID, userID string, home service.ChatHome) error {
