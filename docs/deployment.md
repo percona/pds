@@ -739,6 +739,11 @@ console's Slack page with Add to Slack. The Percona-hosted control plane keeps
 Slack off; a self-hosted one needs its own Slack app. The page says why Add to
 Slack is missing: no Slack app is configured, or the `slack` surface is off.
 
+The public page "PDS for Slack: data handling" (`landing/src/pages/slack-data-handling.tsx`,
+served at `/slack-data-handling/`) states the model, retention, tenancy,
+residency and training rules. The Add to Slack screen links it, so a change to
+what PDS keeps or sends changes that page in the same PR.
+
 The control plane's public address (`adapter.hub.publicURL`) must be reachable
 from the internet, because Slack calls `/api/slack/events`,
 `/api/slack/interactions` and `/api/slack/oauth/callback` on it. Whatever sits in

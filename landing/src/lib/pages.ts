@@ -1,7 +1,7 @@
 /** The public origin every canonical link, sitemap entry and social card names. */
 export const siteOrigin = "https://pds.percona.com";
 
-export type PageId = "home" | "cost" | "rds" | "byoc" | "alternatives" | "agents";
+export type PageId = "home" | "cost" | "rds" | "byoc" | "alternatives" | "agents" | "slack";
 
 export type Page = {
   id: PageId;
@@ -63,6 +63,14 @@ export const pages: readonly Page[] = [
     description:
       "The PDS MCP server and Claude Code plugin let AI agents create, scale, back up and restore your databases, with every change limited to what you allow.",
     label: "AI agents",
+  },
+  {
+    id: "slack",
+    path: "/slack-data-handling/",
+    title: "PDS for Slack: data handling and privacy",
+    description:
+      "How PDS for Slack handles your data: your own model provider and key, 24 hour retention, one workspace per organization, where it runs, and no training.",
+    label: "Slack data handling",
   },
 ];
 

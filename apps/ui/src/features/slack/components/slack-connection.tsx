@@ -27,6 +27,8 @@ import type { SlackConnectionStatus, SlackInstallResult, SlackUnavailableReason 
 
 const hostedReason = "Contact Percona support.";
 
+const dataHandlingUrl = "https://pds.percona.com/slack-data-handling/";
+
 /** What a self-hosted admin does about each reason Add to Slack is missing. */
 const selfHostedReasons: Record<SlackUnavailableReason, string> = {
   not_configured:
@@ -187,6 +189,18 @@ function SlackCard({
           <p className="text-sm text-muted-foreground">
             Connect the Slack workspace your organization works in. Slack asks you to allow PDS,
             then returns you here.
+          </p>
+          <p className="text-sm text-muted-foreground">
+            Your messages go to your own model provider and key and are kept for 24 hours. Read{" "}
+            <a
+              href={dataHandlingUrl}
+              target="_blank"
+              rel="noreferrer"
+              className="font-medium text-primary underline underline-offset-4"
+            >
+              PDS for Slack: data handling
+            </a>
+            .
           </p>
           {start.error ? (
             <p role="alert" className="text-sm text-destructive">
