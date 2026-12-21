@@ -127,6 +127,9 @@ type fakeSlackAPI struct {
 	install    slackclient.Install
 	rotation   slackclient.Rotation
 	refreshErr error
+	// onRefused runs when a refresh is refused, the way another replica rotating
+	// the same token meanwhile would show.
+	onRefused  func()
 	refreshed  []string
 	exchange   error
 	revokeErr  error
@@ -155,6 +158,10 @@ func (f *fakeSlackAPI) Refresh(_ context.Context, _, _, refreshToken string) (sl
 
 	f.refreshed = append(f.refreshed, refreshToken)
 	if f.refreshErr != nil {
+		if f.onRefused != nil {
+			f.onRefused()
+		}
+
 		return slackclient.Rotation{}, f.refreshErr
 	}
 
