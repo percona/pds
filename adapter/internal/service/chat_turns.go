@@ -2,6 +2,7 @@ package service
 
 import (
 	"context"
+	"crypto/rand"
 	"errors"
 	"fmt"
 	"log/slog"
@@ -50,6 +51,9 @@ const (
 	chatWorkspaceLimit  = 200
 	chatWorkspaceWindow = time.Hour
 	chatLimiterKeys     = 10000
+	// turnLimit is the longest a turn can run, so a reply left open for longer
+	// than this has no process writing it.
+	turnLimit = chatBudget + time.Minute
 )
 
 // ChatTranscripts keeps the thread of each conversation on a chat platform.
@@ -74,6 +78,10 @@ type ChatTurns struct {
 	// recoverEvery is how long recovery waits to try again while the transcripts
 	// cannot be read.
 	recoverEvery time.Duration
+	// id names this process on the replies it streams, and started is when it
+	// began, so recovery closes only what an earlier process left.
+	id      string
+	started time.Time
 
 	mu      sync.Mutex
 	running map[string]*turnRun
@@ -100,10 +108,11 @@ func WithTurnClock(now func() time.Time) ChatTurnsOption {
 
 // NewChatTurns returns the turn runner.
 func NewChatTurns(out *ChatOutbound, chat *Chat, transcripts ChatTranscriptStore, logger *slog.Logger, options ...ChatTurnsOption) *ChatTurns {
-	t := &ChatTurns{out: out, chat: chat, transcripts: transcripts, logger: logger, now: time.Now, recoverEvery: 5 * time.Second, running: map[string]*turnRun{}, cards: map[string]*turnCard{}}
+	t := &ChatTurns{out: out, chat: chat, transcripts: transcripts, logger: logger, now: time.Now, recoverEvery: 5 * time.Second, id: rand.Text(), running: map[string]*turnRun{}, cards: map[string]*turnCard{}}
 	for _, option := range options {
 		option(t)
 	}
+	t.started = t.now()
 	clock := func() time.Time { return t.now() }
 	t.people = newRateLimiter(chatPersonLimit, chatPersonWindow, chatLimiterKeys, clock)
 	t.workspaces = newRateLimiter(chatWorkspaceLimit, chatWorkspaceWindow, chatLimiterKeys, clock)
@@ -117,7 +126,7 @@ func NewChatTurns(out *ChatOutbound, chat *Chat, transcripts ChatTranscriptStore
 //
 // Nothing the person wrote or the model answered is logged.
 func (t *ChatTurns) Ask(ctx context.Context, d ChatDelivery, caller AgentCaller) {
-	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), chatBudget+time.Minute)
+	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), turnLimit)
 	defer cancel()
 
 	to := ChatTarget{WorkspaceID: d.WorkspaceID, UserID: d.UserID, Channel: d.Channel, Thread: d.Thread}
@@ -324,10 +333,14 @@ func (t *ChatTurns) keep(ctx context.Context, d ChatDelivery, scope auth.Scope, 
 		kept = append(kept, store.TranscriptMessage{Role: m.Role, Content: m.Content})
 	}
 
+	var owner string
+	if open != "" {
+		owner = t.id
+	}
 	now := t.now()
 	err := t.transcripts.Save(ctx, store.ChatTranscript{
 		OrganizationID: scope.OrganizationID, Platform: store.PlatformSlack, Ref: conversationRef(d), Account: d.UserID,
-		TeamID: scope.Team.ID, Messages: kept, ExpiresAt: now.Add(chatTranscriptWindow), OpenStream: open,
+		TeamID: scope.Team.ID, Messages: kept, ExpiresAt: now.Add(chatTranscriptWindow), OpenStream: open, StreamOwner: owner,
 	}, now)
 	if err != nil {
 		t.logger.ErrorContext(ctx, "a transcript could not be saved")
@@ -345,19 +358,31 @@ func (t *ChatTurns) closeStream(ctx context.Context, d ChatDelivery, scope auth.
 	}
 }
 
-// Recover ends every reply a restart left open, so Slack stops showing it as
-// being written. It waits and tries again while the transcripts cannot be read,
-// which is until the database is up, and returns when every one is closed or ctx
-// ends. A reply Slack no longer finds is forgotten, so it is not tried again.
+// Recover ends the replies an earlier process left open, so Slack stops showing
+// them as being written. It leaves alone a reply this process is writing, one a
+// process that started after this one opened, and one another process wrote to
+// within a turn's time limit, which may still be live: it looks again for that
+// one until it is old. It waits and tries again while the transcripts cannot be
+// read, which is until the database is up, and returns when nothing is left to
+// close or ctx ends. A reply Slack no longer finds is forgotten, so it is not
+// tried again.
 func (t *ChatTurns) Recover(ctx context.Context) {
 	for {
 		open, err := t.transcripts.OpenStreams(ctx, store.PlatformSlack)
 		if err == nil {
+			waiting := false
 			for _, stream := range open {
-				t.interrupted(ctx, stream)
+				switch {
+				case stream.Owner == t.id || stream.OpenedAt.After(t.started):
+				case t.now().Sub(stream.OpenedAt) < turnLimit:
+					waiting = true
+				default:
+					t.interrupted(ctx, stream)
+				}
 			}
-
-			return
+			if !waiting {
+				return
+			}
 		}
 		select {
 		case <-ctx.Done():

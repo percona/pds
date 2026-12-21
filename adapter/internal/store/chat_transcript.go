@@ -38,6 +38,9 @@ type ChatTranscript struct {
 	// OpenStream names the message being streamed into this conversation, and is
 	// empty when none is, so a restart can close one it left open.
 	OpenStream string
+	// StreamOwner is the process that is writing OpenStream, so another one
+	// that restarts does not close a reply that is still being written.
+	StreamOwner string
 }
 
 // OpenStream is a streamed reply a conversation left open.
@@ -46,6 +49,10 @@ type OpenStream struct {
 	Platform       string
 	Ref            string
 	Stream         string
+	// Owner is the process that opened it, and OpenedAt is when the transcript
+	// was last saved with it open.
+	Owner    string
+	OpenedAt time.Time
 }
 
 // ChatTranscriptRow is a transcript as stored. The messages are sealed against
@@ -60,6 +67,7 @@ type ChatTranscriptRow struct {
 	TeamID         uint      `gorm:"not null"`
 	Messages       string    `gorm:"type:text;not null"`
 	OpenStream     string    `gorm:"size:128;not null;default:''"`
+	StreamOwner    string    `gorm:"size:64;not null;default:''"`
 	ExpiresAt      time.Time `gorm:"not null;index"`
 	UpdatedAt      time.Time `gorm:"not null"`
 }
@@ -127,7 +135,7 @@ func (c *ChatTranscripts) Load(ctx context.Context, organization uint, platform,
 
 	return ChatTranscript{
 		OrganizationID: organization, Platform: platform, Ref: ref, Account: row.Account, TeamID: row.TeamID,
-		Messages: messages, ExpiresAt: row.ExpiresAt, OpenStream: row.OpenStream,
+		Messages: messages, ExpiresAt: row.ExpiresAt, OpenStream: row.OpenStream, StreamOwner: row.StreamOwner,
 	}, nil
 }
 
@@ -158,10 +166,10 @@ func (c *ChatTranscripts) Save(ctx context.Context, transcript ChatTranscript, n
 
 		return tx.Clauses(clause.OnConflict{
 			Columns:   []clause.Column{{Name: "organization_id"}, {Name: "platform"}, {Name: "ref"}},
-			DoUpdates: clause.AssignmentColumns([]string{"account", "team_id", "messages", "expires_at", "open_stream", "updated_at"}),
+			DoUpdates: clause.AssignmentColumns([]string{"account", "team_id", "messages", "expires_at", "open_stream", "stream_owner", "updated_at"}),
 		}).Create(&ChatTranscriptRow{
 			OrganizationID: transcript.OrganizationID, Platform: transcript.Platform, Ref: transcript.Ref,
-			Account: transcript.Account, TeamID: transcript.TeamID, Messages: sealed, OpenStream: transcript.OpenStream,
+			Account: transcript.Account, TeamID: transcript.TeamID, Messages: sealed, OpenStream: transcript.OpenStream, StreamOwner: transcript.StreamOwner,
 			ExpiresAt: transcript.ExpiresAt.UTC(), UpdatedAt: now.UTC(),
 		}).Error
 	})
@@ -180,13 +188,13 @@ func (c *ChatTranscripts) OpenStreams(ctx context.Context, platform string) ([]O
 	}
 
 	var rows []ChatTranscriptRow
-	if err := db.Select("organization_id", "platform", "ref", "open_stream").
+	if err := db.Select("organization_id", "platform", "ref", "open_stream", "stream_owner", "updated_at").
 		Where("platform = ? AND open_stream <> ''", platform).Find(&rows).Error; err != nil {
 		return nil, fmt.Errorf("list the open streams: %w", scrub(err))
 	}
 	open := make([]OpenStream, 0, len(rows))
 	for _, row := range rows {
-		open = append(open, OpenStream{OrganizationID: row.OrganizationID, Platform: row.Platform, Ref: row.Ref, Stream: row.OpenStream})
+		open = append(open, OpenStream{OrganizationID: row.OrganizationID, Platform: row.Platform, Ref: row.Ref, Stream: row.OpenStream, Owner: row.StreamOwner, OpenedAt: row.UpdatedAt.UTC()})
 	}
 
 	return open, nil
@@ -202,7 +210,7 @@ func (c *ChatTranscripts) CloseStream(ctx context.Context, organization uint, pl
 
 	err = db.Model(&ChatTranscriptRow{}).
 		Where("organization_id = ? AND platform = ? AND ref = ?", organization, platform, ref).
-		Update("open_stream", "").Error
+		Updates(map[string]any{"open_stream": "", "stream_owner": ""}).Error
 	if err != nil {
 		return fmt.Errorf("close the open stream: %w", scrub(err))
 	}

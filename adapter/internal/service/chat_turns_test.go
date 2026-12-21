@@ -124,6 +124,23 @@ type memoryTranscripts struct {
 	// openErr fails the read of the open streams, the way a database that is not
 	// up yet does.
 	openErr error
+	// opened is when each stream was marked open, by row key.
+	opened map[string]time.Time
+}
+
+// leaveOpen stores a row with a stream open, as another process left it.
+func (m *memoryTranscripts) leaveOpen(row store.ChatTranscript, owner string, at time.Time) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if m.rows == nil {
+		m.rows = map[string]store.ChatTranscript{}
+	}
+	if m.opened == nil {
+		m.opened = map[string]time.Time{}
+	}
+	row.StreamOwner = owner
+	m.rows[row.Platform+"/"+row.Ref] = row
+	m.opened[row.Platform+"/"+row.Ref] = at
 }
 
 func (m *memoryTranscripts) Load(_ context.Context, org uint, platform, ref string, now time.Time) (store.ChatTranscript, error) {
@@ -151,7 +168,10 @@ func (m *memoryTranscripts) OpenStreams(_ context.Context, platform string) ([]s
 	var open []store.OpenStream
 	for _, row := range m.rows {
 		if row.Platform == platform && row.OpenStream != "" {
-			open = append(open, store.OpenStream{OrganizationID: row.OrganizationID, Platform: row.Platform, Ref: row.Ref, Stream: row.OpenStream})
+			open = append(open, store.OpenStream{
+				OrganizationID: row.OrganizationID, Platform: row.Platform, Ref: row.Ref, Stream: row.OpenStream,
+				Owner: row.StreamOwner, OpenedAt: m.opened[row.Platform+"/"+row.Ref],
+			})
 		}
 	}
 
@@ -171,12 +191,16 @@ func (m *memoryTranscripts) CloseStream(_ context.Context, org uint, platform, r
 	return nil
 }
 
-func (m *memoryTranscripts) Save(_ context.Context, t store.ChatTranscript, _ time.Time) error {
+func (m *memoryTranscripts) Save(_ context.Context, t store.ChatTranscript, now time.Time) error {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	if m.rows == nil {
 		m.rows = map[string]store.ChatTranscript{}
 	}
+	if m.opened == nil {
+		m.opened = map[string]time.Time{}
+	}
+	m.opened[t.Platform+"/"+t.Ref] = now
 	m.rows[t.Platform+"/"+t.Ref] = t
 	m.saved = append(m.saved, t)
 

@@ -189,12 +189,13 @@ func TestASavedOpenStreamIsListedUntilItIsClosed(t *testing.T) {
 	org := nextOrg(t, db)
 	open := transcriptOf(org, "D1/1.1", "U1")
 	open.OpenStream = "T1/D1/1.2"
+	open.StreamOwner = "replica-a"
 	require.NoError(t, db.Transcripts().Save(t.Context(), open, transcriptNow))
 	require.NoError(t, db.Transcripts().Save(t.Context(), transcriptOf(org, "D2/2.1", "U2"), transcriptNow))
 
 	listed, err := db.Transcripts().OpenStreams(t.Context(), store.PlatformSlack)
 	require.NoError(t, err)
-	assert.Contains(t, listed, store.OpenStream{OrganizationID: org, Platform: store.PlatformSlack, Ref: "D1/1.1", Stream: "T1/D1/1.2"})
+	assert.Contains(t, listed, store.OpenStream{OrganizationID: org, Platform: store.PlatformSlack, Ref: "D1/1.1", Stream: "T1/D1/1.2", Owner: "replica-a", OpenedAt: transcriptNow})
 
 	require.NoError(t, db.Transcripts().CloseStream(t.Context(), org, store.PlatformSlack, "D1/1.1"))
 	listed, err = db.Transcripts().OpenStreams(t.Context(), store.PlatformSlack)

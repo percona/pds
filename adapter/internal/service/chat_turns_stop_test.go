@@ -167,3 +167,56 @@ func TestRecoveryWaitsForTheDatabaseAndThenCloses(t *testing.T) {
 
 	assert.Empty(t, w.transcripts.row("D0ANA/"+thread).OpenStream)
 }
+
+func TestRecoveryNeverClosesAStreamThisProcessIsWriting(t *testing.T) {
+	w, held := stopWorld(t, "orders-dev is busy and ")
+	w.post("how is orders-dev?", thread)
+	<-held.writing
+	w.now = w.now.Add(time.Hour)
+
+	w.turns.Recover(t.Context())
+
+	stream := w.platform.opened()[0]
+	assert.False(t, stream.isStopped(), "a live reply is not interrupted")
+	assert.NotEmpty(t, w.transcripts.row("D0ANA/"+thread).OpenStream)
+	w.stopAs("U0ANA", thread)
+	w.inbound.Wait()
+}
+
+func TestRecoveryClosesAnOldStreamAnotherProcessLeft(t *testing.T) {
+	w := newTurnWorld(t)
+	w.transcripts.leaveOpen(store.ChatTranscript{OrganizationID: 1, Platform: store.PlatformSlack, Ref: "D0ANA/" + thread, OpenStream: "T0ACME/D0ANA/1", ExpiresAt: w.now.Add(time.Hour)},
+		"another-replica", w.now.Add(-time.Hour))
+
+	w.turns.Recover(t.Context())
+
+	assert.Empty(t, w.transcripts.row("D0ANA/"+thread).OpenStream)
+	require.Len(t, w.platform.opened(), 1)
+}
+
+func TestRecoveryLeavesAFreshStreamAnotherProcessIsWriting(t *testing.T) {
+	w := newTurnWorld(t)
+	w.transcripts.leaveOpen(store.ChatTranscript{OrganizationID: 1, Platform: store.PlatformSlack, Ref: "D0ANA/" + thread, OpenStream: "T0ACME/D0ANA/1", ExpiresAt: w.now.Add(time.Hour)},
+		"another-replica", w.now.Add(-time.Minute))
+	ctx, cancel := context.WithCancel(t.Context())
+	done := make(chan struct{})
+	go func() { w.turns.Recover(ctx); close(done) }()
+
+	assert.Never(t, func() bool { return len(w.platform.opened()) > 0 }, 150*time.Millisecond, 10*time.Millisecond)
+	cancel()
+	<-done
+
+	assert.NotEmpty(t, w.transcripts.row("D0ANA/"+thread).OpenStream)
+}
+
+func TestRecoveryIgnoresAStreamOpenedAfterThisProcessStarted(t *testing.T) {
+	w := newTurnWorld(t)
+	w.transcripts.leaveOpen(store.ChatTranscript{OrganizationID: 1, Platform: store.PlatformSlack, Ref: "D0ANA/" + thread, OpenStream: "T0ACME/D0ANA/1", ExpiresAt: w.now.Add(3 * time.Hour)},
+		"another-replica", w.now.Add(time.Minute))
+	w.now = w.now.Add(2 * time.Hour)
+
+	w.turns.Recover(t.Context())
+
+	assert.Empty(t, w.platform.opened())
+	assert.NotEmpty(t, w.transcripts.row("D0ANA/"+thread).OpenStream)
+}
