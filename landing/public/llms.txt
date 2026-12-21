@@ -16,6 +16,7 @@
 - [Bring your own cloud](https://pds.percona.com/byoc/): what runs in your account and what the control plane holds
 - [Alternatives](https://pds.percona.com/alternatives/): PDS compared with Aiven BYOC, PlanetScale Managed and Crunchy Bridge
 - [AI agents](https://pds.percona.com/ai-agents/): the MCP server and the Claude Code plugin
+- [Slack data handling](https://pds.percona.com/slack-data-handling/): the model, retention, tenancy, residency and training rules for PDS for Slack
 
 ## Source
 

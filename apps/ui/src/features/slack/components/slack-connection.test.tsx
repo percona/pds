@@ -74,6 +74,19 @@ describe("SlackConnection", () => {
     );
   });
 
+  it("summarizes how Slack data is handled and links the public page", async () => {
+    stubSlack(ready);
+    renderWithProviders(<SlackConnection />);
+
+    const link = await screen.findByRole("link", { name: "PDS for Slack: data handling" });
+
+    expect(link).toHaveAttribute("href", "https://pds.percona.com/slack-data-handling/");
+    expect(link).toHaveAttribute("target", "_blank");
+    expect(link.closest("p")).toHaveTextContent(
+      "Your messages go to your own model provider and key and are kept for 24 hours.",
+    );
+  });
+
   it("tells a self-hosted admin there is no Slack app yet", async () => {
     stubSlack({ available: false, reason: "not_configured", connected: false });
     renderWithProviders(<SlackConnection selfHosted />);
