@@ -22,6 +22,10 @@ const chatLinkScope = "pds:read pds:change"
 // chatLinkPath is the route that opens a link.
 const chatLinkPath = "/oauth/chat-link?request="
 
+// chatLinkDonePath is where a finished or refused link sends the browser. The
+// console lives under /app/ because the root of a host can be the public site.
+const chatLinkDonePath = "/app/"
+
 // Errors a caller outside the token endpoints tells apart when a person links
 // a chat account.
 var (
@@ -215,7 +219,7 @@ func (o *OAuth) approveChat(
 		o.chat.notifier.Linked(ctx, row.Chat, ChatLinkSummary{Username: placement.Username, Team: team.Name})
 	}
 
-	return o.issuer + "/", nil
+	return o.issuer + chatLinkDonePath, nil
 }
 
 // AuthenticateChat resolves a chat account to the person it is linked to, with

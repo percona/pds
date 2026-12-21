@@ -120,7 +120,7 @@ func TestLinkingMakesASessionWithNoTokensAndSaysSo(t *testing.T) {
 	redirect, err := c.svc.Approve(t.Context(), c.user, c.start(t), c.consentFor(c.user, readOnly()))
 	require.NoError(t, err)
 
-	assert.Equal(t, oauthIssuer+"/", redirect, "the person lands in the console")
+	assert.Equal(t, oauthIssuer+"/app/", redirect, "the person lands in the console")
 	session := c.rows.OnlySession()
 	assert.Equal(t, "slack", session.ClientKind)
 	assert.Equal(t, uint(7), session.UserID)
@@ -383,7 +383,7 @@ func TestCancellingALinkSpendsItAndLandsInTheConsole(t *testing.T) {
 	redirect, err := c.svc.Deny(t.Context(), c.user, token)
 
 	require.NoError(t, err)
-	assert.Equal(t, oauthIssuer+"/", redirect)
+	assert.Equal(t, oauthIssuer+"/app/", redirect, "a refusal also lands in the console")
 	assert.Zero(t, c.rows.SessionCount())
 	_, err = c.svc.Approve(t.Context(), c.user, token, c.consentFor(c.user, readOnly()))
 	assert.ErrorIs(t, err, service.ErrAuthorizationGone)

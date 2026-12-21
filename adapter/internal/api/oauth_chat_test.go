@@ -137,7 +137,7 @@ func TestApprovingALinkMakesTheSessionAndLandsInTheConsole(t *testing.T) {
 
 	rec := w.consent(t, "approve", w.as(t, "ann"), approval(token, 1, 1, "read"))
 
-	assert.Equal(t, oauthTestIssuer+"/", w.redirectOf(t, rec).String())
+	assert.Equal(t, oauthTestIssuer+"/app/", w.redirectOf(t, rec).String())
 	assert.Equal(t, "slack", w.mem.OnlySession().ClientKind)
 }
 
