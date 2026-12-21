@@ -21,12 +21,7 @@ async function stubSlack(page: Page, status: Record<string, unknown>) {
   await page.route("**/api/slack/mappings", (route) =>
     route.fulfill({
       json: {
-        events: [
-          "alert_critical",
-          "alert_warning",
-          "backup_failed",
-          "stopped_reporting",
-        ],
+        events: ["alert_critical", "alert_warning", "backup_failed", "stopped_reporting"],
         defaultEvents: ["alert_critical", "backup_failed", "stopped_reporting"],
         teams: [
           {

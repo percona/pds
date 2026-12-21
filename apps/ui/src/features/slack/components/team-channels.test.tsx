@@ -14,12 +14,7 @@ function jsonResponse(body: unknown, status = 200) {
   });
 }
 
-const events = [
-  "alert_critical",
-  "alert_warning",
-  "backup_failed",
-  "stopped_reporting",
-];
+const events = ["alert_critical", "alert_warning", "backup_failed", "stopped_reporting"];
 const defaults = ["alert_critical", "backup_failed", "stopped_reporting"];
 const channels = [
   { id: "C0ALERTS", name: "alerts" },
