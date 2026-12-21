@@ -315,6 +315,16 @@ func TestAMemberCannotReadOrChangeMappings(t *testing.T) {
 	assert.Equal(t, http.StatusForbidden, f.request(t, bob, http.MethodDelete, target).Code)
 }
 
+func TestFailedRestoresAreRefusedWithASentence(t *testing.T) {
+	f, team, _ := connectedSlack(t)
+	target := "/api/slack/mappings/" + strconv.Itoa(int(team))
+
+	rec := f.send(t, f.admin, http.MethodPut, target, mapBody("G0OPS", false, "alert_critical", "restore_failed"))
+
+	require.Equal(t, http.StatusBadRequest, rec.Code, rec.Body.String())
+	assert.Contains(t, rec.Body.String(), "Failed restores cannot be sent to a channel yet.")
+}
+
 func TestAnAdminMapsATeamAndSeesIt(t *testing.T) {
 	f, team, other := connectedSlack(t)
 	target := "/api/slack/mappings/" + strconv.Itoa(int(team))
@@ -330,7 +340,8 @@ func TestAnAdminMapsATeamAndSeesIt(t *testing.T) {
 		{TeamID: team, TeamName: "default", ChannelID: "G0OPS", ChannelName: "ops", Private: true, Events: []string{"alert_critical", "alert_warning"}},
 		{TeamID: other, TeamName: "search"},
 	}, got.Teams)
-	assert.Equal(t, []string{"alert_critical", "backup_failed", "restore_failed", "stopped_reporting"}, got.DefaultEvents)
+	assert.Equal(t, []string{"alert_critical", "backup_failed", "stopped_reporting"}, got.DefaultEvents)
+	assert.NotContains(t, got.Events, "restore_failed")
 }
 
 func TestSharingAChannelAsksForConfirmationFirst(t *testing.T) {

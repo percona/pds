@@ -26,7 +26,6 @@ const eventLabels: Record<string, string> = {
   alert_critical: "Critical alerts",
   alert_warning: "Warnings",
   backup_failed: "Failed backups",
-  restore_failed: "Failed restores",
   stopped_reporting: "Stopped reporting",
 };
 

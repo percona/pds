@@ -199,6 +199,8 @@ func slackError(err error) error {
 		return Conflict("Members of this channel will see both teams' alerts.")
 	case errors.Is(err, service.ErrSlackTeamUnknown):
 		return NotFound("That team does not exist.")
+	case errors.Is(err, service.ErrSlackRestoreEvent):
+		return Validation("Failed restores cannot be sent to a channel yet. Choose other events.")
 	case errors.Is(err, service.ErrSlackEvents):
 		return Validation("Choose at least one event.")
 	case errors.Is(err, service.ErrSlackNotMapped):

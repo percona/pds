@@ -18,10 +18,9 @@ const events = [
   "alert_critical",
   "alert_warning",
   "backup_failed",
-  "restore_failed",
   "stopped_reporting",
 ];
-const defaults = ["alert_critical", "backup_failed", "restore_failed", "stopped_reporting"];
+const defaults = ["alert_critical", "backup_failed", "stopped_reporting"];
 const channels = [
   { id: "C0ALERTS", name: "alerts" },
   { id: "G0OPS", name: "ops", private: true },
@@ -133,12 +132,12 @@ describe("TeamChannels", () => {
 
     expect(within(dialog).getByRole("checkbox", { name: "Critical alerts" })).toBeChecked();
     expect(within(dialog).getByRole("checkbox", { name: "Failed backups" })).toBeChecked();
-    expect(within(dialog).getByRole("checkbox", { name: "Failed restores" })).toBeChecked();
+    expect(within(dialog).queryByRole("checkbox", { name: "Failed restores" })).toBeNull();
     expect(within(dialog).getByRole("checkbox", { name: "Stopped reporting" })).toBeChecked();
     expect(within(dialog).getByRole("checkbox", { name: "Warnings" })).not.toBeChecked();
 
     await user.selectOptions(within(dialog).getByLabelText("Channel"), "G0OPS");
-    await user.click(within(dialog).getByRole("checkbox", { name: "Failed restores" }));
+    await user.click(within(dialog).getByRole("checkbox", { name: "Failed backups" }));
     await user.click(within(dialog).getByRole("button", { name: "Save" }));
 
     await waitFor(() => expect(toast.success).toHaveBeenCalledWith("Channel saved"));
@@ -146,7 +145,7 @@ describe("TeamChannels", () => {
       path: "/api/slack/mappings/1",
       body: {
         channelId: "G0OPS",
-        events: ["alert_critical", "backup_failed", "stopped_reporting"],
+        events: ["alert_critical", "stopped_reporting"],
         confirmShared: false,
       },
     });

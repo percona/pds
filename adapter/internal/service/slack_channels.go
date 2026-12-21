@@ -21,6 +21,9 @@ var (
 	ErrSlackTeamUnknown = errors.New("the organization has no such team")
 	// ErrSlackEvents means the mapping names no events or an unknown one.
 	ErrSlackEvents = errors.New("choose at least one known event")
+	// ErrSlackRestoreEvent means the mapping asks for failed restores, which no
+	// environment reports yet.
+	ErrSlackRestoreEvent = errors.New("failed restores are not reported yet")
 	// ErrSlackNotMapped means the Team has no channel to remove.
 	ErrSlackNotMapped = errors.New("the team has no channel mapping")
 	// ErrSlackChannels means Slack would not list the channels.
@@ -41,14 +44,17 @@ const slackMappingDetailPattern = "%s: #%s"
 
 // slackEvents are every event a mapping can carry, in the order the page lists
 // them.
+//
+// Failed restores are left out until an environment reports them, so neither
+// the page nor a mapping offers an event that can never fire.
 var slackEvents = []string{
-	SlackEventAlertCritical, SlackEventAlertWarning, SlackEventBackupFailed, SlackEventRestoreFailed, SlackEventStoppedReport,
+	SlackEventAlertCritical, SlackEventAlertWarning, SlackEventBackupFailed, SlackEventStoppedReport,
 }
 
 // slackDefaultEvents are what a new mapping starts with: everything but
 // warnings, which are opt-in.
 var slackDefaultEvents = []string{
-	SlackEventAlertCritical, SlackEventBackupFailed, SlackEventRestoreFailed, SlackEventStoppedReport,
+	SlackEventAlertCritical, SlackEventBackupFailed, SlackEventStoppedReport,
 }
 
 // SlackChannel is a channel the app can post to.
@@ -179,6 +185,9 @@ func (c *SlackConnection) MapTeam(ctx context.Context, in SlackMapInput) error {
 		return ErrSlackEvents
 	}
 	for _, event := range in.Events {
+		if event == SlackEventRestoreFailed {
+			return ErrSlackRestoreEvent
+		}
 		if !slices.Contains(slackEvents, event) {
 			return ErrSlackEvents
 		}
