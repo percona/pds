@@ -351,6 +351,8 @@ func TestADeleteIsRefusedInSlackAndThePersonIsPointedToTheConsole(t *testing.T) 
 	assert.Empty(t, changeRequests(w.api))
 	require.Len(t, w.completer.calls, 2)
 	assert.Contains(t, resultsOf(w.completer.calls[1])[0].Content, "console")
+	assert.Contains(t, w.said(), "Deleting a database is not available from Slack. Open the database in the console to delete it.",
+		"the platform tells the person, whatever the model writes")
 }
 
 func TestNoCardIsShownWhenTheEffectiveAccessIsRead(t *testing.T) {

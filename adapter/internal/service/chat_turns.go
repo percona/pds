@@ -37,6 +37,7 @@ const (
 	chatTurnFailed    = "Something went wrong while answering. Send your message again."
 	chatTurnTimedOut  = "That took too long. Send your message again."
 	chatSlackOff      = "Slack conversations are turned off for your organization. Contact your organization admin."
+	chatSlackNoDelete = "Deleting a database is not available from Slack. Open the database in the console to delete it."
 	chatSlackReadOnly = "Changes from Slack are turned off for your organization. You can still ask questions here, or make the change in the console."
 	chatTooFast       = "You're sending messages faster than PDS can answer. Try again in a few minutes."
 	chatTurnNotStored = "Your answer was sent, but PDS could not keep this conversation. Earlier messages may be missing next time."
@@ -180,7 +181,7 @@ func (t *ChatTurns) Ask(ctx context.Context, d ChatDelivery, caller AgentCaller)
 
 	out := &turnStream{ctx: ctx, out: t.out, to: to, logger: t.logger}
 	out.opened = func(ref string) { t.keep(ctx, d, scope, history, nil, ref) }
-	var refused atomic.Bool
+	var refused, deleteAsked atomic.Bool
 	facts := newTurnFacts()
 	asker := auth.WithIdentity(ctx, caller.Caller.Identity)
 	request := ChatRequest{
@@ -207,6 +208,7 @@ func (t *ChatTurns) Ask(ctx context.Context, d ChatDelivery, caller AgentCaller)
 	if caller.SlackConversations != store.SlackChange {
 		request.NoChanges, request.Refused = chatSlackReadOnly, func() { refused.Store(true) }
 	}
+	request.DeleteRefused = func() { deleteAsked.Store(true) }
 	reply, err := t.chat.Reply(asker, request)
 	if err != nil {
 		t.logger.WarnContext(ctx, "a chat turn did not finish", "reason", turnReason(err))
@@ -227,6 +229,9 @@ func (t *ChatTurns) Ask(ctx context.Context, d ChatDelivery, caller AgentCaller)
 	out.finish(reply.Text)
 	if refused.Load() {
 		t.say(ctx, to, chatSlackReadOnly)
+	}
+	if deleteAsked.Load() {
+		t.say(ctx, to, chatSlackNoDelete)
 	}
 	if out.noAgent {
 		t.say(ctx, to, chatPaidPlan)

@@ -198,6 +198,10 @@ func (c *Chat) approverFor(ctx context.Context, req ChatRequest, budget *turnBud
 			return approval{refusal: chatToolNoAsk}
 		}
 		if tool.destructive && onSlack {
+			if req.DeleteRefused != nil {
+				req.DeleteRefused()
+			}
+
 			return approval{refusal: chatToolNoDeleteHere}
 		}
 		var arguments map[string]any
