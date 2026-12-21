@@ -3,6 +3,7 @@ package service_test
 import (
 	"context"
 	"errors"
+	"fmt"
 	"log/slog"
 	"strings"
 	"sync"
@@ -20,6 +21,7 @@ import (
 // fakeStream is one streamed message the fake platform opened.
 type fakeStream struct {
 	mu      sync.Mutex
+	ref     string
 	to      service.ChatTarget
 	chunks  []string
 	stopped bool
@@ -33,12 +35,21 @@ func (s *fakeStream) Append(_ context.Context, text string) error {
 	return nil
 }
 
+func (s *fakeStream) Ref() string { return s.ref }
+
 func (s *fakeStream) Stop(context.Context) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	s.stopped = true
 
 	return nil
+}
+
+func (s *fakeStream) isStopped() bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
+	return s.stopped
 }
 
 func (s *fakeStream) text() string {
@@ -62,7 +73,26 @@ func (f *fakeChatPlatform) OpenStream(_ context.Context, to service.ChatTarget) 
 	if f.streamErr != nil {
 		return nil, f.streamErr
 	}
-	stream := &fakeStream{to: to}
+	stream := &fakeStream{to: to, ref: fmt.Sprintf("stream-%d", len(f.streams)+1)}
+	f.streams = append(f.streams, stream)
+
+	return stream, nil
+}
+
+// ResumeStream hands back the stream a ref names, which a restarted process
+// closes. A ref the platform never gave out is a stream of an earlier process.
+func (f *fakeChatPlatform) ResumeStream(_ context.Context, ref string) (service.ChatStream, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if f.resumeErr != nil {
+		return nil, f.resumeErr
+	}
+	for _, stream := range f.streams {
+		if stream.ref == ref {
+			return stream, nil
+		}
+	}
+	stream := &fakeStream{ref: ref}
 	f.streams = append(f.streams, stream)
 
 	return stream, nil
@@ -90,6 +120,9 @@ type memoryTranscripts struct {
 	saved []store.ChatTranscript
 	// loadErr fails every read.
 	loadErr error
+	// openErr fails the read of the open streams, the way a database that is not
+	// up yet does.
+	openErr error
 }
 
 func (m *memoryTranscripts) Load(_ context.Context, org uint, platform, ref string, now time.Time) (store.ChatTranscript, error) {
@@ -105,6 +138,36 @@ func (m *memoryTranscripts) Load(_ context.Context, org uint, platform, ref stri
 	}
 
 	return row, nil
+}
+
+func (m *memoryTranscripts) OpenStreams(_ context.Context, platform string) ([]store.OpenStream, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+
+	if m.openErr != nil {
+		return nil, m.openErr
+	}
+	var open []store.OpenStream
+	for _, row := range m.rows {
+		if row.Platform == platform && row.OpenStream != "" {
+			open = append(open, store.OpenStream{OrganizationID: row.OrganizationID, Platform: row.Platform, Ref: row.Ref, Stream: row.OpenStream})
+		}
+	}
+
+	return open, nil
+}
+
+func (m *memoryTranscripts) CloseStream(_ context.Context, org uint, platform, ref string) error {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+
+	key := platform + "/" + ref
+	if row, ok := m.rows[key]; ok && row.OrganizationID == org {
+		row.OpenStream = ""
+		m.rows[key] = row
+	}
+
+	return nil
 }
 
 func (m *memoryTranscripts) Save(_ context.Context, t store.ChatTranscript, _ time.Time) error {

@@ -35,12 +35,18 @@ const (
 	chatTurnFailed    = "Something went wrong while answering. Send your message again."
 	chatTurnTimedOut  = "That took too long. Send your message again."
 	chatTurnNotStored = "Your answer was sent, but PDS could not keep this conversation. Earlier messages may be missing next time."
+	chatStopped       = "Stopped."
+	chatInterrupted   = "This reply was interrupted. Send your message again."
 )
 
 // ChatTranscripts keeps the thread of each conversation on a chat platform.
 type ChatTranscriptStore interface {
 	Load(ctx context.Context, organization uint, platform, ref string, now time.Time) (store.ChatTranscript, error)
 	Save(ctx context.Context, transcript store.ChatTranscript, now time.Time) error
+	// OpenStreams lists the replies a platform's conversations left open.
+	OpenStreams(ctx context.Context, platform string) ([]store.OpenStream, error)
+	// CloseStream records that a conversation's open reply was ended.
+	CloseStream(ctx context.Context, organization uint, platform, ref string) error
 }
 
 // ChatTurns answers the messages of linked people. A turn is the console Chat's
@@ -52,9 +58,18 @@ type ChatTurns struct {
 	transcripts ChatTranscriptStore
 	logger      *slog.Logger
 	now         func() time.Time
+	// recoverEvery is how long recovery waits to try again while the transcripts
+	// cannot be read.
+	recoverEvery time.Duration
 
 	mu      sync.Mutex
-	running map[string]struct{}
+	running map[string]*turnRun
+}
+
+// turnRun is a turn that is answering, and what a stop for it must match.
+type turnRun struct {
+	workspace, user, channel, thread string
+	stop                             chan struct{}
 }
 
 // ChatTurnsOption configures ChatTurns.
@@ -67,7 +82,7 @@ func WithTurnClock(now func() time.Time) ChatTurnsOption {
 
 // NewChatTurns returns the turn runner.
 func NewChatTurns(out *ChatOutbound, chat *Chat, transcripts ChatTranscriptStore, logger *slog.Logger, options ...ChatTurnsOption) *ChatTurns {
-	t := &ChatTurns{out: out, chat: chat, transcripts: transcripts, logger: logger, now: time.Now, running: map[string]struct{}{}}
+	t := &ChatTurns{out: out, chat: chat, transcripts: transcripts, logger: logger, now: time.Now, recoverEvery: 5 * time.Second, running: map[string]*turnRun{}}
 	for _, option := range options {
 		option(t)
 	}
@@ -97,7 +112,8 @@ func (t *ChatTurns) Ask(ctx context.Context, d ChatDelivery, caller AgentCaller)
 
 	scope := caller.Caller.Identity.Scope
 	key := fmt.Sprintf("%d/%s/%s", scope.OrganizationID, d.Channel, d.Thread)
-	if !t.begin(key) {
+	run := &turnRun{workspace: d.WorkspaceID, user: d.UserID, channel: d.Channel, thread: d.Thread, stop: make(chan struct{})}
+	if !t.begin(key, run) {
 		t.say(ctx, to, chatBusy)
 
 		return
@@ -123,8 +139,9 @@ func (t *ChatTurns) Ask(ctx context.Context, d ChatDelivery, caller AgentCaller)
 	}
 
 	out := &turnStream{ctx: ctx, out: t.out, to: to, logger: t.logger}
+	out.opened = func(ref string) { t.keep(ctx, d, scope, history, nil, ref) }
 	reply, err := t.chat.Reply(auth.WithIdentity(ctx, caller.Caller.Identity), ChatRequest{
-		Provider: ProviderAnthropic, Model: claude.DefaultModel, Message: message, Transcript: history,
+		Provider: ProviderAnthropic, Model: claude.DefaultModel, Message: message, Transcript: history, Stop: run.stop,
 		Progress: func(p ChatProgress) {
 			if err := t.out.SetStatus(ctx, to, p.Label); err != nil {
 				t.logger.WarnContext(ctx, "the status line was not set")
@@ -135,6 +152,15 @@ func (t *ChatTurns) Ask(ctx context.Context, d ChatDelivery, caller AgentCaller)
 	if err != nil {
 		t.logger.WarnContext(ctx, "a chat turn did not finish", "reason", turnReason(err))
 		out.fail(turnFailure(err))
+		t.closeStream(ctx, d, scope, out)
+
+		return
+	}
+
+	if reply.Stopped {
+		out.flush(reply.Text)
+		out.fail(stoppedSentence(reply))
+		t.closeStream(ctx, d, scope, out)
 
 		return
 	}
@@ -143,19 +169,36 @@ func (t *ChatTurns) Ask(ctx context.Context, d ChatDelivery, caller AgentCaller)
 	if out.noAgent {
 		t.say(ctx, to, chatPaidPlan)
 	}
-	t.keep(ctx, d, scope, history, reply.Messages)
+	t.keep(ctx, d, scope, history, reply.Messages, "")
 }
 
-func (t *ChatTurns) begin(key string) bool {
+func (t *ChatTurns) begin(key string, run *turnRun) bool {
 	t.mu.Lock()
 	defer t.mu.Unlock()
 
 	if _, busy := t.running[key]; busy {
 		return false
 	}
-	t.running[key] = struct{}{}
+	t.running[key] = run
 
 	return true
+}
+
+// Stop ends the turn answering the person in the thread, if there is one. A
+// stop for anyone else's thread, or for a turn that already ended, does nothing.
+func (t *ChatTurns) Stop(d ChatDelivery) {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+
+	for _, run := range t.running {
+		if run.workspace == d.WorkspaceID && run.user == d.UserID && run.channel == d.Channel && run.thread == d.Thread {
+			select {
+			case <-run.stop:
+			default:
+				close(run.stop)
+			}
+		}
+	}
 }
 
 func (t *ChatTurns) end(key string) {
@@ -201,7 +244,10 @@ func (t *ChatTurns) history(ctx context.Context, d ChatDelivery, to ChatTarget, 
 
 // keep saves the thread with the turn's two new messages, and the last 32 are
 // all a later turn reads.
-func (t *ChatTurns) keep(ctx context.Context, d ChatDelivery, scope auth.Scope, history, added []ChatMessage) {
+//
+// open names the reply being streamed while the turn runs, and is empty once it
+// ended.
+func (t *ChatTurns) keep(ctx context.Context, d ChatDelivery, scope auth.Scope, history, added []ChatMessage, open string) {
 	messages := append(append([]ChatMessage(nil), history...), added...)
 	if len(messages) > maxChatMessages {
 		messages = messages[len(messages)-maxChatMessages:]
@@ -214,10 +260,59 @@ func (t *ChatTurns) keep(ctx context.Context, d ChatDelivery, scope auth.Scope, 
 	now := t.now()
 	err := t.transcripts.Save(ctx, store.ChatTranscript{
 		OrganizationID: scope.OrganizationID, Platform: store.PlatformSlack, Ref: conversationRef(d), Account: d.UserID,
-		TeamID: scope.Team.ID, Messages: kept, ExpiresAt: now.Add(chatTranscriptWindow),
+		TeamID: scope.Team.ID, Messages: kept, ExpiresAt: now.Add(chatTranscriptWindow), OpenStream: open,
 	}, now)
 	if err != nil {
 		t.logger.ErrorContext(ctx, "a transcript could not be saved")
+	}
+}
+
+// closeStream records that a turn that streamed a reply ended it. A turn that
+// never opened one has nothing to clear.
+func (t *ChatTurns) closeStream(ctx context.Context, d ChatDelivery, scope auth.Scope, out *turnStream) {
+	if !out.marked {
+		return
+	}
+	if err := t.transcripts.CloseStream(ctx, scope.OrganizationID, store.PlatformSlack, conversationRef(d)); err != nil {
+		t.logger.ErrorContext(ctx, "an open reply could not be cleared from a transcript")
+	}
+}
+
+// Recover ends every reply a restart left open, so Slack stops showing it as
+// being written. It waits and tries again while the transcripts cannot be read,
+// which is until the database is up, and returns when every one is closed or ctx
+// ends. A reply Slack no longer finds is forgotten, so it is not tried again.
+func (t *ChatTurns) Recover(ctx context.Context) {
+	for {
+		open, err := t.transcripts.OpenStreams(ctx, store.PlatformSlack)
+		if err == nil {
+			for _, stream := range open {
+				t.interrupted(ctx, stream)
+			}
+
+			return
+		}
+		select {
+		case <-ctx.Done():
+			return
+		case <-time.After(t.recoverEvery):
+		}
+	}
+}
+
+func (t *ChatTurns) interrupted(ctx context.Context, open store.OpenStream) {
+	stream, err := t.out.ResumeStream(ctx, open.Stream)
+	if err == nil {
+		err = stream.Append(ctx, chatInterrupted)
+	}
+	if err == nil {
+		err = stream.Stop(ctx)
+	}
+	if err != nil {
+		t.logger.WarnContext(ctx, "a reply left open by a restart could not be closed")
+	}
+	if err := t.transcripts.CloseStream(ctx, open.OrganizationID, open.Platform, open.Ref); err != nil {
+		t.logger.ErrorContext(ctx, "an open reply could not be cleared from a transcript")
 	}
 }
 
@@ -234,6 +329,33 @@ func turnFailure(err error) string {
 	default:
 		return chatTurnFailed
 	}
+}
+
+// changeNouns say what each change tool does, for a sentence about a change
+// that keeps running.
+var changeNouns = map[string]string{
+	"create_database":     "creation",
+	"scale_database":      "scaling",
+	"backup_database":     "backup",
+	"restore_database":    "restore",
+	"delete_database":     "deletion",
+	"set_backup_schedule": "backup schedule change",
+}
+
+// stoppedSentence ends a reply that was stopped, and says so when a change had
+// already been submitted, because a stop does not cancel it.
+func stoppedSentence(reply *ChatReply) string {
+	if !reply.ChangeStarted {
+		return chatStopped
+	}
+	change, known := changeNouns[reply.ChangeTool]
+	if !known {
+		change = "change"
+	}
+	if reply.ChangeDatabase == "" {
+		return chatStopped + " The " + change + " was already started and keeps running. You can follow it in Activity."
+	}
+	return chatStopped + " The " + change + " of " + reply.ChangeDatabase + " was already started and keeps running. You can follow it in Activity."
 }
 
 // turnReason is a short name for why a turn failed, which says nothing a person
@@ -265,6 +387,10 @@ type turnStream struct {
 	sent    strings.Builder
 	broken  bool
 	noAgent bool
+	// opened hears the reference of each message the reply opens, and marked
+	// is set once one was reported.
+	opened func(ref string)
+	marked bool
 }
 
 // write adds a piece of the answer.
@@ -327,6 +453,10 @@ func (s *turnStream) open() bool {
 		return false
 	}
 	s.stream, s.size = stream, 0
+	if s.opened != nil {
+		s.opened(stream.Ref())
+		s.marked = true
+	}
 
 	return true
 }
@@ -354,6 +484,11 @@ func (s *turnStream) stop() {
 // for an answer that arrived whole and the sentence that replaces a refusal,
 // and ends the message.
 func (s *turnStream) finish(reply string) {
+	s.flush(reply)
+	s.stop()
+}
+
+func (s *turnStream) flush(reply string) {
 	streamed := strings.TrimRight(s.sent.String(), " \n")
 	switch {
 	case s.sent.Len() == 0:
@@ -363,7 +498,6 @@ func (s *turnStream) finish(reply string) {
 	default:
 		s.write("\n\n" + reply)
 	}
-	s.stop()
 }
 
 // fail ends the answer with a sentence about what went wrong, in the message

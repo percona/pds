@@ -61,6 +61,13 @@ func TestSlackPlatformReadsWhatAPersonDoes(t *testing.T) {
 			event(`{"type":"app_home_opened","user":"U1","tab":"home","channel":"D1"}`),
 			with(service.ChatEventHomeOpened, "U1", "", ""),
 		},
+		"the stop button pressed on a reply": {
+			event(`{"type":"agent_session_stopped","user":"U1","channel":"D1","thread_ts":"1700000000.000100"}`),
+			with(service.ChatEventStopped, "U1", "D1", "1700000000.000100"),
+		},
+		"a stop that names no thread": {
+			event(`{"type":"agent_session_stopped","user":"U1","channel":"D1"}`), base,
+		},
 		"the messages tab opened": {
 			event(`{"type":"app_home_opened","user":"U1","tab":"messages","channel":"D1"}`), base,
 		},
@@ -367,4 +374,23 @@ func TestAPlanWithoutTheAgentExperienceIsReportedAsThat(t *testing.T) {
 	assert.ErrorIs(t, platform.SetStatus(t.Context(), to, "Thinking"), service.ErrChatNoAgentExperience)
 	_, err := platform.OpenStream(t.Context(), to)
 	assert.ErrorIs(t, err, service.ErrChatNoAgentExperience)
+}
+
+func TestSlackPlatformEndsAStreamAnEarlierProcessOpenedFromItsRef(t *testing.T) {
+	platform, messenger := slackSender(t)
+	to := service.ChatTarget{WorkspaceID: "T0ACME", UserID: "U1", Channel: "D1", Thread: "1.1"}
+	opened, err := platform.OpenStream(t.Context(), to)
+	require.NoError(t, err)
+
+	resumed, err := platform.ResumeStream(t.Context(), opened.Ref())
+	require.NoError(t, err)
+	require.NoError(t, resumed.Append(t.Context(), "interrupted"))
+	require.NoError(t, resumed.Stop(t.Context()))
+
+	last := messenger.sent[len(messenger.sent)-1]
+	assert.Equal(t, "chat.stopStream", last.method)
+	assert.Equal(t, "1700000001.000300", last.fields["ts"])
+	assert.Equal(t, "D1", last.fields["channel"])
+	_, err = platform.ResumeStream(t.Context(), "not-a-ref")
+	assert.Error(t, err)
 }

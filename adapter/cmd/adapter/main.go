@@ -224,7 +224,7 @@ func run() error {
 		Support:             support,
 		Connections:         connections,
 		Slack:               slackConnection,
-		SlackInbound:        newSlackInbound(slackPlatform, slackOutbound, slackConnection, oauthService, chat, db, logger),
+		SlackInbound:        newSlackInbound(ctx, slackPlatform, slackOutbound, slackConnection, oauthService, chat, db, logger),
 		CloudConnections:    cloudConnections,
 		ManagedEnvironments: managedEnvironments,
 		Managed:             managedManager,
@@ -1363,11 +1363,11 @@ func chatLinkOption(db *store.Starter, out *service.ChatOutbound, logger *slog.L
 	return service.WithOAuthChat(db.Slack(), service.NewChatLinkNotice(out, logger))
 }
 
-// newSlackInbound takes Slack's signed events in. It is nil whenever there is
-// no Slack connection to serve. Events about a person need the authorization
+// newSlackInbound takes Slack's signed events in, and closes the replies a
+// restart left open. It is nil whenever there is no Slack connection to serve. Events about a person need the authorization
 // server, and are ignored without it.
 func newSlackInbound(
-	platform *service.SlackPlatform, out *service.ChatOutbound, connection *service.SlackConnection, oauth *service.OAuth,
+	ctx context.Context, platform *service.SlackPlatform, out *service.ChatOutbound, connection *service.SlackConnection, oauth *service.OAuth,
 	chat *service.Chat, db *store.Starter, logger *slog.Logger,
 ) *service.ChatInbound {
 	if connection == nil || platform == nil {
@@ -1377,6 +1377,7 @@ func newSlackInbound(
 	options := []service.ChatInboundOption{service.WithInboundLogger(logger)}
 	if oauth != nil {
 		turns := service.NewChatTurns(out, chat, db.Transcripts(), logger)
+		go turns.Recover(ctx)
 		options = append(options, service.WithInboundLinking(service.NewChatLinking(platform, out, oauth, connection, logger, service.WithLinkingTurns(turns))))
 	}
 

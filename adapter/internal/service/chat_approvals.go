@@ -164,6 +164,8 @@ type approval struct {
 	// ended is set when the turn should stop rather than go on: the approval
 	// expired, or the person left.
 	ended string
+	// database is the name of the database the call is about, when it names one.
+	database string
 }
 
 // changeTool is what the Chat knows of a tool above the read tier.
@@ -297,7 +299,7 @@ func (c *Chat) approverFor(ctx context.Context, req ChatRequest, budget *turnBud
 		settle(OutcomeApproved)
 
 		if !tool.destructive {
-			return approval{input: block.Input}
+			return approval{input: block.Input, database: card.Database}
 		}
 		// The name the person typed is the confirmation. Whatever the model
 		// put in confirm is not.
@@ -307,7 +309,7 @@ func (c *Chat) approverFor(ctx context.Context, req ChatRequest, budget *turnBud
 			return approval{refusal: chatToolFailed}
 		}
 
-		return approval{input: input}
+		return approval{input: input, database: card.Database}
 	}
 }
 

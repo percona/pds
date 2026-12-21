@@ -118,6 +118,8 @@ func TestChatStopAfterAChangeWasSubmittedLetsItFinishAndSaysItStarted(t *testing
 	require.NoError(t, result.err)
 	assert.True(t, result.reply.Stopped)
 	assert.True(t, result.reply.ChangeStarted)
+	assert.Equal(t, "scale_database", result.reply.ChangeTool)
+	assert.Equal(t, "orders-dev", result.reply.ChangeDatabase)
 	assert.Len(t, setup.completer.calls, 1, "the model is not asked again")
 	assert.Len(t, changeRequests(setup.api), 1)
 }

@@ -45,6 +45,9 @@ type ChatPlatform interface {
 	// as it is written. A platform without the experience wraps
 	// ErrChatNoAgentExperience.
 	OpenStream(ctx context.Context, to ChatTarget) (ChatStream, error)
+	// ResumeStream returns the message a ChatStream's Ref named, which a process
+	// that restarted can still add to and end.
+	ResumeStream(ctx context.Context, ref string) (ChatStream, error)
 }
 
 // ChatStream is one message whose text arrives in pieces.
@@ -54,6 +57,8 @@ type ChatStream interface {
 	Append(ctx context.Context, text string) error
 	// Stop ends the message.
 	Stop(ctx context.Context) error
+	// Ref names the message so ResumeStream can find it again.
+	Ref() string
 }
 
 // ErrChatNoAgentExperience means the workspace's plan does not let the app
@@ -127,6 +132,9 @@ const (
 	ChatEventHomeOpened ChatEventKind = "home_opened"
 	ChatEventDisconnect ChatEventKind = "disconnect"
 	ChatEventUserLeft   ChatEventKind = "user_left"
+	// ChatEventStopped is the person pressing the platform's stop button on a
+	// reply that is being written.
+	ChatEventStopped ChatEventKind = "stopped"
 )
 
 // ChatDelivery is one authenticated request, normalized by the platform.

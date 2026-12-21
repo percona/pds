@@ -35,6 +35,17 @@ type ChatTranscript struct {
 	TeamID    uint
 	Messages  []TranscriptMessage
 	ExpiresAt time.Time
+	// OpenStream names the message being streamed into this conversation, and is
+	// empty when none is, so a restart can close one it left open.
+	OpenStream string
+}
+
+// OpenStream is a streamed reply a conversation left open.
+type OpenStream struct {
+	OrganizationID uint
+	Platform       string
+	Ref            string
+	Stream         string
 }
 
 // ChatTranscriptRow is a transcript as stored. The messages are sealed against
@@ -48,6 +59,7 @@ type ChatTranscriptRow struct {
 	Account        string    `gorm:"size:64;not null;index:idx_chat_transcripts_account,priority:3"`
 	TeamID         uint      `gorm:"not null"`
 	Messages       string    `gorm:"type:text;not null"`
+	OpenStream     string    `gorm:"size:128;not null;default:''"`
 	ExpiresAt      time.Time `gorm:"not null;index"`
 	UpdatedAt      time.Time `gorm:"not null"`
 }
@@ -115,7 +127,7 @@ func (c *ChatTranscripts) Load(ctx context.Context, organization uint, platform,
 
 	return ChatTranscript{
 		OrganizationID: organization, Platform: platform, Ref: ref, Account: row.Account, TeamID: row.TeamID,
-		Messages: messages, ExpiresAt: row.ExpiresAt,
+		Messages: messages, ExpiresAt: row.ExpiresAt, OpenStream: row.OpenStream,
 	}, nil
 }
 
@@ -146,15 +158,53 @@ func (c *ChatTranscripts) Save(ctx context.Context, transcript ChatTranscript, n
 
 		return tx.Clauses(clause.OnConflict{
 			Columns:   []clause.Column{{Name: "organization_id"}, {Name: "platform"}, {Name: "ref"}},
-			DoUpdates: clause.AssignmentColumns([]string{"account", "team_id", "messages", "expires_at", "updated_at"}),
+			DoUpdates: clause.AssignmentColumns([]string{"account", "team_id", "messages", "expires_at", "open_stream", "updated_at"}),
 		}).Create(&ChatTranscriptRow{
 			OrganizationID: transcript.OrganizationID, Platform: transcript.Platform, Ref: transcript.Ref,
-			Account: transcript.Account, TeamID: transcript.TeamID, Messages: sealed,
+			Account: transcript.Account, TeamID: transcript.TeamID, Messages: sealed, OpenStream: transcript.OpenStream,
 			ExpiresAt: transcript.ExpiresAt.UTC(), UpdatedAt: now.UTC(),
 		}).Error
 	})
 	if err != nil {
 		return fmt.Errorf("save the transcript: %w", scrub(err))
+	}
+
+	return nil
+}
+
+// OpenStreams lists the replies that conversations on a platform left open.
+func (c *ChatTranscripts) OpenStreams(ctx context.Context, platform string) ([]OpenStream, error) {
+	db, _, err := c.open(ctx)
+	if err != nil {
+		return nil, err
+	}
+
+	var rows []ChatTranscriptRow
+	if err := db.Select("organization_id", "platform", "ref", "open_stream").
+		Where("platform = ? AND open_stream <> ''", platform).Find(&rows).Error; err != nil {
+		return nil, fmt.Errorf("list the open streams: %w", scrub(err))
+	}
+	open := make([]OpenStream, 0, len(rows))
+	for _, row := range rows {
+		open = append(open, OpenStream{OrganizationID: row.OrganizationID, Platform: row.Platform, Ref: row.Ref, Stream: row.OpenStream})
+	}
+
+	return open, nil
+}
+
+// CloseStream records that a conversation's open reply was ended, and keeps
+// the conversation.
+func (c *ChatTranscripts) CloseStream(ctx context.Context, organization uint, platform, ref string) error {
+	db, _, err := c.open(ctx)
+	if err != nil {
+		return err
+	}
+
+	err = db.Model(&ChatTranscriptRow{}).
+		Where("organization_id = ? AND platform = ? AND ref = ?", organization, platform, ref).
+		Update("open_stream", "").Error
+	if err != nil {
+		return fmt.Errorf("close the open stream: %w", scrub(err))
 	}
 
 	return nil

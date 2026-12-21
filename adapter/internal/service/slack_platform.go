@@ -275,6 +275,10 @@ func (p *SlackPlatform) Decode(contentType string, body []byte) (ChatDelivery, e
 				delivery.Text = event.Text
 			}
 		}
+	case "agent_session_stopped":
+		if user := rawString(event.User); user != "" && event.Channel != "" && event.ThreadTS != "" {
+			delivery.Event, delivery.UserID, delivery.Channel, delivery.Thread = ChatEventStopped, user, event.Channel, event.ThreadTS
+		}
 	case "app_home_opened":
 		if event.Tab == "home" {
 			delivery.Event, delivery.UserID = ChatEventHomeOpened, rawString(event.User)

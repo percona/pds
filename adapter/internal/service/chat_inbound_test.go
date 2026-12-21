@@ -36,6 +36,7 @@ type fakeChatPlatform struct {
 	statusErr error
 	streams   []*fakeStream
 	streamErr error
+	resumeErr error
 }
 
 func (f *fakeChatPlatform) Authenticate(http.Header, []byte, time.Time) error {
