@@ -153,11 +153,12 @@ func TestAStreamThatCannotBeClosedIsForgottenSoItIsNotTriedForever(t *testing.T)
 func TestRecoveryWaitsForTheDatabaseAndThenCloses(t *testing.T) {
 	w := newTurnWorld(t)
 	w.transcripts.openErr = errors.New("not connected")
+	w.transcripts.refused = make(chan struct{})
 	w.transcripts.rows = map[string]store.ChatTranscript{
 		"slack/D0ANA/" + thread: {OrganizationID: 1, Platform: store.PlatformSlack, Ref: "D0ANA/" + thread, OpenStream: "T0ACME/D0ANA/1", ExpiresAt: w.now.Add(time.Hour)},
 	}
 	go func() {
-		time.Sleep(30 * time.Millisecond)
+		<-w.transcripts.refused
 		w.transcripts.mu.Lock()
 		w.transcripts.openErr = nil
 		w.transcripts.mu.Unlock()

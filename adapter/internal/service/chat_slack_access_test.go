@@ -118,6 +118,9 @@ func TestRemovingTheUserFromTheTeamTakesEffectOnTheNextMessage(t *testing.T) {
 	w.say("hello", thread)
 
 	assert.Empty(t, w.completer.calls)
+	offers, _, _ := w.platform.sent()
+	require.Len(t, offers, 1, "the person is offered a way to connect again")
+	assert.Equal(t, "You no longer have access in PDS. Ask an admin to add you, then connect again.", offers[0].text)
 }
 
 func TestRevokingTheSessionTakesEffectOnTheNextMessage(t *testing.T) {

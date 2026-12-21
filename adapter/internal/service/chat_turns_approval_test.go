@@ -320,6 +320,27 @@ func TestAnApprovalIsCheckedAgainstTheSessionWhenPressed(t *testing.T) {
 			func(w *approvalWorld) { w.limits.settings = store.AISettings{Access: "read"} },
 			"Your access no longer allows changes.",
 		},
+		"the person left the team": {
+			func(w *approvalWorld) { w.people.remove(7) },
+			"You no longer have access in PDS. Ask an admin to add you, then connect again.",
+		},
+		"the person moved to another team": {
+			func(w *approvalWorld) {
+				w.people.mu.Lock()
+				defer w.people.mu.Unlock()
+				placement := w.people.placements[7]
+				placement.TeamID, placement.TeamName = 6, "search"
+				w.people.placements[7] = placement
+				w.people.teams[1] = []auth.Team{{ID: 6, Name: "search"}}
+			},
+			"Your team changed. Connect again.",
+		},
+		"the Slack setting dropped to read": {
+			func(w *approvalWorld) {
+				w.limits.settings = store.AISettings{Access: "change_delete", SlackConversations: store.SlackRead}
+			},
+			"Changes from Slack are turned off for your organization. You can still ask questions here, or make the change in the console.",
+		},
 	} {
 		t.Run(name, func(t *testing.T) {
 			w := newApprovalWorld(t, scaleRounds()...)

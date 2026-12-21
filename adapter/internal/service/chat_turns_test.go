@@ -126,6 +126,10 @@ type memoryTranscripts struct {
 	openErr error
 	// opened is when each stream was marked open, by row key.
 	opened map[string]time.Time
+	// refused is closed the first time openErr failed a read, so a test can fix
+	// the database once recovery has seen it down.
+	refused     chan struct{}
+	refusedOnce sync.Once
 }
 
 // leaveOpen stores a row with a stream open, as another process left it.
@@ -163,6 +167,10 @@ func (m *memoryTranscripts) OpenStreams(_ context.Context, platform string) ([]s
 	defer m.mu.Unlock()
 
 	if m.openErr != nil {
+		if m.refused != nil {
+			m.refusedOnce.Do(func() { close(m.refused) })
+		}
+
 		return nil, m.openErr
 	}
 	var open []store.OpenStream
