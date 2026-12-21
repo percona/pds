@@ -58,7 +58,7 @@ const (
 
 // ChatTranscripts keeps the thread of each conversation on a chat platform.
 type ChatTranscriptStore interface {
-	Load(ctx context.Context, organization uint, platform, ref string, now time.Time) (store.ChatTranscript, error)
+	Load(ctx context.Context, organization uint, platform, ref, account string, team uint, now time.Time) (store.ChatTranscript, error)
 	Save(ctx context.Context, transcript store.ChatTranscript, now time.Time) error
 	// OpenStreams lists the replies a platform's conversations left open.
 	OpenStreams(ctx context.Context, platform string) ([]store.OpenStream, error)
@@ -173,7 +173,7 @@ func (t *ChatTurns) Ask(ctx context.Context, d ChatDelivery, caller AgentCaller)
 		t.logger.WarnContext(ctx, "the status line was not set")
 	}
 
-	history, ok := t.history(ctx, d, to, scope.OrganizationID)
+	history, ok := t.history(ctx, d, to, scope)
 	if !ok {
 		return
 	}
@@ -293,9 +293,9 @@ func (t *ChatTurns) say(ctx context.Context, to ChatTarget, text string) {
 // history is the thread a message continues. A thread whose transcript is gone
 // is answered on its own, and the person is told when it is old enough that the
 // transcript expired.
-func (t *ChatTurns) history(ctx context.Context, d ChatDelivery, to ChatTarget, organization uint) ([]ChatMessage, bool) {
+func (t *ChatTurns) history(ctx context.Context, d ChatDelivery, to ChatTarget, scope auth.Scope) ([]ChatMessage, bool) {
 	now := t.now()
-	transcript, err := t.transcripts.Load(ctx, organization, store.PlatformSlack, conversationRef(d), now)
+	transcript, err := t.transcripts.Load(ctx, scope.OrganizationID, store.PlatformSlack, conversationRef(d), d.UserID, scope.Team.ID, now)
 	switch {
 	case err == nil:
 		messages := make([]ChatMessage, 0, len(transcript.Messages))

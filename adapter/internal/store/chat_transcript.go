@@ -105,15 +105,17 @@ func transcriptBinding(organization uint, platform, ref string, team uint) strin
 }
 
 // Load returns a conversation's transcript, or ErrTranscriptNotFound when none
-// is kept or it expired by now.
-func (c *ChatTranscripts) Load(ctx context.Context, organization uint, platform, ref string, now time.Time) (ChatTranscript, error) {
+// is kept, it expired by now, or it is not the caller's: it must belong to the
+// same chat account and to the Team the caller acts in now, so a person who
+// moved to another Team, or another person in the same thread, starts afresh.
+func (c *ChatTranscripts) Load(ctx context.Context, organization uint, platform, ref, account string, team uint, now time.Time) (ChatTranscript, error) {
 	db, cipher, err := c.open(ctx)
 	if err != nil {
 		return ChatTranscript{}, err
 	}
 
 	var row ChatTranscriptRow
-	err = db.Where("organization_id = ? AND platform = ? AND ref = ? AND expires_at > ?", organization, platform, ref, now.UTC()).Take(&row).Error
+	err = db.Where("organization_id = ? AND platform = ? AND ref = ? AND account = ? AND team_id = ? AND expires_at > ?", organization, platform, ref, account, team, now.UTC()).Take(&row).Error
 	if errors.Is(err, gorm.ErrRecordNotFound) {
 		return ChatTranscript{}, ErrTranscriptNotFound
 	}

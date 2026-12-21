@@ -143,7 +143,7 @@ func (m *memoryTranscripts) leaveOpen(row store.ChatTranscript, owner string, at
 	m.opened[row.Platform+"/"+row.Ref] = at
 }
 
-func (m *memoryTranscripts) Load(_ context.Context, org uint, platform, ref string, now time.Time) (store.ChatTranscript, error) {
+func (m *memoryTranscripts) Load(_ context.Context, org uint, platform, ref, account string, team uint, now time.Time) (store.ChatTranscript, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 
@@ -151,7 +151,7 @@ func (m *memoryTranscripts) Load(_ context.Context, org uint, platform, ref stri
 		return store.ChatTranscript{}, m.loadErr
 	}
 	row, ok := m.rows[platform+"/"+ref]
-	if !ok || !row.ExpiresAt.After(now) || row.OrganizationID != org {
+	if !ok || !row.ExpiresAt.After(now) || row.OrganizationID != org || row.Account != account || row.TeamID != team {
 		return store.ChatTranscript{}, store.ErrTranscriptNotFound
 	}
 
