@@ -161,7 +161,9 @@ func (t *ChatTurns) Ask(ctx context.Context, d ChatDelivery, caller AgentCaller)
 	}
 	defer t.end(key)
 
-	if err := t.chat.Ready(ctx); err != nil {
+	// The key is the asker's Organization's, so Ready reads it as the asker.
+	asker := auth.WithIdentity(ctx, caller.Caller.Identity)
+	if err := t.chat.Ready(asker); err != nil {
 		t.logger.WarnContext(ctx, "a chat turn could not start", "reason", turnReason(err))
 		t.say(ctx, to, turnFailure(err))
 
@@ -184,7 +186,6 @@ func (t *ChatTurns) Ask(ctx context.Context, d ChatDelivery, caller AgentCaller)
 	out.opened = func(ref string) { t.keep(ctx, d, scope, history, nil, ref) }
 	var refused, deleteAsked atomic.Bool
 	facts := newTurnFacts()
-	asker := auth.WithIdentity(ctx, caller.Caller.Identity)
 	request := ChatRequest{
 		Provider: ProviderAnthropic, Model: claude.DefaultModel, Message: message, Transcript: history, Stop: run.stop,
 		Progress: func(p ChatProgress) {

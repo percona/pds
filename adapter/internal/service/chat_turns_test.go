@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"log/slog"
 	"net/http"
+	"net/http/httptest"
 	"strings"
 	"sync"
 	"testing"
@@ -14,6 +15,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"github.com/percona/pds/adapter/internal/auth"
 	"github.com/percona/pds/adapter/internal/client/claude"
 	"github.com/percona/pds/adapter/internal/service"
 	"github.com/percona/pds/adapter/internal/store"
@@ -530,6 +532,41 @@ func TestATurnThatCannotStartSaysWhyInTheLogs(t *testing.T) {
 	logged := strings.Join(w.logs.lines(), "\n")
 	assert.Contains(t, logged, "a chat turn could not start")
 	assert.Contains(t, logged, "no key")
+}
+
+// scopedSecrets holds a key the way the vault does: it opens only for a
+// request that carries an Organization.
+type scopedSecrets struct{ values map[string]string }
+
+func (s scopedSecrets) GetSecret(ctx context.Context, _, _ string) (map[string]string, error) {
+	if _, ok := auth.ScopeFromContext(ctx); !ok {
+		return nil, errors.New("no organization in the request")
+	}
+
+	return s.values, nil
+}
+
+func (scopedSecrets) PutSecret(context.Context, string, string, map[string]string) error { return nil }
+
+func (scopedSecrets) DeleteSecret(context.Context, string, string) error { return nil }
+
+func (scopedSecrets) DeleteSecretKeys(context.Context, string, string, []string) error { return nil }
+
+func TestTheKeyIsReadForTheOrganizationOfTheAsker(t *testing.T) {
+	model := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		http.Error(w, "stop here", http.StatusBadRequest)
+	}))
+	t.Cleanup(model.Close)
+	secrets := scopedSecrets{values: map[string]string{"ANTHROPIC_API_KEY": "sk-test", "ANTHROPIC_BASE_URL": model.URL}}
+	connections := service.NewConnections(secrets, service.ConnectionsOptions{Namespace: "pds", AssistantSecretName: "pds-assistant"})
+	w := newTurnWorld(t)
+	w.wire(t, service.NewChat(newFakeChatDBs(testInstance()), connections, withTestChats()))
+
+	w.say("how is it?", thread)
+
+	for _, line := range w.logs.lines() {
+		assert.NotContains(t, line, "could not start")
+	}
 }
 
 func TestAnEmptyMessageIsIgnored(t *testing.T) {
