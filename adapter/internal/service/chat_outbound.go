@@ -7,9 +7,14 @@ import (
 )
 
 var (
-	outboundURL       = regexp.MustCompile(`(?i)\bhttps?://[^\s<>()]+`)
-	outboundBroadcast = regexp.MustCompile(`(?i)<![^>]*>|@(here|channel|everyone)\b`)
+	outboundURL       = regexp.MustCompile(`(?i)\b(?:https?|slack|mailto):(?://)?[^\s<>()]+`)
+	outboundBroadcast = regexp.MustCompile(`(?i)<[!@#][^>]*>|@(here|channel|everyone)\b`)
+	outboundMarkdown  = regexp.MustCompile(`(!?)\[([^\]]*)\]\(([^)\s]*)[^)]*\)`)
 )
+
+// openConstructSpan bounds how far back a link or a mention that has begun is
+// looked for, so a stray bracket cannot hold a stream for long.
+const openConstructSpan = 256
 
 // ChatOutbound is the one exit every message to a chat platform leaves by,
 // notifications included. Whatever composed a message, nothing leaves with a
@@ -82,16 +87,27 @@ func (o *ChatOutbound) clean(card ChatCard) ChatCard {
 // longer a link.
 func (o *ChatOutbound) text(text string) string {
 	text = redactCredentials(text)
+	text = outboundMarkdown.ReplaceAllStringFunc(text, func(link string) string {
+		parts := outboundMarkdown.FindStringSubmatch(link)
+		if o.own(parts[3]) {
+			return link
+		}
+		if parts[1] == "!" {
+			return ""
+		}
+
+		return parts[2]
+	})
 	text = outboundURL.ReplaceAllStringFunc(text, func(link string) string {
 		if o.own(link) {
 			return link
 		}
 
-		return link[strings.Index(link, "://")+len("://"):]
+		return strings.TrimPrefix(link[strings.Index(link, ":")+1:], "//")
 	})
 
 	return outboundBroadcast.ReplaceAllStringFunc(text, func(mention string) string {
-		if strings.HasPrefix(mention, "<!") {
+		if strings.HasPrefix(mention, "<") {
 			return ""
 		}
 
@@ -158,7 +174,7 @@ func (o *ChatOutbound) OpenStream(ctx context.Context, to ChatTarget) (ChatStrea
 		return nil, err
 	}
 
-	return filteredStream{out: o, stream: stream}, nil
+	return &filteredStream{out: o, stream: stream}, nil
 }
 
 // ResumeStream finds a message an earlier process left open, with the same
@@ -169,18 +185,64 @@ func (o *ChatOutbound) ResumeStream(ctx context.Context, ref string) (ChatStream
 		return nil, err
 	}
 
-	return filteredStream{out: o, stream: stream}, nil
+	return &filteredStream{out: o, stream: stream}, nil
 }
 
+// filteredStream holds back text that could be the start of something the
+// filter removes, so a link, a mention or a credential split across pieces is
+// seen whole. Whatever is held goes out filtered when the stream stops.
 type filteredStream struct {
-	out    *ChatOutbound
-	stream ChatStream
+	out     *ChatOutbound
+	stream  ChatStream
+	pending string
 }
 
-func (f filteredStream) Append(ctx context.Context, text string) error {
-	return f.stream.Append(ctx, f.out.text(text))
+func (f *filteredStream) Append(ctx context.Context, text string) error {
+	f.pending += text
+	cut := safePrefix(f.pending)
+	if i := openConstruct(f.pending[:cut]); i >= 0 {
+		cut = i
+	}
+	if cut == 0 {
+		return nil
+	}
+	piece := f.pending[:cut]
+	f.pending = f.pending[cut:]
+
+	return f.stream.Append(ctx, f.out.text(piece))
 }
 
-func (f filteredStream) Stop(ctx context.Context) error { return f.stream.Stop(ctx) }
+func (f *filteredStream) Stop(ctx context.Context) error {
+	if f.pending != "" {
+		rest := f.pending
+		f.pending = ""
+		if err := f.stream.Append(ctx, f.out.text(rest)); err != nil {
+			return err
+		}
+	}
 
-func (f filteredStream) Ref() string { return f.stream.Ref() }
+	return f.stream.Stop(ctx)
+}
+
+func (f *filteredStream) Ref() string { return f.stream.Ref() }
+
+// openConstruct is where a mention or a markdown link that has not ended
+// begins near the end of text, or -1.
+func openConstruct(text string) int {
+	start := max(0, len(text)-openConstructSpan)
+	tail := text[start:]
+	cut := -1
+	if i := strings.LastIndex(tail, "<"); i >= 0 && !strings.Contains(tail[i:], ">") {
+		cut = start + i
+	}
+	if i := strings.LastIndex(tail, "["); i >= 0 && !strings.Contains(tail[i:], ")") {
+		if i > 0 && tail[i-1] == '!' {
+			i--
+		}
+		if cut < 0 || start+i < cut {
+			cut = start + i
+		}
+	}
+
+	return cut
+}
