@@ -138,8 +138,12 @@ func toolDefs(ctx context.Context, session *mcp.Session) ([]claude.Tool, map[str
 func chatCaller(ctx context.Context, provider string, access auth.Access) auth.Caller {
 	scope, _ := auth.ScopeFromContext(ctx)
 	subject, _ := auth.SubjectFromContext(ctx)
+	kind := auth.ClientChat
+	if auth.ClientFromContext(ctx).Kind == auth.ClientSlack {
+		kind = auth.ClientSlack
+	}
 	caller := auth.Caller{
-		Identity: auth.Identity{Subject: subject, Scope: scope, Client: auth.Client{Kind: auth.ClientChat}},
+		Identity: auth.Identity{Subject: subject, Scope: scope, Client: auth.Client{Kind: kind}},
 		Access:   access,
 	}
 	if agent := chatAgent(provider); auth.ValidAgent(agent) {

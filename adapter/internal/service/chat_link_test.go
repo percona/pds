@@ -23,6 +23,7 @@ type linkWorld struct {
 	rows   *testutil.MemoryOAuthStore
 	people *fakeOAuthPeople
 	oauth  *service.OAuth
+	limits *fakeOAuthLimits
 	ada    auth.Identity
 	events *recordingSpy
 	sent   int
@@ -51,7 +52,8 @@ func newLinkWorld(t *testing.T) *linkWorld {
 	clock := func() time.Time { return w.now }
 	logger := slog.New(slog.NewJSONHandler(w.logs, nil))
 	out := service.NewChatOutbound(w.platform, "https://pds.example")
-	w.oauth = service.NewOAuth(w.rows, w.people, &fakeOAuthLimits{settings: store.AISettings{Access: "change_delete"}},
+	w.limits = &fakeOAuthLimits{settings: store.AISettings{Access: "change_delete"}}
+	w.oauth = service.NewOAuth(w.rows, w.people, w.limits,
 		&fakeClientDocs{docs: map[string]clientmeta.Document{}}, "https://pds.example",
 		service.WithOAuthClock(clock), service.WithOAuthRecorder(w.events),
 		service.WithOAuthChat(w.workspaces, service.NewChatLinkNotice(out, logger)))
