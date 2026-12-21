@@ -162,6 +162,7 @@ func (t *ChatTurns) Ask(ctx context.Context, d ChatDelivery, caller AgentCaller)
 	defer t.end(key)
 
 	if err := t.chat.Ready(ctx); err != nil {
+		t.logger.WarnContext(ctx, "a chat turn could not start", "reason", turnReason(err))
 		t.say(ctx, to, turnFailure(err))
 
 		return

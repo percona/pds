@@ -520,6 +520,18 @@ func TestATranscriptThatCannotBeReadEndsTheTurnWithASentenceAndNoModelCall(t *te
 	}
 }
 
+func TestATurnThatCannotStartSaysWhyInTheLogs(t *testing.T) {
+	w := newTurnWorld(t)
+	w.wire(t, service.NewChat(newFakeChatDBs(testInstance()), nil, withTestChats()))
+
+	w.say("how is it?", thread)
+
+	assert.Equal(t, []string{"The Assistant needs an Anthropic key. Ask an organization admin to add one under Connections."}, w.said())
+	logged := strings.Join(w.logs.lines(), "\n")
+	assert.Contains(t, logged, "a chat turn could not start")
+	assert.Contains(t, logged, "no key")
+}
+
 func TestAnEmptyMessageIsIgnored(t *testing.T) {
 	w := newTurnWorld(t)
 
