@@ -8,6 +8,7 @@ import (
 	"log/slog"
 	"net/http"
 	"sync"
+	"sync/atomic"
 	"time"
 )
 
@@ -20,7 +21,14 @@ const (
 	// chatHandlerTimeout bounds work started by an event, which outlives the
 	// request that carried it.
 	chatHandlerTimeout = time.Minute
+	// chatMaxWork is how much work started by events may run at once. Slack
+	// retries a request that is told to wait.
+	chatMaxWork = 64
 )
+
+// ErrChatInboundBusy means the work already running is at its limit, so the request
+// is not started. The platform retries it.
+var ErrChatInboundBusy = errors.New("the chat endpoint is busy")
 
 // ChatAck is the answer to a request that passed every check.
 type ChatAck struct {
@@ -39,6 +47,8 @@ type ChatInbound struct {
 	logger     *slog.Logger
 	now        func() time.Time
 	enabled    func(context.Context) bool
+	limit      int
+	running    atomic.Int32
 
 	mu   sync.Mutex
 	seen map[string]time.Time
@@ -60,6 +70,11 @@ func WithInboundEnabled(enabled func(context.Context) bool) ChatInboundOption {
 	return func(c *ChatInbound) { c.enabled = enabled }
 }
 
+// WithInboundLimit sets how many started tasks may run at once.
+func WithInboundLimit(limit int) ChatInboundOption {
+	return func(c *ChatInbound) { c.limit = limit }
+}
+
 // WithInboundLinking sets who answers the events about a person.
 func WithInboundLinking(linking *ChatLinking) ChatInboundOption {
 	return func(c *ChatInbound) { c.linking = linking }
@@ -75,7 +90,7 @@ func WithInboundLogger(logger *slog.Logger) ChatInboundOption {
 // platform and the connection it serves.
 func NewChatInbound(platform ChatPlatform, connection *SlackConnection, options ...ChatInboundOption) *ChatInbound {
 	c := &ChatInbound{
-		platform: platform, connection: connection, logger: slog.Default(), now: time.Now,
+		platform: platform, connection: connection, logger: slog.Default(), now: time.Now, limit: chatMaxWork,
 		seen: map[string]time.Time{},
 	}
 	for _, option := range options {
@@ -129,6 +144,9 @@ func (c *ChatInbound) receive(ctx context.Context, header http.Header, body io.R
 
 		return ChatAck{}, fmt.Errorf("check the chat connection: %w", err)
 	}
+	if int(c.running.Load()) >= c.limit {
+		return ChatAck{}, ErrChatInboundBusy
+	}
 	if c.repeated(delivery.EventID, now) {
 		return ChatAck{}, nil
 	}
@@ -177,8 +195,10 @@ func (c *ChatInbound) start(ctx context.Context, work func(context.Context)) {
 	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), chatHandlerTimeout)
 
 	c.work.Add(1)
+	c.running.Add(1)
 	go func() {
 		defer c.work.Done()
+		defer c.running.Add(-1)
 		defer cancel()
 
 		work(ctx)

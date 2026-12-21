@@ -380,3 +380,25 @@ func TestAConnectedWorkspaceIsRefusedWhileSlackIsOff(t *testing.T) {
 	assert.NoError(t, err)
 	w.awaitDisconnect(t)
 }
+
+// Work an event starts is bounded, and a request that would exceed the bound is
+// told to try again, which Slack does, rather than started or dropped.
+func TestEventsBeyondTheLimitOnRunningWorkAreRefusedUntilItEnds(t *testing.T) {
+	w := newInboundWorld(t)
+	w.inbound = service.NewChatInbound(w.platform, w.svc,
+		service.WithInboundClock(func() time.Time { return w.clock }),
+		service.WithInboundLimit(1))
+	gate := make(chan struct{})
+	w.workspaces.releaseGate = gate
+
+	_, err := w.receive(`{}`)
+	require.NoError(t, err)
+	w.platform.delivery.EventID = "Ev2"
+	_, err = w.receive(`{}`)
+	assert.ErrorIs(t, err, service.ErrChatInboundBusy)
+
+	close(gate)
+	w.inbound.Wait()
+	_, err = w.receive(`{}`)
+	assert.NotErrorIs(t, err, service.ErrChatInboundBusy, "the limit is lifted once the work has ended")
+}

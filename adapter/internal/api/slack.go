@@ -103,6 +103,8 @@ func (s *Server) handleSlackInbound(w http.ResponseWriter, r *http.Request) {
 	switch {
 	case errors.Is(err, service.ErrChatRefused):
 		w.WriteHeader(http.StatusUnauthorized)
+	case errors.Is(err, service.ErrChatInboundBusy):
+		w.WriteHeader(http.StatusServiceUnavailable)
 	case err != nil:
 		Respond(w, r, nil, Internal("The Slack request could not be handled.", err))
 	case ack.Challenge != "":
