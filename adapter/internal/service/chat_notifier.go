@@ -517,10 +517,21 @@ func environmentPath(environment string) string {
 func actionPath(alert Alert) string {
 	switch alert.Action.Kind {
 	case ActionOpenDatabase, ActionScaleStorage, ActionScaleResources, ActionViewMetrics, ActionRetryBackup:
-		if environment, rest, ok := strings.Cut(alert.DatabaseID, "/"); ok && environment != "" && rest != "" {
-			return "/databases/" + url.PathEscape(environment) + "/" + url.PathEscape(rest)
+		if path, ok := databasePath(alert.DatabaseID); ok {
+			return path
 		}
 	}
 
 	return environmentPath(alert.Environment)
+}
+
+// databasePath is where the console shows a database, from its id, which is
+// the environment and the database's name in it.
+func databasePath(id string) (string, bool) {
+	environment, rest, ok := strings.Cut(id, "/")
+	if !ok || environment == "" || rest == "" {
+		return "", false
+	}
+
+	return "/databases/" + url.PathEscape(environment) + "/" + url.PathEscape(rest), true
 }
