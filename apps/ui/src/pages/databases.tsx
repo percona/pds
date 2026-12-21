@@ -42,6 +42,7 @@ import {
   environmentsKey,
   joiningEnvironment,
   lifecycleNotes,
+  nodeGroupLabel,
   operableEnvironment,
   showsRunScreen,
   updatePath,
@@ -215,6 +216,7 @@ export function DatabasesPage() {
         <LostPanel
           environment={environment.name}
           lifecycle={environment.lifecycle}
+          size={environment}
           onRemove={() => setDeleting(true)}
         />
       ) : null}
@@ -490,8 +492,10 @@ export function DatabasesPage() {
                   ) : (
                     <>
                       Deletes <span className="font-mono">{routeEnvironment}</span>, its databases,
-                      and the network and Kubernetes cluster PDS built for it, including the backup
-                      bucket and every backup in it. There is no undo.
+                      and the network, the Kubernetes cluster and its{" "}
+                      <span className="font-mono">{nodeGroupLabel(environment)}</span> worker nodes
+                      PDS built for it, including the backup bucket and every backup in it. There is
+                      no undo.
                     </>
                   )
                 }
@@ -528,6 +532,7 @@ export function DatabasesPage() {
       {managed ? (
         <ManagedDeleteDialog
           environment={environment.name}
+          size={environment}
           account={accountLabel}
           accountUnreachable={account?.state === "unreachable"}
           lost={lost}

@@ -77,7 +77,8 @@ func (f *fakeCloud) Cluster(_ context.Context, t aws.Target) (aws.KubernetesStat
 
 func healthyNodes() aws.NodeGroupState {
 	return aws.NodeGroupState{
-		Name: "pds-nodes", Status: "ACTIVE", Version: "1.33", InstanceTypes: []string{"m6i.xlarge"}, Min: 3, Desired: 3, Max: 3,
+		Name: "pds-nodes", Status: "ACTIVE", Version: "1.33", InstanceTypes: []string{"m6i.xlarge"}, CapacityType: "ON_DEMAND",
+		Min: 3, Desired: 3, Max: 3,
 	}
 }
 

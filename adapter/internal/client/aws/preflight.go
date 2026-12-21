@@ -2,6 +2,7 @@ package aws
 
 import (
 	"context"
+	"slices"
 
 	sdkaws "github.com/aws/aws-sdk-go-v2/aws"
 	"github.com/aws/aws-sdk-go-v2/service/ec2"
@@ -17,9 +18,11 @@ type regionsAPI interface {
 }
 
 // Needs is what a create asks of the account beyond one of everything the
-// network takes: the vCPUs of the node group.
+// network takes: the vCPUs of the node group, which count against the Spot
+// quota when the nodes are Spot and the On-Demand quota when they are not.
 type Needs struct {
 	VCPUs int
+	Spot  bool
 }
 
 // preflightQuota is one Service Quotas read. need is how many the network
@@ -38,8 +41,14 @@ var preflightQuotas = []preflightQuota{
 	{"vpc", "L-A4707A72", Refusal{Service: "Amazon VPC", Item: "internet gateways per Region"}, 1},
 	{"vpc", "L-FE5A380F", Refusal{Service: "Amazon VPC", Item: "NAT gateways per Availability Zone"}, 1},
 	{"ec2", "L-0263D0A3", Refusal{Service: "Amazon EC2", Item: "Elastic IP addresses per Region"}, 1},
-	{"ec2", "L-1216C47A", Refusal{Service: "Amazon EC2", Item: "running On-Demand Standard instance vCPUs"}, 0},
 }
+
+// The vCPU quota of the node group is the one for its capacity type. Every
+// node type PDS offers is in the Standard (A, C, D, H, I, M, R, T, Z) group.
+var (
+	onDemandVCPUQuota = preflightQuota{"ec2", "L-1216C47A", Refusal{Service: "Amazon EC2", Item: "running On-Demand Standard instance vCPUs"}, 0}
+	spotVCPUQuota     = preflightQuota{"ec2", "L-34B43A08", Refusal{Service: "Amazon EC2", Item: "All Standard (A, C, D, H, I, M, R, T, Z) Spot Instance Requests"}, 0}
+)
 
 // Preflight looks, before anything is built, for a Region the account has not
 // enabled and for a quota that is below what the environment takes. It is best
@@ -58,8 +67,12 @@ func (i *Infra) Preflight(ctx context.Context, t Target, needs Needs) (Refusal, 
 		return Refusal{Reason: ReasonRegionNotEnabled, Region: t.Region}, true
 	}
 
+	nodeQuota := onDemandVCPUQuota
+	if needs.Spot {
+		nodeQuota = spotVCPUQuota
+	}
 	client := i.quotas(session)
-	for _, quota := range preflightQuotas {
+	for _, quota := range append(slices.Clone(preflightQuotas), nodeQuota) {
 		need := quota.need
 		if need == 0 {
 			need = needs.VCPUs

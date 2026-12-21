@@ -552,6 +552,38 @@ The control plane's Git write credentials act as cluster-admin on every managed
 environment it serves, because the release is applied by an account with
 cluster-admin. Guard them like the cluster-admin of each environment.
 
+Each managed environment has a size, chosen on the Create environment page and
+stored with it: a node type from a curated list of eight (m6i.large, m6i.xlarge,
+m6i.2xlarge, t3.xlarge, t3.2xlarge, m7i-flex.xlarge, m7i-flex.2xlarge and
+r7i.xlarge) and a node count from 3 to 12. A create that names no size, as the MCP
+tools do, builds 3 x m6i.xlarge, which is also the size of an environment recorded
+before sizes existed. The control plane refuses a type off the list, a count outside the range and a type the region does
+not offer, before it builds anything. Its preflight asks Service Quotas for the
+On-Demand Standard vCPUs of the stored size, the count times the type's vCPUs
+(12 for the default), so a larger size can need a quota increase first. A rebuild
+builds the stored size and a Kubernetes upgrade keeps it. A node group changed in
+AWS shows as drift and PDS does not change it back. No connection needs a new
+template for sizes: its role already grants the `ec2:Describe*` call that checks
+the offering.
+Nodes are on-demand unless the environment is created with Spot nodes, which AWS
+can take back with about two minutes' notice. A Spot environment is checked
+against the account's "All Standard Spot Instance Requests" vCPU quota instead of
+the On-Demand one. AWS's default for it is 5 vCPUs, below what even Small needs
+(6), so the quota has to be raised first. AWS also expects the EC2 Spot
+service-linked role, `AWSServiceRoleForEC2Spot`, to exist before Spot capacity is
+requested, and an account that never used Spot may not have it. The connection's
+service role creates service-linked roles only for EKS, node groups, load
+balancing and Auto Scaling, so create this one once in the account with
+`aws iam create-service-linked-role --aws-service-name spot.amazonaws.com` if a
+Spot create fails on it. A Spot create has not been run against a real account.
+Choosing a size and the estimates beside it are described in
+[architecture.md](architecture.md#sizes-estimates-and-the-price-file).
+
+An environment reports its nodes' capacity so the database create form can warn
+when a database will not fit. That needs the chart's `<release>-capacity`
+ClusterRole on the environment, which arrives with its next chart upgrade. Until
+then the form shows no fit warning for it.
+
 Per environment, the maintenance window defaults to Sunday 02:00 UTC for two
 hours and can be changed in the console. An upgrade of the chart version inside
 it needs an entry in `support.managedUpgrade.from` of the pin; see
@@ -755,6 +787,10 @@ answers any path it has no file or proxy route for with `404.html` and status
 immutable` on the hashed files under `/assets/`. In every install it compresses
 scripts, styles, SVG and text with gzip, proxied requests included.
 
+The Cost on AWS page is computed at build time from `apps/ui/src/lib/aws-prices.ts`,
+the generated file the console's estimates read, and shows the file's date. Regenerate it with `scripts/aws-prices.sh`; see
+[apps/ui/AGENTS.md](../apps/ui/AGENTS.md).
+
 Sign in on the landing page goes to the console. `VITE_CONSOLE_URL` at build
 time overrides that, and the default is `/app/`, where the first sign in can
 create an organization.
@@ -908,7 +944,9 @@ installs the release it carries without the checks.
 | Create command answers "The control plane could not be reached" | The UI hides the cause of a 502. Read the adapter log: a GitHub 401 means the hub's token expired or lost its permissions. Replace it in the GitHub Secret and restart the adapter |
 | Sign in ends at "Signing in did not finish" | The issuer's Google or GitHub connection is not turned on for the adapter's client, or the callback URL does not match `adapter.hub.publicURL`. A quick tunnel changes address when its pod restarts |
 | The MCP server lists no environments for an admin | Without `PDS_TEAM` it acts in the person's own Team. Set `PDS_TEAM` to the Team that holds them |
-| Staging or Prod stuck in Creating | Fewer than three schedulable nodes on the connected environment |
+| Staging or Prod stuck in Creating | Fewer than three schedulable nodes on the environment, or nodes without room for the database's members. The database create form warns about it when the environment reports capacity; the database stays pending until nodes are added |
+| Create environment refused with a node size or node count message | The size is off the curated list, the count is outside 3 to 12, or the region does not offer the node type. Choose another size or region |
+| Create environment run fails in `assume-role` on a vCPU quota | The On-Demand Standard vCPU quota, or the Spot quota for a Spot environment, is below the size's vCPUs (the node count times the type's vCPUs). Raise the quota in the AWS account and press Retry |
 | A MongoDB database stays in Creating | The environment lacks CPU or memory: a Dev member with backup needs about 1.3 CPU and 2Gi, and a 3 member set needs 3 schedulable nodes |
 | Scale refused | A backup is Pending or Running. One stuck in Pending blocks scaling until it is deleted with kubectl; the API has no backup delete |
 | Support actions missing | The ServiceNow URL (`SN_URL`) or keys are absent, so the support routes answer 501. Paste the client token on the Connections panel. There is no platform status page |

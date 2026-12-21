@@ -20,6 +20,21 @@ var (
 	ErrManagedEnvironmentUnknown = errors.New("the team has no such managed environment")
 )
 
+// The size every managed environment had before a person could choose one: the
+// default of the stack template's node group. The column defaults below repeat
+// these literals, and a test holds them together.
+const (
+	DefaultNodeType     = "m6i.xlarge"
+	DefaultNodeCount    = 3
+	DefaultCapacityType = CapacityOnDemand
+)
+
+// The capacity types of a node group, spelled as EKS spells them.
+const (
+	CapacityOnDemand = "ON_DEMAND"
+	CapacitySpot     = "SPOT"
+)
+
 // ManagedEnvironment is what a provisioning run needs to know about an
 // environment the control plane builds in a customer's AWS account. It holds no
 // credential: the connection's role is assumed afresh for every step.
@@ -32,6 +47,14 @@ type ManagedEnvironment struct {
 	// ConnectionID is the cloud connection the environment was created through.
 	ConnectionID string `gorm:"size:32;not null"`
 	Region       string `gorm:"size:32;not null"`
+	// NodeType and NodeCount are the node group the person chose: the
+	// environment is built with them and drift is read against them. Rows
+	// recorded before sizes existed read as the template's default.
+	NodeType  string `gorm:"size:32;not null;default:'m6i.xlarge'"`
+	NodeCount int    `gorm:"not null;default:3"`
+	// CapacityType is whether the node group runs On-Demand or Spot instances.
+	// Rows recorded before Spot existed read as On-Demand.
+	CapacityType string `gorm:"size:16;not null;default:'ON_DEMAND'"`
 	// StackFailureSeen records that a failed stack was reported to the person.
 	// The next attempt then deletes it and starts the stack again.
 	StackFailureSeen bool `gorm:"not null;default:false"`
@@ -100,6 +123,11 @@ type NewManagedEnvironment struct {
 	Name         string
 	ConnectionID string
 	Region       string
+	// NodeType, NodeCount and CapacityType are left empty and zero for the
+	// default size.
+	NodeType     string
+	NodeCount    int
+	CapacityType string
 }
 
 // ManagedEnvironments is the store of managed environments.
@@ -135,6 +163,7 @@ func (m *ManagedEnvironments) Create(ctx context.Context, in NewManagedEnvironme
 	}
 	row := ManagedEnvironment{
 		ID: in.ID, TeamID: in.TeamID, Name: in.Name, ConnectionID: in.ConnectionID, Region: in.Region,
+		NodeType: in.NodeType, NodeCount: in.NodeCount, CapacityType: in.CapacityType,
 		CreatedAt: now.UTC(), UpdatedAt: now.UTC(),
 	}
 	if err := db.Create(&row).Error; err != nil {

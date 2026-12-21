@@ -7,6 +7,7 @@ on:
   push:
     paths:
       - "landing/**"
+      - "apps/ui/src/lib/aws-prices.ts"
       - "tsconfig.base.json"
       - ".oxlintrc.json"
       - ".prettierrc"
@@ -14,6 +15,7 @@ on:
   pull_request:
     paths:
       - "landing/**"
+      - "apps/ui/src/lib/aws-prices.ts"
       - "tsconfig.base.json"
       - ".oxlintrc.json"
       - ".prettierrc"

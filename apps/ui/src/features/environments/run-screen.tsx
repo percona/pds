@@ -297,6 +297,7 @@ export function RunScreen({ environment, account, accountUnreachable }: RunScree
       {deleteRun ? null : (
         <ManagedDeleteDialog
           environment={name}
+          size={environment}
           account={account}
           accountUnreachable={accountUnreachable}
           open={deleting}
