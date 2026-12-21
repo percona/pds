@@ -52,7 +52,7 @@ func newLinkWorld(t *testing.T) *linkWorld {
 	clock := func() time.Time { return w.now }
 	logger := slog.New(slog.NewJSONHandler(w.logs, nil))
 	out := service.NewChatOutbound(w.platform, "https://pds.example")
-	w.limits = &fakeOAuthLimits{settings: store.AISettings{Access: "change_delete"}}
+	w.limits = &fakeOAuthLimits{settings: store.AISettings{Access: "change_delete", SlackConversations: store.SlackChange}}
 	w.oauth = service.NewOAuth(w.rows, w.people, w.limits,
 		&fakeClientDocs{docs: map[string]clientmeta.Document{}}, "https://pds.example",
 		service.WithOAuthClock(clock), service.WithOAuthRecorder(w.events),
@@ -93,7 +93,7 @@ func (w *linkWorld) link(t *testing.T) {
 
 	w.deliver(service.ChatEventMessage)
 	_, err := w.oauth.Approve(t.Context(), w.ada, w.linkToken(t), service.Consent{
-		OrganizationID: 1, TeamID: 5, Grants: oauth.Grants{Access: auth.AccessRead},
+		OrganizationID: 1, TeamID: 5, Grants: oauth.Grants{Access: auth.AccessChange},
 	})
 	require.NoError(t, err)
 }

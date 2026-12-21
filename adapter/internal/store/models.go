@@ -349,6 +349,10 @@ type Organization struct {
 	AIPasswords bool `gorm:"column:ai_passwords;not null;default:false"`
 	// AISQLWrites lets local agents change data with SQL.
 	AISQLWrites bool `gorm:"column:ai_sql_writes;not null;default:false"`
+	// SlackConversations is how far conversations in Slack go for this
+	// Organization: off, read or change. The column default gives every
+	// existing Organization read when the column is added.
+	SlackConversations string `gorm:"column:slack_conversations;size:16;not null;default:read"`
 }
 
 // TableName pins the table name.

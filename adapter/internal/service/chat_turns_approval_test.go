@@ -352,3 +352,23 @@ func TestADeleteIsRefusedInSlackAndThePersonIsPointedToTheConsole(t *testing.T) 
 	require.Len(t, w.completer.calls, 2)
 	assert.Contains(t, resultsOf(w.completer.calls[1])[0].Content, "console")
 }
+
+func TestNoCardIsShownWhenTheEffectiveAccessIsRead(t *testing.T) {
+	w := newApprovalWorld(t, scaleRounds()...)
+	w.limits.settings = store.AISettings{Access: "read", SlackConversations: store.SlackChange}
+
+	w.say("scale orders-dev to 2 cpus", thread)
+
+	assert.Empty(t, w.platform.posted())
+	assert.Empty(t, changeRequests(w.api))
+}
+
+func TestNoCardIsShownWhenSlackConversationsIsRead(t *testing.T) {
+	w := newApprovalWorld(t, scaleRounds()...)
+	w.limits.settings = store.AISettings{Access: "change_delete", SlackConversations: store.SlackRead}
+
+	w.say("scale orders-dev to 2 cpus", thread)
+
+	assert.Empty(t, w.platform.posted())
+	assert.Empty(t, changeRequests(w.api))
+}

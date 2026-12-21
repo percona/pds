@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"github.com/percona/pds/adapter/internal/auth"
+	"github.com/percona/pds/adapter/internal/store"
 )
 
 // What a card says to the person, in the console card's own words.
@@ -193,6 +194,8 @@ func (t *ChatTurns) refusalAtPress(ctx context.Context, authenticate func(contex
 		return cardCheckFailed
 	case !caller.Caller.Access.Allows(auth.AccessChange):
 		return cardNoChangeTier
+	case caller.SlackConversations != store.SlackChange:
+		return chatSlackReadOnly
 	}
 
 	return ""

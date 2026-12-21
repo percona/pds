@@ -1107,6 +1107,9 @@ type AgentCaller struct {
 	ClientName string
 	ClientHost string
 	ClientKind string
+	// SlackConversations is the Organization's setting for conversations in
+	// Slack as it stands now, set for a chat link only.
+	SlackConversations string
 }
 
 // Authenticate resolves an access token presented on a path. It refuses a
@@ -1195,12 +1198,14 @@ func callerFor(session store.AgentSession, placement store.Placement, team auth.
 	}
 	agent := oauth.AgentName(session.ClientName, session.ClientHost)
 	clientKind := auth.ClientMCP
+	slack := ""
 	if session.ClientKind == store.ChatSessionKind {
 		grants.Passwords, grants.SQLWrites = false, false
 		if grants.Access.Allows(auth.AccessChangeDelete) {
 			grants.Access = auth.AccessChange
 		}
 		clientKind = auth.ClientSlack
+		slack = settings.SlackConversations
 	}
 
 	subject := fmt.Sprintf("user:%d", placement.UserID)
@@ -1226,5 +1231,6 @@ func callerFor(session store.AgentSession, placement store.Placement, team auth.
 		},
 		SessionID: session.ID, Scopes: grants.Scopes(), Passwords: grants.Passwords, SQLWrites: grants.SQLWrites,
 		ClientID: session.ClientID, ClientName: session.ClientName, ClientHost: session.ClientHost, ClientKind: session.ClientKind,
+		SlackConversations: slack,
 	}
 }

@@ -12,7 +12,9 @@ async function stubOrganization(page: Page, role: "admin" | "user") {
     }),
   );
   await page.route("**/api/organization/ai", (route) =>
-    route.fulfill({ json: { access: "change", passwords: true, sqlWrites: false } }),
+    route.fulfill({
+      json: { access: "change", passwords: true, sqlWrites: false, slackConversations: "read" },
+    }),
   );
 }
 
@@ -27,6 +29,11 @@ for (const theme of ["light", "dark"] as const) {
 
     await expect(page.getByRole("radio", { name: /Read and change/ })).toBeChecked();
     await expect(page.getByRole("checkbox", { name: /fetch database passwords/ })).toBeChecked();
+    await expect(
+      page
+        .getByRole("radiogroup", { name: "Slack conversations" })
+        .getByRole("radio", { name: /^Read/ }),
+    ).toBeChecked();
     await page.screenshot({ path: `test-results/ai-settings-${theme}.png`, fullPage: true });
   });
 

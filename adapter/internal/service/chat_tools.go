@@ -62,6 +62,10 @@ type chatTools struct {
 	// approve asks the person. A turn that cannot ask has none, and its
 	// changes are refused.
 	approve approver
+	// noChanges, when set, is the sentence every change is refused with, and
+	// refused hears each refusal.
+	noChanges string
+	refused   func()
 	// heard, when set, is told the text of every call that succeeded.
 	heard func(tool, result string)
 	// slots bounds the calls being made at once.
@@ -86,11 +90,15 @@ type startedChange struct{ tool, database string }
 // so every call is scoped and recorded as theirs, and the provider is the
 // agent that made it. The tools and instructions are the registry's for the
 // Chat's tier, the same on every turn.
-func (c *Chat) connectTools(ctx context.Context, provider string) (*chatTools, error) {
+func (c *Chat) connectTools(ctx context.Context, provider string, cap auth.Access) (*chatTools, error) {
 	if c.tools == nil {
 		return &chatTools{}, nil
 	}
-	session, err := c.tools.Connect(ctx, chatCaller(ctx, provider, c.access(ctx)))
+	access := c.access(ctx)
+	if cap != "" {
+		access = auth.Lowest(access, cap)
+	}
+	session, err := c.tools.Connect(ctx, chatCaller(ctx, provider, access))
 	if err != nil {
 		return nil, err
 	}
@@ -237,6 +245,14 @@ func (t *chatTools) call(ctx context.Context, block claude.ContentBlock) claude.
 		return result
 	}
 
+	if _, asks := t.changes[block.Name]; asks && t.noChanges != "" {
+		if t.refused != nil {
+			t.refused()
+		}
+		result.Content, result.IsError = t.noChanges, true
+
+		return result
+	}
 	var started startedChange
 	if change, asks := t.changes[block.Name]; asks {
 		asked := approval{refusal: chatToolNoAsk}

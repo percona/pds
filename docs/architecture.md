@@ -132,6 +132,18 @@ limit applies to the next question. A limit that cannot be read leaves the Chat
 at read. `passwords` and `sqlWrites` are stored for the agent server that reads
 them; the Chat does not consult them.
 
+The body also carries `"slackConversations":"off"|"read"|"change"`, how far
+conversations in Slack go. A request that leaves it out keeps the stored value,
+and new and existing Organizations start at `read`. It applies on top of the
+limit: a Slack turn serves its tools at the lowest of the link's grant, the
+limit and the role, and is read again on every message, so a lowered setting,
+a lowered limit, a removed User or a revoked link applies to the next one. `off`
+answers a fixed sentence and keeps links, sessions and alert notifications.
+`read` refuses every change the model asks for with a fixed sentence, which is
+also said in the thread. Each linked Slack user may send 20 messages in 10
+minutes and a workspace 200 in an hour, counted in memory per process; a message
+over either gets a fixed sentence and no model call.
+
 An admin invites through `GET`/`POST /api/invitations`,
 `POST /api/invitations/{id}/resend` and `DELETE /api/invitations/{id}`. An
 invitation carries an email, a Team and a role. The token is single use and

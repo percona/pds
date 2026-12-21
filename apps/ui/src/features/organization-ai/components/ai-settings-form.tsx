@@ -5,7 +5,7 @@ import { InlineError } from "@/components/ui/inline-error";
 import { Label } from "@/components/ui/label";
 import { Skeleton } from "@/components/ui/skeleton";
 import { cn } from "@/lib/utils";
-import { accessChoices, accessLabels } from "../choices";
+import { accessChoices, accessLabels, slackChoices } from "../choices";
 import { useAiSettings, useSaveAiSettings } from "../hooks/use-ai-settings";
 import type { AiSettings } from "../types";
 
@@ -59,7 +59,8 @@ export function AiSettingsForm() {
   const changed =
     current.access !== saved.data.access ||
     current.passwords !== saved.data.passwords ||
-    current.sqlWrites !== saved.data.sqlWrites;
+    current.sqlWrites !== saved.data.sqlWrites ||
+    current.slackConversations !== saved.data.slackConversations;
 
   return (
     <form
@@ -101,6 +102,42 @@ export function AiSettingsForm() {
                   onChange={() => edit({ ...current, access: choice.id })}
                 />
                 {accessLabels[choice.id]}
+              </span>
+              <span className="pl-6 text-muted-foreground">{choice.hint}</span>
+            </label>
+          ))}
+        </div>
+      </fieldset>
+
+      <fieldset className="space-y-2">
+        <legend id={`${id}-slack`} className="text-sm font-medium">
+          Slack conversations
+        </legend>
+        <p className="text-sm text-muted-foreground">
+          What people can do in Slack is the lowest of this setting, the limit above and their role.
+          A change applies from the next message.
+        </p>
+        <div role="radiogroup" aria-labelledby={`${id}-slack`} className="space-y-2">
+          {slackChoices.map((choice) => (
+            <label
+              key={choice.id}
+              className={cn(
+                "flex cursor-pointer flex-col rounded-lg border p-3 text-sm",
+                "has-[:focus-visible]:outline-2 has-[:focus-visible]:outline-offset-2 has-[:focus-visible]:outline-primary",
+                current.slackConversations === choice.id
+                  ? "border-primary bg-accent"
+                  : "border-border",
+              )}
+            >
+              <span className="flex items-center gap-2 font-medium">
+                <input
+                  type="radio"
+                  name={`${id}-slack`}
+                  className="size-4 accent-primary"
+                  checked={current.slackConversations === choice.id}
+                  onChange={() => edit({ ...current, slackConversations: choice.id })}
+                />
+                {choice.label}
               </span>
               <span className="pl-6 text-muted-foreground">{choice.hint}</span>
             </label>
