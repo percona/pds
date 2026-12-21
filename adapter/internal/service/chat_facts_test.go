@@ -66,9 +66,8 @@ func values(group service.ChatFieldGroup) [][2]string {
 	return out
 }
 
-var openAndMetrics = []service.ChatFactButton{
+var openDatabase = []service.ChatFactButton{
 	{Label: "Open database", URL: "https://pds.example/databases/spoke-a/pds.orders-dev"},
-	{Label: "View metrics", URL: "https://pds.example/databases/spoke-a/pds.orders-dev"},
 }
 
 func TestAHealthAnswerEndsWithFieldsBuiltFromTheToolResults(t *testing.T) {
@@ -92,7 +91,7 @@ func TestAHealthAnswerEndsWithFieldsBuiltFromTheToolResults(t *testing.T) {
 		{"Last backup", "`2026-09-08 10:30 UTC`"},
 		{"Open alerts", "`2`, `1` critical"},
 	}, values(shown[0].Groups[0]))
-	assert.Equal(t, openAndMetrics, shown[0].Buttons)
+	assert.Equal(t, openDatabase, shown[0].Buttons)
 	assert.Empty(t, shown[0].Text)
 	assert.Equal(t, "orders-dev is fine.", w.platform.opened()[0].text()[:len("orders-dev is fine.")], "the model's text still streams first")
 }
@@ -133,7 +132,7 @@ func TestAMetricsAnswerHasOneGroupPerWindowWithNowLowToHighAndTrend(t *testing.T
 	}, values(shown[0].Groups[0]))
 	assert.Equal(t, "Last 24 hours", shown[0].Groups[1].Title)
 	assert.Equal(t, [2]string{"CPU", "`0.7 cores` now, `0.2` to `1.5`, ↓ falling"}, values(shown[0].Groups[1])[0])
-	assert.Equal(t, openAndMetrics, shown[0].Buttons)
+	assert.Equal(t, openDatabase, shown[0].Buttons)
 }
 
 func TestPendingMetricsAreNeverShownAsZeros(t *testing.T) {
