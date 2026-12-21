@@ -1254,6 +1254,7 @@ func environmentOptions(ctx context.Context, cfg config.Config, everestClient *e
 	opts.Credentials = newUsersSecrets(environment)
 	opts.Rotate = newRotateUsers(everestClient, environment)
 	opts.Support = environment
+	opts.Capacity = environment.NodeCapacity
 	opts.Cleanup = func(ctx context.Context, engineID, namespace, name string) (int, error) {
 		switch engineID {
 		case postgresql.EngineID:

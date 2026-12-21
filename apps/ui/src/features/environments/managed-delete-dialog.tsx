@@ -18,10 +18,14 @@ import { Skeleton } from "@/components/ui/skeleton";
 import { isNameConfirmed } from "@/features/databases";
 import { deleteManagedEnvironment, fetchRemains } from "./api";
 import { environmentsKey } from "./environment-context";
+import { nodeGroupLabel } from "./node-size";
+import type { NodeSize } from "./node-size";
 import type { Remains } from "./types";
 
 type ManagedDeleteDialogProps = {
   environment: string;
+  /** The stored node group, named in what deleting removes and in what stays. */
+  size?: NodeSize;
   /** The AWS account the environment lives in, by alias or ID. */
   account: string;
   /** Offers Remove from PDS only, for an AWS account PDS cannot use any more. */
@@ -40,6 +44,7 @@ type ManagedDeleteDialogProps = {
  */
 export function ManagedDeleteDialog({
   environment,
+  size = {},
   account,
   accountUnreachable = false,
   lost = false,
@@ -112,7 +117,7 @@ export function ManagedDeleteDialog({
           </DialogDescription>
         </DialogHeader>
 
-        {lost ? null : <WhatDeletingRemoves />}
+        {lost ? null : <WhatDeletingRemoves nodes={nodeGroupLabel(size)} />}
 
         <form
           className="space-y-6"
@@ -153,7 +158,11 @@ export function ManagedDeleteDialog({
                   : "PDS cannot reach this AWS account, so it cannot delete what it built there. Remove from PDS only forgets the environment and leaves everything in the account."}{" "}
                 What stays in AWS keeps billing until you delete it there.
               </p>
-              <WhatStays remains={remains.data} failed={remains.isError} />
+              <WhatStays
+                remains={remains.data}
+                failed={remains.isError}
+                nodes={nodeGroupLabel(size)}
+              />
             </div>
           ) : null}
 
@@ -218,10 +227,13 @@ export function ManagedDeleteDialog({
 }
 
 /** The delete run's steps, said as what is gone once it finishes. */
-const deletedThings: ReactNode[] = [
+const deletedThings = (nodes: string): ReactNode[] => [
   "The databases and their data",
   "The load balancers and volumes",
-  "The network, the Kubernetes cluster and its worker nodes",
+  <>
+    The network, the Kubernetes cluster and its <span className="font-mono">{nodes}</span> worker
+    nodes
+  </>,
   <>
     Anything AWS left behind that carries the <span className="font-mono">percona.com/pds</span> tag
   </>,
@@ -229,12 +241,12 @@ const deletedThings: ReactNode[] = [
   "The IAM user the backups wrote as. If the environment cannot remove it, PDS names it and you delete it in the IAM console",
 ];
 
-function WhatDeletingRemoves() {
+function WhatDeletingRemoves({ nodes }: { nodes: string }) {
   return (
     <div className="space-y-2">
       <p className="text-sm font-medium">What deleting removes</p>
       <ul aria-label="What deleting removes" className="space-y-1.5 text-sm">
-        {deletedThings.map((thing, index) => (
+        {deletedThings(nodes).map((thing, index) => (
           <li key={index} className="flex items-start gap-2">
             <Check
               className="mt-0.5 size-3.5 shrink-0 text-muted-foreground"
@@ -250,7 +262,15 @@ function WhatDeletingRemoves() {
 }
 
 /** What a PDS only removal leaves in the AWS account, from the control plane's own record. */
-function WhatStays({ remains, failed }: { remains: Remains | undefined; failed: boolean }) {
+function WhatStays({
+  remains,
+  failed,
+  nodes,
+}: {
+  remains: Remains | undefined;
+  failed: boolean;
+  nodes: string;
+}) {
   if (failed) {
     return (
       <p className="text-sm text-muted-foreground">
@@ -273,6 +293,9 @@ function WhatStays({ remains, failed }: { remains: Remains | undefined; failed: 
       </li>
       <li>
         EKS cluster <span className="font-mono">{remains.eksName}</span>
+      </li>
+      <li>
+        Worker nodes <span className="font-mono">{nodes}</span>
       </li>
       {remains.bucket ? (
         <li>

@@ -31,3 +31,16 @@ const (
 	EventNormal  = "Normal"
 	EventWarning = "Warning"
 )
+
+// NodeCapacity is one Kubernetes node as the heartbeat reports it: what it is,
+// where it runs, how much CPU and memory pods may use on it, and how much the
+// pods scheduled there already request. CPU is in millicores and memory in
+// bytes. A label the node does not carry is empty.
+type NodeCapacity struct {
+	InstanceType           string `json:"instanceType,omitempty"`
+	Region                 string `json:"region,omitempty"`
+	AllocatableCPUMillis   int64  `json:"allocatableCpuMillis"`
+	AllocatableMemoryBytes int64  `json:"allocatableMemoryBytes"`
+	RequestedCPUMillis     int64  `json:"requestedCpuMillis"`
+	RequestedMemoryBytes   int64  `json:"requestedMemoryBytes"`
+}

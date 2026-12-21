@@ -45,8 +45,19 @@ Parameters:
     MinValue: 3
     MaxValue: 12
     Description: The number of nodes. Three keeps a database's members apart.
+  NodeCapacityType:
+    Type: String
+    Default: "ON_DEMAND"
+    AllowedValues:
+      - "ON_DEMAND"
+      - "SPOT"
+    Description: Whether the nodes are On-Demand or Spot instances. An update never changes it.
 
 Conditions:
+  UsesSpot:
+    Fn::Equals:
+      - Ref: NodeCapacityType
+      - "SPOT"
   HasAgentRole:
     Fn::Not:
       - Fn::Equals:
@@ -353,6 +364,14 @@ Resources:
         - Ref: PrivateSubnetB
       InstanceTypes:
         - Ref: NodeInstanceType
+      # On-Demand leaves the property out, as the template did before Spot, so a
+      # stack made earlier sees no change to its node group in an update. A
+      # changed CapacityType replaces the node group.
+      CapacityType:
+        Fn::If:
+          - UsesSpot
+          - "SPOT"
+          - Ref: AWS::NoValue
       ScalingConfig:
         MinSize:
           Ref: NodeCount
