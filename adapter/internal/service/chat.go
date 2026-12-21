@@ -371,12 +371,18 @@ func (c *Chat) reply(ctx context.Context, req ChatRequest, budget *turnBudget, g
 // replyOnTranscript answers a message on a thread the caller holds. Nothing is
 // saved: the new messages go back in the reply.
 func (c *Chat) replyOnTranscript(ctx context.Context, req ChatRequest, budget *turnBudget, gone <-chan struct{}) (*ChatReply, error) {
-	if req.Provider != ProviderAnthropic {
-		return nil, ErrInvalidChat
-	}
 	completer, err := c.completerFor(ctx, req.Provider, req.Model, "")
 	if err != nil {
 		return nil, err
+	}
+	// A thread the caller holds keeps no Cursor agent: the agent this turn
+	// created goes when the turn ends, however it ends.
+	if agent, ok := completer.(CursorAgent); ok {
+		defer func() {
+			ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), cursorAgentBudget)
+			defer cancel()
+			c.deleteAgent(ctx, agent.AgentID())
+		}()
 	}
 	question := ChatMessage{Role: "user", Content: Sanitize(strings.TrimSpace(req.Message))}
 	thread := append(slices.Clone(req.Transcript), question)
@@ -397,16 +403,54 @@ func (c *Chat) replyOnTranscript(ctx context.Context, req ChatRequest, budget *t
 	return reply, nil
 }
 
-// Ready says whether the Anthropic provider can run a turn now, which is
-// whether the Organization has a key. A caller that must not start a turn it
-// cannot answer asks first.
-func (c *Chat) Ready(ctx context.Context) error {
+// Provider is who answers a turn a caller holds the thread of, and the model it
+// runs on. Anthropic is preferred because it streams; an Organization with only
+// a Cursor key is answered by Cursor, on the model the console starts a chat
+// on. It is ErrAssistantUnavailable when the Organization has neither, so a
+// caller that must not start a turn it cannot answer asks first.
+func (c *Chat) Provider(ctx context.Context) (string, string, error) {
 	if c == nil {
-		return ErrAssistantUnavailable
+		return "", "", ErrAssistantUnavailable
 	}
 	_, err := c.completerFor(ctx, ProviderAnthropic, claude.DefaultModel, "")
+	if err == nil {
+		return ProviderAnthropic, claude.DefaultModel, nil
+	}
+	if !errors.Is(err, ErrAssistantUnavailable) {
+		return "", "", err
+	}
 
-	return err
+	if c.connections == nil {
+		return "", "", ErrAssistantUnavailable
+	}
+	models, err := c.connections.listCursorModels(ctx, c.connections.transport)
+	switch {
+	case errors.Is(err, ErrCursorUnavailable):
+		return "", "", ErrAssistantUnavailable
+	case err != nil:
+		return "", "", err
+	}
+	model, ok := startModel(models)
+	if !ok {
+		return "", "", ErrAssistantUnavailable
+	}
+
+	return ProviderCursor, model, nil
+}
+
+// startModel is the model a new chat starts on: the one marked default, or the
+// first listed.
+func startModel(models []Model) (string, bool) {
+	for _, model := range models {
+		if model.Default {
+			return model.ID, true
+		}
+	}
+	if len(models) == 0 {
+		return "", false
+	}
+
+	return models[0].ID, true
 }
 
 // anyDone returns a channel that closes when either channel does, and stops

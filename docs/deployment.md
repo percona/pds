@@ -747,6 +747,13 @@ never available from Slack. The setting is checked again when the card is
 pressed, and turning the `slack` surface off stops events and alerts without a
 restart.
 
+A Slack conversation runs on the Organization's own key from Connectors. An
+Anthropic key answers first and streams the reply. An Organization with only a
+Cursor key is answered by Cursor, on the first model Cursor lists: the turn
+creates a Cursor cloud agent, posts the answer as one message and deletes the
+agent when the turn ends, however it ends. Without either key the person is told
+an admin has to add one.
+
 The public page "PDS for Slack: data handling" (`landing/src/pages/slack-data-handling.tsx`,
 served at `/slack-data-handling/`) states the model, retention, tenancy,
 residency and training rules. The Add to Slack screen links it, so a change to

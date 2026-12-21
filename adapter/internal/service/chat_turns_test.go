@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io"
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
@@ -398,7 +399,7 @@ func TestWithoutAnAnthropicKeyThereIsAFixedReplyAndNoModelCall(t *testing.T) {
 
 	w.say("how is it?", thread)
 
-	assert.Equal(t, []string{"The Assistant needs an Anthropic key. Ask an organization admin to add one under Connections."}, w.said())
+	assert.Equal(t, []string{"The Assistant needs an Anthropic or Cursor key. Ask an organization admin to add one under Connections."}, w.said())
 	assert.Empty(t, w.completer.calls)
 	assert.Empty(t, w.platform.opened())
 }
@@ -528,22 +529,22 @@ func TestATurnThatCannotStartSaysWhyInTheLogs(t *testing.T) {
 
 	w.say("how is it?", thread)
 
-	assert.Equal(t, []string{"The Assistant needs an Anthropic key. Ask an organization admin to add one under Connections."}, w.said())
+	assert.Equal(t, []string{"The Assistant needs an Anthropic or Cursor key. Ask an organization admin to add one under Connections."}, w.said())
 	logged := strings.Join(w.logs.lines(), "\n")
 	assert.Contains(t, logged, "a chat turn could not start")
 	assert.Contains(t, logged, "no key")
 }
 
-// scopedSecrets holds a key the way the vault does: it opens only for a
-// request that carries an Organization.
-type scopedSecrets struct{ values map[string]string }
+// scopedSecrets holds credentials the way the vault does: one set of fields
+// per name, opened only for a request that carries an Organization.
+type scopedSecrets map[string]map[string]string
 
-func (s scopedSecrets) GetSecret(ctx context.Context, _, _ string) (map[string]string, error) {
+func (s scopedSecrets) GetSecret(ctx context.Context, _, name string) (map[string]string, error) {
 	if _, ok := auth.ScopeFromContext(ctx); !ok {
 		return nil, errors.New("no organization in the request")
 	}
 
-	return s.values, nil
+	return s[name], nil
 }
 
 func (scopedSecrets) PutSecret(context.Context, string, string, map[string]string) error { return nil }
@@ -557,7 +558,7 @@ func TestTheKeyIsReadForTheOrganizationOfTheAsker(t *testing.T) {
 		http.Error(w, "stop here", http.StatusBadRequest)
 	}))
 	t.Cleanup(model.Close)
-	secrets := scopedSecrets{values: map[string]string{"ANTHROPIC_API_KEY": "sk-test", "ANTHROPIC_BASE_URL": model.URL}}
+	secrets := scopedSecrets{"pds-assistant": {"ANTHROPIC_API_KEY": "sk-test", "ANTHROPIC_BASE_URL": model.URL}}
 	connections := service.NewConnections(secrets, service.ConnectionsOptions{Namespace: "pds", AssistantSecretName: "pds-assistant"})
 	w := newTurnWorld(t)
 	w.wire(t, service.NewChat(newFakeChatDBs(testInstance()), connections, withTestChats()))
@@ -567,6 +568,84 @@ func TestTheKeyIsReadForTheOrganizationOfTheAsker(t *testing.T) {
 	for _, line := range w.logs.lines() {
 		assert.NotContains(t, line, "could not start")
 	}
+}
+
+// cursorModels answers the Cursor model list with two models.
+type cursorModels struct{}
+
+func (cursorModels) RoundTrip(req *http.Request) (*http.Response, error) {
+	return &http.Response{
+		StatusCode: http.StatusOK,
+		Header:     http.Header{"Content-Type": []string{"application/json"}},
+		Body:       io.NopCloser(strings.NewReader(`{"items":[{"id":"cursor-first"},{"id":"cursor-second"}]}`)),
+		Request:    req,
+	}, nil
+}
+
+// keyedChat is a Chat whose Organization has the credentials in secrets.
+func keyedChat(secrets scopedSecrets, agents *fakeCursorAgents) *service.Chat {
+	connections := service.NewConnections(secrets, service.ConnectionsOptions{
+		Namespace: "pds", AssistantSecretName: "pds-assistant", CursorSecretName: "pds-cursor",
+	}, service.WithConnectionsTransport(cursorModels{}))
+
+	return service.NewChat(newFakeChatDBs(testInstance()), connections, withTestChats(), service.WithCursorAgents(agents))
+}
+
+func TestASlackTurnRunsOnAnthropicWhenTheOrganizationHasThatKey(t *testing.T) {
+	chat := keyedChat(scopedSecrets{
+		"pds-assistant": {"ANTHROPIC_API_KEY": "sk-test"},
+		"pds-cursor":    {"CURSOR_API_KEY": "cur-test"},
+	}, newFakeCursorAgents())
+
+	provider, model, err := chat.Provider(signedInAsAnn(t.Context()))
+
+	require.NoError(t, err)
+	assert.Equal(t, service.ProviderAnthropic, provider)
+	assert.Equal(t, claude.DefaultModel, model)
+}
+
+func TestASlackTurnRunsOnCursorWhenThatIsTheOnlyKey(t *testing.T) {
+	chat := keyedChat(scopedSecrets{"pds-cursor": {"CURSOR_API_KEY": "cur-test"}}, newFakeCursorAgents())
+
+	provider, model, err := chat.Provider(signedInAsAnn(t.Context()))
+
+	require.NoError(t, err)
+	assert.Equal(t, service.ProviderCursor, provider)
+	assert.Equal(t, "cursor-first", model, "the first model Cursor lists, as the console starts on")
+}
+
+func TestASlackTurnWithNoKeyAtAllIsUnavailable(t *testing.T) {
+	chat := keyedChat(scopedSecrets{}, newFakeCursorAgents())
+
+	_, _, err := chat.Provider(signedInAsAnn(t.Context()))
+
+	assert.ErrorIs(t, err, service.ErrAssistantUnavailable)
+}
+
+func TestASlackTurnOnCursorAnswersInOneMessageAndDeletesItsAgent(t *testing.T) {
+	agents := newFakeCursorAgents()
+	w := newTurnWorld(t)
+	w.wire(t, keyedChat(scopedSecrets{"pds-cursor": {"CURSOR_API_KEY": "cur-test"}}, agents))
+
+	w.say("how is it?", thread)
+
+	opened := w.platform.opened()
+	require.Len(t, opened, 1, "one message carries the whole answer")
+	assert.Contains(t, opened[0].text(), "answer")
+	assert.Equal(t, []string{"cursor-first/"}, agents.opened, "a new agent for the turn, on the listed model")
+	assert.Equal(t, []string{"agent-1"}, agents.deleted, "the agent does not outlive the turn")
+}
+
+func TestASlackTurnOnCursorThatFailsStillDeletesItsAgent(t *testing.T) {
+	agents := newFakeCursorAgents()
+	agents.failRun = errors.New("cursor is down")
+	w := newTurnWorld(t)
+	w.wire(t, keyedChat(scopedSecrets{"pds-cursor": {"CURSOR_API_KEY": "cur-test"}}, agents))
+
+	w.say("how is it?", thread)
+
+	assert.Equal(t, []string{"Something went wrong while answering. Send your message again."}, w.said())
+	assert.Equal(t, []string{"agent-1"}, agents.deleted)
 }
 
 func TestAnEmptyMessageIsIgnored(t *testing.T) {

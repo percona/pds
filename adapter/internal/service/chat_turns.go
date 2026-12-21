@@ -13,7 +13,6 @@ import (
 	"unicode/utf8"
 
 	"github.com/percona/pds/adapter/internal/auth"
-	"github.com/percona/pds/adapter/internal/client/claude"
 	"github.com/percona/pds/adapter/internal/store"
 )
 
@@ -31,7 +30,7 @@ const (
 const (
 	chatTooLong       = "That message is too long. Keep it under 8,000 characters."
 	chatBusy          = "Still answering your last message. Send this again once the reply is in."
-	chatNoKey         = "The Assistant needs an Anthropic key. Ask an organization admin to add one under Connections."
+	chatNoKey         = "The Assistant needs an Anthropic or Cursor key. Ask an organization admin to add one under Connections."
 	chatPaidPlan      = "Conversations need a paid Slack plan. Alerts still arrive in your channels."
 	chatThreadGone    = "PDS keeps a conversation for 24 hours, so the earlier messages in this thread are gone. This answer uses only your latest message."
 	chatTurnFailed    = "Something went wrong while answering. Send your message again."
@@ -163,7 +162,8 @@ func (t *ChatTurns) Ask(ctx context.Context, d ChatDelivery, caller AgentCaller)
 
 	// The key is the asker's Organization's, so Ready reads it as the asker.
 	asker := auth.WithIdentity(ctx, caller.Caller.Identity)
-	if err := t.chat.Ready(asker); err != nil {
+	provider, model, err := t.chat.Provider(asker)
+	if err != nil {
 		t.logger.WarnContext(ctx, "a chat turn could not start", "reason", turnReason(err))
 		t.say(ctx, to, turnFailure(err))
 
@@ -187,7 +187,7 @@ func (t *ChatTurns) Ask(ctx context.Context, d ChatDelivery, caller AgentCaller)
 	var refused, deleteAsked atomic.Bool
 	facts := newTurnFacts()
 	request := ChatRequest{
-		Provider: ProviderAnthropic, Model: claude.DefaultModel, Message: message, Transcript: history, Stop: run.stop,
+		Provider: provider, Model: model, Message: message, Transcript: history, Stop: run.stop,
 		Progress: func(p ChatProgress) {
 			if err := t.out.SetStatus(ctx, to, p.Label); err != nil {
 				t.logger.WarnContext(ctx, "the status line was not set")

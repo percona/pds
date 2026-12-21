@@ -12,8 +12,15 @@ export function SlackDataHandlingPage() {
         <p>
           Your messages go to your own model provider and your own key, the one your organization
           admin set in the console. Percona does not provide a model for PDS for Slack, and your
-          messages are not sent to any other provider. Without a key, people cannot ask the
-          Assistant questions in Slack, and alerts still arrive.
+          messages are not sent to any other provider. The key can be an Anthropic key or a Cursor
+          key, and an organization with both is answered by Anthropic. Without a key, people cannot
+          ask the Assistant questions in Slack, and alerts still arrive.
+        </p>
+        <p>
+          With a Cursor key, each question runs on a Cursor cloud agent that PDS creates in your
+          Cursor account for that question. PDS asks Cursor to delete the agent as soon as the
+          answer is ready, so a failed deletion leaves an agent you can delete in Cursor. The answer
+          arrives as one message, not a live-updating one.
         </p>
       </ArticleSection>
 
