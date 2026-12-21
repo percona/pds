@@ -6,8 +6,11 @@ import (
 	"log/slog"
 	"net/url"
 	"slices"
+	"strconv"
 	"strings"
+	"sync"
 	"time"
+	"unicode/utf8"
 
 	"github.com/percona/pds/adapter/internal/auth"
 	"github.com/percona/pds/adapter/internal/hub"
@@ -24,6 +27,10 @@ const (
 	notifierReopenWindow = 10 * time.Minute
 	// notifierTimeLayout is how a time reads in a message. Every one is UTC.
 	notifierTimeLayout = "2006-01-02 15:04"
+	// The widths of the columns a record keeps, in characters.
+	fingerprintMax = 255
+	environmentMax = 128
+	channelRefMax  = 64
 )
 
 // NotifierMappings lists the channels notifications go to.
@@ -98,6 +105,13 @@ type ChatNotifier struct {
 	now      func() time.Time
 	interval time.Duration
 	logger   *slog.Logger
+	enabled  func(context.Context) bool
+
+	// posted holds the records whose save failed, by Team and record key. The
+	// message is out, so the next pass must not post it again while the database
+	// cannot take the record.
+	mu     sync.Mutex
+	posted map[string]store.ChatNotification
 }
 
 // ChatNotifierOption configures a ChatNotifier.
@@ -114,10 +128,17 @@ func WithNotifierLogger(logger *slog.Logger) ChatNotifierOption {
 	return func(n *ChatNotifier) { n.logger = logger }
 }
 
+// WithNotifierEnabled sets the check each pass makes before it posts anything.
+// A pass while it says no does nothing, so turning Slack off stops the alerts
+// without a restart.
+func WithNotifierEnabled(enabled func(context.Context) bool) ChatNotifierOption {
+	return func(n *ChatNotifier) { n.enabled = enabled }
+}
+
 // NewChatNotifier returns the notifier.
 func NewChatNotifier(deps ChatNotifierDeps, options ...ChatNotifierOption) *ChatNotifier {
 	deps.PublicURL = strings.TrimRight(strings.TrimSpace(deps.PublicURL), "/")
-	n := &ChatNotifier{deps: deps, now: time.Now, interval: notifierInterval, logger: slog.Default()}
+	n := &ChatNotifier{deps: deps, now: time.Now, interval: notifierInterval, logger: slog.Default(), posted: map[string]store.ChatNotification{}}
 	for _, option := range options {
 		option(n)
 	}
@@ -144,6 +165,10 @@ func (n *ChatNotifier) Run(ctx context.Context) {
 // Notify makes one pass over every mapped Team. A failure for one Team is
 // logged and leaves the others, and the same pass runs again next time.
 func (n *ChatNotifier) Notify(ctx context.Context) {
+	if n.enabled != nil && !n.enabled(ctx) {
+		return
+	}
+
 	mappings, err := n.deps.Mappings.AllMappings(ctx)
 	if err != nil {
 		n.logger.WarnContext(ctx, "the notifier could not read the channel mappings", slog.String("cause", log.RedactText(err.Error())))
@@ -180,7 +205,23 @@ type teamPass struct {
 	bursts  burstPass
 }
 
-func recordKey(kind, fingerprint string) string { return kind + "\x00" + fingerprint }
+// recordKey names a record by what is stored, so an identifier longer than its
+// column still finds the record it was saved as.
+func recordKey(kind, fingerprint string) string {
+	return kind + "\x00" + clampText(fingerprint, fingerprintMax)
+}
+
+func clampText(text string, max int) string {
+	if utf8.RuneCountInString(text) <= max {
+		return text
+	}
+
+	return string([]rune(text)[:max])
+}
+
+func postedKey(team uint, kind, fingerprint string) string {
+	return strconv.FormatUint(uint64(team), 10) + "\x00" + recordKey(kind, fingerprint)
+}
 
 func (n *ChatNotifier) notifyTeam(ctx context.Context, mapping store.ChannelMapping, team auth.Team) {
 	token, err := n.deps.Tokens.AccessToken(ctx, mapping.OrganizationID)
@@ -209,6 +250,19 @@ func (n *ChatNotifier) notifyTeam(ctx context.Context, mapping store.ChannelMapp
 	for _, row := range rows {
 		pass.records[recordKey(row.Kind, row.Fingerprint)] = row
 	}
+	n.mu.Lock()
+	for key, row := range n.posted {
+		if row.TeamID != team.ID {
+			continue
+		}
+		if _, saved := pass.records[recordKey(row.Kind, row.Fingerprint)]; saved {
+			delete(n.posted, key)
+
+			continue
+		}
+		pass.records[recordKey(row.Kind, row.Fingerprint)] = row
+	}
+	n.mu.Unlock()
 
 	report := snapshot.Report
 	if report == nil {
@@ -254,7 +308,7 @@ func (p *teamPass) alerts(report *AlertReport) {
 	firing := map[string]bool{}
 	var fresh []Alert
 	for _, alert := range report.Alerts {
-		firing[alert.ID] = true
+		firing[clampText(alert.ID, fingerprintMax)] = true
 		event := alertEvent(alert)
 		if event == "" || !p.enabled(event) {
 			continue
@@ -369,12 +423,23 @@ func (p *teamPass) reply(row store.ChatNotification, text string) {
 }
 
 func (p *teamPass) save(row store.ChatNotification) {
+	row.Fingerprint = clampText(row.Fingerprint, fingerprintMax)
+	row.Environment = clampText(row.Environment, environmentMax)
+	row.ChannelRef = clampText(row.ChannelRef, channelRefMax)
+	key := postedKey(p.team.ID, row.Kind, row.Fingerprint)
 	saved, err := p.deps.Records.Save(p.ctx, row)
 	if err != nil {
 		p.failed("save", row, err)
+		p.mu.Lock()
+		p.posted[key] = row
+		p.mu.Unlock()
+		p.records[recordKey(row.Kind, row.Fingerprint)] = row
 
 		return
 	}
+	p.mu.Lock()
+	delete(p.posted, key)
+	p.mu.Unlock()
 	p.records[recordKey(saved.Kind, saved.Fingerprint)] = saved
 }
 

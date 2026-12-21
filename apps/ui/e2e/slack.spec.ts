@@ -25,10 +25,9 @@ async function stubSlack(page: Page, status: Record<string, unknown>) {
           "alert_critical",
           "alert_warning",
           "backup_failed",
-          "restore_failed",
           "stopped_reporting",
         ],
-        defaultEvents: ["alert_critical", "backup_failed", "restore_failed", "stopped_reporting"],
+        defaultEvents: ["alert_critical", "backup_failed", "stopped_reporting"],
         teams: [
           {
             teamId: 1,

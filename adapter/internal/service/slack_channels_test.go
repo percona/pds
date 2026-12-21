@@ -84,7 +84,7 @@ func channelWorld(t *testing.T) *slackWorld {
 	return w
 }
 
-var standardEvents = []string{"alert_critical", "backup_failed", "restore_failed", "stopped_reporting"}
+var standardEvents = []string{"alert_critical", "backup_failed", "stopped_reporting"}
 
 func TestThePickerListsTheChannelsTheAppWasInvitedTo(t *testing.T) {
 	w := channelWorld(t)
@@ -174,6 +174,14 @@ func TestAMappingNeedsKnownEvents(t *testing.T) {
 		err := w.svc.MapTeam(slackAdmin(1, 7), service.SlackMapInput{TeamID: 11, ChannelID: "C0ALERTS", Events: events})
 		require.ErrorIs(t, err, service.ErrSlackEvents, "%v", events)
 	}
+}
+
+func TestAMappingCannotAskForFailedRestoresWhileNothingReportsThem(t *testing.T) {
+	w := channelWorld(t)
+
+	err := w.svc.MapTeam(slackAdmin(1, 7), service.SlackMapInput{TeamID: 11, ChannelID: "C0ALERTS", Events: []string{"alert_critical", "restore_failed"}})
+
+	require.ErrorIs(t, err, service.ErrSlackRestoreEvent)
 }
 
 func TestTwoTeamsShareAChannelOnlyAfterTheAdminConfirms(t *testing.T) {

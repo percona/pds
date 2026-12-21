@@ -739,6 +739,14 @@ console's Slack page with Add to Slack. The Percona-hosted control plane keeps
 Slack off; a self-hosted one needs its own Slack app. The page says why Add to
 Slack is missing: no Slack app is configured, or the `slack` surface is off.
 
+A change the Assistant is asked for in Slack needs an approval: it appears as a
+card with Approve and Reject, and runs only when the person who asked approves
+it. An admin sets how far Slack conversations go in the Organization's AI
+settings: Off, Read (questions only) or Change (cards are offered). A delete is
+never available from Slack. The setting is checked again when the card is
+pressed, and turning the `slack` surface off stops events and alerts without a
+restart.
+
 The public page "PDS for Slack: data handling" (`landing/src/pages/slack-data-handling.tsx`,
 served at `/slack-data-handling/`) states the model, retention, tenancy,
 residency and training rules. The Add to Slack screen links it, so a change to

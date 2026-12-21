@@ -135,7 +135,7 @@ func (f *turnFacts) facts(publicURL string) (ChatFacts, bool) {
 	}
 	if path, ok := databasePath(f.id); ok {
 		link := publicURL + path
-		facts.Buttons = []ChatFactButton{{Label: "Open database", URL: link}, {Label: "View metrics", URL: link}}
+		facts.Buttons = []ChatFactButton{{Label: "Open database", URL: link}}
 	}
 
 	return facts, true

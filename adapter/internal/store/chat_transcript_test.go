@@ -38,7 +38,7 @@ func TestATranscriptIsFoundAgainByItsConnectionAndConversation(t *testing.T) {
 	org := nextOrg(t, db)
 	require.NoError(t, db.Transcripts().Save(t.Context(), transcriptOf(org, "D1/1.1", "U1"), transcriptNow))
 
-	got, err := db.Transcripts().Load(t.Context(), org, store.PlatformSlack, "D1/1.1", transcriptNow)
+	got, err := db.Transcripts().Load(t.Context(), org, store.PlatformSlack, "D1/1.1", "U1", 5, transcriptNow)
 
 	require.NoError(t, err)
 	assert.Equal(t, transcriptOf(org, "D1/1.1", "U1").Messages, got.Messages)
@@ -53,7 +53,7 @@ func TestSavingATranscriptAgainReplacesItsMessages(t *testing.T) {
 	first.Messages = append(first.Messages, store.TranscriptMessage{Role: "user", Content: "and the backups?"})
 	require.NoError(t, db.Transcripts().Save(t.Context(), first, transcriptNow))
 
-	got, err := db.Transcripts().Load(t.Context(), org, store.PlatformSlack, "D1/1.1", transcriptNow)
+	got, err := db.Transcripts().Load(t.Context(), org, store.PlatformSlack, "D1/1.1", "U1", 5, transcriptNow)
 
 	require.NoError(t, err)
 	assert.Len(t, got.Messages, 3)
@@ -79,7 +79,7 @@ func TestATranscriptPastItsExpiryIsGone(t *testing.T) {
 	org := nextOrg(t, db)
 	require.NoError(t, db.Transcripts().Save(t.Context(), transcriptOf(org, "D1/1.1", "U1"), transcriptNow))
 
-	_, err := db.Transcripts().Load(t.Context(), org, store.PlatformSlack, "D1/1.1", transcriptNow.Add(24*time.Hour))
+	_, err := db.Transcripts().Load(t.Context(), org, store.PlatformSlack, "D1/1.1", "U1", 5, transcriptNow.Add(24*time.Hour))
 
 	assert.ErrorIs(t, err, store.ErrTranscriptNotFound)
 }
@@ -102,7 +102,7 @@ func TestAnotherOrganizationsConversationIsNotFound(t *testing.T) {
 	org, other := nextOrg(t, db), nextOrg(t, db)
 	require.NoError(t, db.Transcripts().Save(t.Context(), transcriptOf(org, "D1/1.1", "U1"), transcriptNow))
 
-	_, err := db.Transcripts().Load(t.Context(), other, store.PlatformSlack, "D1/1.1", transcriptNow)
+	_, err := db.Transcripts().Load(t.Context(), other, store.PlatformSlack, "D1/1.1", "U1", 5, transcriptNow)
 
 	assert.ErrorIs(t, err, store.ErrTranscriptNotFound)
 }
@@ -138,9 +138,9 @@ func TestEndingAChatSessionPurgesThatPersonsTranscriptsOnly(t *testing.T) {
 
 	require.NoError(t, db.OAuth().DeleteAgentSession(t.Context(), ana.ID))
 
-	_, err := db.Transcripts().Load(t.Context(), org, store.PlatformSlack, "D1/1", transcriptNow)
+	_, err := db.Transcripts().Load(t.Context(), org, store.PlatformSlack, "D1/1", "U1", 5, transcriptNow)
 	assert.ErrorIs(t, err, store.ErrTranscriptNotFound)
-	_, err = db.Transcripts().Load(t.Context(), org, store.PlatformSlack, "D1/2", transcriptNow)
+	_, err = db.Transcripts().Load(t.Context(), org, store.PlatformSlack, "D1/2", "U22", 5, transcriptNow)
 	assert.NoError(t, err)
 }
 
@@ -189,12 +189,13 @@ func TestASavedOpenStreamIsListedUntilItIsClosed(t *testing.T) {
 	org := nextOrg(t, db)
 	open := transcriptOf(org, "D1/1.1", "U1")
 	open.OpenStream = "T1/D1/1.2"
+	open.StreamOwner = "replica-a"
 	require.NoError(t, db.Transcripts().Save(t.Context(), open, transcriptNow))
 	require.NoError(t, db.Transcripts().Save(t.Context(), transcriptOf(org, "D2/2.1", "U2"), transcriptNow))
 
 	listed, err := db.Transcripts().OpenStreams(t.Context(), store.PlatformSlack)
 	require.NoError(t, err)
-	assert.Contains(t, listed, store.OpenStream{OrganizationID: org, Platform: store.PlatformSlack, Ref: "D1/1.1", Stream: "T1/D1/1.2"})
+	assert.Contains(t, listed, store.OpenStream{OrganizationID: org, Platform: store.PlatformSlack, Ref: "D1/1.1", Stream: "T1/D1/1.2", Owner: "replica-a", OpenedAt: transcriptNow})
 
 	require.NoError(t, db.Transcripts().CloseStream(t.Context(), org, store.PlatformSlack, "D1/1.1"))
 	listed, err = db.Transcripts().OpenStreams(t.Context(), store.PlatformSlack)
@@ -202,8 +203,21 @@ func TestASavedOpenStreamIsListedUntilItIsClosed(t *testing.T) {
 	for _, stream := range listed {
 		assert.NotEqual(t, org, stream.OrganizationID)
 	}
-	got, err := db.Transcripts().Load(t.Context(), org, store.PlatformSlack, "D1/1.1", transcriptNow)
+	got, err := db.Transcripts().Load(t.Context(), org, store.PlatformSlack, "D1/1.1", "U1", 5, transcriptNow)
 	require.NoError(t, err)
 	assert.Len(t, got.Messages, 2, "closing a stream keeps the conversation")
 	assert.Empty(t, got.OpenStream)
+}
+
+func TestATranscriptIsOnlyReadByItsAccountInItsTeam(t *testing.T) {
+	db := openSealed(t)
+	org := nextOrg(t, db)
+	require.NoError(t, db.Transcripts().Save(t.Context(), transcriptOf(org, "D1/1.1", "U1"), transcriptNow))
+
+	_, err := db.Transcripts().Load(t.Context(), org, store.PlatformSlack, "D1/1.1", "U1", 5, transcriptNow)
+	require.NoError(t, err)
+	_, err = db.Transcripts().Load(t.Context(), org, store.PlatformSlack, "D1/1.1", "U1", 6, transcriptNow)
+	assert.ErrorIs(t, err, store.ErrTranscriptNotFound, "the person acts in another Team now")
+	_, err = db.Transcripts().Load(t.Context(), org, store.PlatformSlack, "D1/1.1", "U2", 5, transcriptNow)
+	assert.ErrorIs(t, err, store.ErrTranscriptNotFound, "another person in the same thread")
 }

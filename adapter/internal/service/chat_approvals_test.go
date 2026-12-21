@@ -2,6 +2,7 @@ package service_test
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"sync"
 	"testing"
@@ -591,4 +592,11 @@ func TestChatChangeWithTwoSpellingsOfAnArgumentIsRefusedWithoutACard(t *testing.
 	}
 	assert.True(t, resultsOf(setup.completer.calls[1])[0].IsError)
 	assert.Empty(t, changeRequests(setup.api))
+}
+
+func TestTheOpenToInternetFlagIsNotPartOfTheConsolesApprovalEvent(t *testing.T) {
+	raw, err := json.Marshal(service.ChatApproval{ID: "a1", Tool: "create_database", OpenToInternet: true})
+
+	require.NoError(t, err)
+	assert.NotContains(t, string(raw), "penToInternet", "only the Slack card reads it")
 }

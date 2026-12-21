@@ -211,7 +211,7 @@ func run() error {
 	slackConnection := newSlackConnection(cfg, db, state, directory, activity, logger)
 	slackPlatform := newSlackPlatform(cfg, slackConnection)
 	slackOutbound := newSlackOutbound(cfg, slackPlatform)
-	startSlackNotifier(ctx, cfg, db, slackConnection, slackOutbound, directory, databases, logger)
+	startSlackNotifier(ctx, cfg, db, slackConnection, slackOutbound, directory, databases, slackEnabled(flags), logger)
 	oauthService := newOAuthService(cfg, db, identity, directory, directory, activity, chatLinkOption(db, slackOutbound, logger))
 
 	server := api.NewServer(api.Deps{
@@ -224,7 +224,7 @@ func run() error {
 		Support:             support,
 		Connections:         connections,
 		Slack:               slackConnection,
-		SlackInbound:        newSlackInbound(ctx, slackPlatform, slackOutbound, slackConnection, oauthService, chat, db, logger),
+		SlackInbound:        newSlackInbound(ctx, slackPlatform, slackOutbound, slackConnection, oauthService, chat, db, slackEnabled(flags), logger),
 		CloudConnections:    cloudConnections,
 		ManagedEnvironments: managedEnvironments,
 		Managed:             managedManager,
@@ -1368,13 +1368,13 @@ func chatLinkOption(db *store.Starter, out *service.ChatOutbound, logger *slog.L
 // server, and are ignored without it.
 func newSlackInbound(
 	ctx context.Context, platform *service.SlackPlatform, out *service.ChatOutbound, connection *service.SlackConnection, oauth *service.OAuth,
-	chat *service.Chat, db *store.Starter, logger *slog.Logger,
+	chat *service.Chat, db *store.Starter, enabled func(context.Context) bool, logger *slog.Logger,
 ) *service.ChatInbound {
 	if connection == nil || platform == nil {
 		return nil
 	}
 
-	options := []service.ChatInboundOption{service.WithInboundLogger(logger)}
+	options := []service.ChatInboundOption{service.WithInboundLogger(logger), service.WithInboundEnabled(enabled)}
 	if oauth != nil {
 		turns := service.NewChatTurns(out, chat, db.Transcripts(), logger)
 		go turns.Recover(ctx)
@@ -1384,9 +1384,15 @@ func newSlackInbound(
 	return service.NewChatInbound(platform, connection, options...)
 }
 
+// slackEnabled reads the Slack flag on every call, so what Slack does follows
+// the flag and not only what was installed while it was on.
+func slackEnabled(flags *features.Set) func(context.Context) bool {
+	return func(ctx context.Context) bool { return flags.Enabled(ctx, features.Slack) }
+}
+
 // startSlackNotifier posts each Team's alerts to its channel for as long as the
 // process runs. It starts nothing without a Slack connection to post through.
-func startSlackNotifier(ctx context.Context, cfg config.Config, db *store.Starter, connection *service.SlackConnection, out *service.ChatOutbound, directory *service.Directory, databases *service.Database, logger *slog.Logger) {
+func startSlackNotifier(ctx context.Context, cfg config.Config, db *store.Starter, connection *service.SlackConnection, out *service.ChatOutbound, directory *service.Directory, databases *service.Database, enabled func(context.Context) bool, logger *slog.Logger) {
 	if connection == nil || directory == nil || databases == nil {
 		return
 	}
@@ -1395,7 +1401,7 @@ func startSlackNotifier(ctx context.Context, cfg config.Config, db *store.Starte
 		Mappings: db.Slack(), Records: db.Notifications(), Tokens: connection, Teams: directory,
 		Source: service.DatabaseNotifierSource{Databases: databases}, Out: out,
 		PublicURL: cfg.HubPublicURL,
-	}, service.WithNotifierLogger(logger))
+	}, service.WithNotifierLogger(logger), service.WithNotifierEnabled(enabled))
 
 	go notifier.Run(ctx)
 }

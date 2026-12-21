@@ -163,6 +163,26 @@ func TestARefusedRefreshMarksTheConnectionBrokenOnce(t *testing.T) {
 	assert.True(t, status.Broken)
 }
 
+func TestARefusedRefreshAnotherReplicaAlreadyRotatedUsesTheStoredToken(t *testing.T) {
+	w := connectedSlack(t)
+	w.now = w.now.Add(12*time.Hour - time.Minute)
+	w.api.refreshErr = errors.Join(errors.New("invalid_refresh_token"), slackclient.ErrRefused)
+	w.api.onRefused = func() {
+		values := w.secret(t)
+		values["bot_token"], values["refresh_token"] = "xoxb-other-replica", "xoxe-other-replica"
+		values["expires_at"] = w.now.Add(12 * time.Hour).Format(time.RFC3339)
+		require.NoError(t, w.secrets.PutSecret(context.Background(), "pds", "pds-slack", values))
+	}
+
+	token, err := w.svc.AccessToken(context.Background(), 1)
+
+	require.NoError(t, err)
+	assert.Equal(t, "xoxb-other-replica", token)
+	status, err := w.svc.Status(slackAdmin(1, 7))
+	require.NoError(t, err)
+	assert.False(t, status.Broken)
+}
+
 func TestARefreshThatDidNotReachSlackDoesNotBreakTheConnection(t *testing.T) {
 	w := connectedSlack(t)
 	w.now = w.now.Add(12*time.Hour - time.Minute)

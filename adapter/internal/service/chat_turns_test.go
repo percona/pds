@@ -124,9 +124,30 @@ type memoryTranscripts struct {
 	// openErr fails the read of the open streams, the way a database that is not
 	// up yet does.
 	openErr error
+	// opened is when each stream was marked open, by row key.
+	opened map[string]time.Time
+	// refused is closed the first time openErr failed a read, so a test can fix
+	// the database once recovery has seen it down.
+	refused     chan struct{}
+	refusedOnce sync.Once
 }
 
-func (m *memoryTranscripts) Load(_ context.Context, org uint, platform, ref string, now time.Time) (store.ChatTranscript, error) {
+// leaveOpen stores a row with a stream open, as another process left it.
+func (m *memoryTranscripts) leaveOpen(row store.ChatTranscript, owner string, at time.Time) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if m.rows == nil {
+		m.rows = map[string]store.ChatTranscript{}
+	}
+	if m.opened == nil {
+		m.opened = map[string]time.Time{}
+	}
+	row.StreamOwner = owner
+	m.rows[row.Platform+"/"+row.Ref] = row
+	m.opened[row.Platform+"/"+row.Ref] = at
+}
+
+func (m *memoryTranscripts) Load(_ context.Context, org uint, platform, ref, account string, team uint, now time.Time) (store.ChatTranscript, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 
@@ -134,7 +155,7 @@ func (m *memoryTranscripts) Load(_ context.Context, org uint, platform, ref stri
 		return store.ChatTranscript{}, m.loadErr
 	}
 	row, ok := m.rows[platform+"/"+ref]
-	if !ok || !row.ExpiresAt.After(now) || row.OrganizationID != org {
+	if !ok || !row.ExpiresAt.After(now) || row.OrganizationID != org || row.Account != account || row.TeamID != team {
 		return store.ChatTranscript{}, store.ErrTranscriptNotFound
 	}
 
@@ -146,12 +167,19 @@ func (m *memoryTranscripts) OpenStreams(_ context.Context, platform string) ([]s
 	defer m.mu.Unlock()
 
 	if m.openErr != nil {
+		if m.refused != nil {
+			m.refusedOnce.Do(func() { close(m.refused) })
+		}
+
 		return nil, m.openErr
 	}
 	var open []store.OpenStream
 	for _, row := range m.rows {
 		if row.Platform == platform && row.OpenStream != "" {
-			open = append(open, store.OpenStream{OrganizationID: row.OrganizationID, Platform: row.Platform, Ref: row.Ref, Stream: row.OpenStream})
+			open = append(open, store.OpenStream{
+				OrganizationID: row.OrganizationID, Platform: row.Platform, Ref: row.Ref, Stream: row.OpenStream,
+				Owner: row.StreamOwner, OpenedAt: m.opened[row.Platform+"/"+row.Ref],
+			})
 		}
 	}
 
@@ -171,12 +199,16 @@ func (m *memoryTranscripts) CloseStream(_ context.Context, org uint, platform, r
 	return nil
 }
 
-func (m *memoryTranscripts) Save(_ context.Context, t store.ChatTranscript, _ time.Time) error {
+func (m *memoryTranscripts) Save(_ context.Context, t store.ChatTranscript, now time.Time) error {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	if m.rows == nil {
 		m.rows = map[string]store.ChatTranscript{}
 	}
+	if m.opened == nil {
+		m.opened = map[string]time.Time{}
+	}
+	m.opened[t.Platform+"/"+t.Ref] = now
 	m.rows[t.Platform+"/"+t.Ref] = t
 	m.saved = append(m.saved, t)
 

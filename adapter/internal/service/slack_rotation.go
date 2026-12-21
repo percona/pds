@@ -61,6 +61,18 @@ func (c *SlackConnection) AccessToken(ctx context.Context, organization uint) (s
 	}
 
 	rotation, err := c.api.Refresh(ctx, c.opts.ClientID, c.opts.ClientSecret, values[slackFieldRefreshToken])
+	if errors.Is(err, slackclient.ErrRefused) {
+		// The lock is per process, so another replica may have rotated this
+		// token first. Its pair is the one stored now, and is tried once before
+		// the connection is given up.
+		if token, rotated := c.rotatedElsewhere(ctx, values); rotated != nil {
+			values = rotated
+			if token != "" {
+				return token, nil
+			}
+			rotation, err = c.api.Refresh(ctx, c.opts.ClientID, c.opts.ClientSecret, values[slackFieldRefreshToken])
+		}
+	}
 	if err != nil {
 		if errors.Is(err, slackclient.ErrRefused) {
 			c.logger.WarnContext(ctx, "slack refused the token refresh", "err", err)
@@ -115,4 +127,20 @@ func (c *SlackConnection) WorkspaceToken(ctx context.Context, workspaceID string
 	}
 
 	return c.AccessToken(ctx, organization)
+}
+
+// rotatedElsewhere reads the connection again after a refused refresh. It
+// returns the stored values when their refresh token is not the one that was
+// refused, and with them the bot token when that is still good for the margin.
+func (c *SlackConnection) rotatedElsewhere(ctx context.Context, refused map[string]string) (string, map[string]string) {
+	stored, err := c.secrets.GetSecret(ctx, c.opts.Namespace, c.opts.SecretName)
+	if err != nil || stored[slackFieldRefreshToken] == "" || stored[slackFieldRefreshToken] == refused[slackFieldRefreshToken] {
+		return "", nil
+	}
+	expires, _ := time.Parse(time.RFC3339, stored[slackFieldExpiresAt])
+	if stored[slackFieldBotToken] != "" && expires.Sub(c.opts.Now()) > slackRefreshMargin {
+		return stored[slackFieldBotToken], stored
+	}
+
+	return "", stored
 }

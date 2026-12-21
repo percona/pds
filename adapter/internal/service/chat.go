@@ -90,6 +90,9 @@ type ChatRequest struct {
 	// did. The model reads the sentence as the tool's result.
 	NoChanges string
 	Refused   func()
+	// DeleteRefused hears that the model asked for a delete the turn does not
+	// allow, so the person can be told without relying on what the model writes.
+	DeleteRefused func()
 	// Settled hears how each approval ended, so the card can say so.
 	Settled func(ChatApprovalEnd)
 	// Stop, when set, ends the turn once it is closed: the model call and any

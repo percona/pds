@@ -119,6 +119,12 @@ type ChatCard struct {
 	Actions []ChatCardAction
 }
 
+// The ids of the approval buttons, which come back with a press.
+const (
+	slackActionApprove = "pds_approve"
+	slackActionDecline = "pds_decline"
+)
+
 // ChatCardAction is a button whose press comes back to the control plane. ID says
 // which button it is and Value carries what it is about.
 type ChatCardAction struct {
