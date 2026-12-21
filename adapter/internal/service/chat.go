@@ -68,6 +68,10 @@ type ChatRequest struct {
 	// answer is replaced by a sentence. It is called from the goroutine running
 	// Reply, never concurrently.
 	Text func(string)
+	// ToolResult, when set, hears the text of each tool call that succeeded, by
+	// tool name, with credentials redacted and before it is cut for the model.
+	// It can be called from several goroutines at once.
+	ToolResult func(tool, result string)
 	// Started, when set, hears the conversation id once the message is saved
 	// and before the model is asked, so a caller whose turn then fails still
 	// knows which conversation holds the message.
@@ -444,6 +448,7 @@ func (c *Chat) answer(ctx context.Context, req ChatRequest, completer claude.Com
 	}
 	defer tools.close(ctx)
 	tools.approve = c.approverFor(ctx, req, budget, gone)
+	tools.heard = req.ToolResult
 	tools.changeCtx = ctx
 
 	messages := chatMessagesToClaude(thread)

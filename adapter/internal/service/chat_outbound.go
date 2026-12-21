@@ -41,6 +41,26 @@ func (o *ChatOutbound) Reply(ctx context.Context, token, channel, ref, text stri
 	return o.platform.Reply(ctx, token, channel, ref, o.text(text))
 }
 
+// Show posts facts in a thread with every text filtered. A button keeps its
+// link only when it points into the control plane.
+func (o *ChatOutbound) Show(ctx context.Context, to ChatTarget, facts ChatFacts) error {
+	out := ChatFacts{Text: o.text(facts.Text), Context: o.text(facts.Context)}
+	for _, group := range facts.Groups {
+		clean := ChatFieldGroup{Title: o.text(group.Title)}
+		for _, field := range group.Fields {
+			clean.Fields = append(clean.Fields, ChatField{Name: o.text(field.Name), Value: o.text(field.Value)})
+		}
+		out.Groups = append(out.Groups, clean)
+	}
+	for _, button := range facts.Buttons {
+		if button.ApprovalID != "" || o.own(button.URL) {
+			out.Buttons = append(out.Buttons, ChatFactButton{Label: o.text(button.Label), URL: button.URL, ApprovalID: button.ApprovalID, Approve: button.Approve})
+		}
+	}
+
+	return o.platform.Show(ctx, to, out)
+}
+
 func (o *ChatOutbound) clean(card ChatCard) ChatCard {
 	out := ChatCard{Heading: o.text(card.Heading), Text: o.text(card.Text)}
 	for _, field := range card.Fields {
