@@ -47,14 +47,26 @@ describe("Local cleanup guide", () => {
     expect(all).not.toMatch(/aws|eksctl|--delete/);
   });
 
-  it("deletes the databases before what runs them", async () => {
+  // Uninstalling while any of these is still being cleaned up leaves its
+  // namespace stuck, because what would finish the clean-up is gone.
+  it("waits for the databases, their backups and the Git source to go before it uninstalls", async () => {
     await renderGuide("/environments/laptop/local-cleanup?namespace=databases");
 
     const all = commands().join("\n");
-    expect(all.indexOf("instances.core.openeverest.io")).toBeGreaterThan(-1);
-    expect(all.indexOf("instances.core.openeverest.io")).toBeLessThan(
-      all.indexOf("helm uninstall"),
-    );
+    const uninstall = all.indexOf("helm uninstall");
+    for (const kind of [
+      "kustomizations.kustomize.toolkit.fluxcd.io",
+      "gitrepositories.source.toolkit.fluxcd.io",
+      "instances.core.openeverest.io",
+      "perconaxtradbclusters.pxc.percona.com",
+      "perconapgclusters.pgv2.percona.com",
+      "perconaservermongodbs.psmdb.percona.com",
+      "backups.backup.openeverest.io",
+      "backupstorages.backup.openeverest.io",
+    ]) {
+      expect(all).toContain(kind);
+      expect(all.indexOf(kind)).toBeLessThan(uninstall);
+    }
   });
 
   it("checks the saved context before each command that deletes from the Kubernetes cluster", async () => {

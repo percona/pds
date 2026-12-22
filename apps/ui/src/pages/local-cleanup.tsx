@@ -70,14 +70,19 @@ export function LocalCleanupPage() {
           command={`export CONTEXT="$(kubectl config current-context)"; echo "$CONTEXT"`}
         />
         <p className="text-sm text-muted-foreground">
-          Delete the databases first, while the software that cleans up after them still runs. This
-          can take a few minutes.
+          Delete the databases and backups first, and wait until this finishes: the software that
+          cleans up after them has to be running still. If a backup is running, let it end before
+          you start.
         </p>
         <CommandBlock
           command={[
             `${onSavedContext} &&`,
             "kubectl delete kustomizations.kustomize.toolkit.fluxcd.io instances platform --namespace flux-system --ignore-not-found &&",
-            `kubectl delete instances.core.openeverest.io --all --namespace ${namespace}`,
+            "kubectl delete gitrepositories.source.toolkit.fluxcd.io hub --namespace flux-system --ignore-not-found &&",
+            `kubectl delete instances.core.openeverest.io --all --namespace ${namespace} &&`,
+            `kubectl delete perconaxtradbclusters.pxc.percona.com,perconapgclusters.pgv2.percona.com,perconaservermongodbs.psmdb.percona.com --all --namespace ${namespace} &&`,
+            `kubectl delete backups.backup.openeverest.io --all --namespace ${namespace} &&`,
+            `kubectl delete backupstorages.backup.openeverest.io --all --namespace ${namespace}`,
           ].join("\n")}
         />
         <p className="text-sm text-muted-foreground">
@@ -88,6 +93,8 @@ export function LocalCleanupPage() {
           command={[
             `${onSavedContext} &&`,
             "helm uninstall pds --namespace everest-system &&",
+            "kubectl delete validatingwebhookconfigurations percona-xtradbcluster-webhook --ignore-not-found &&",
+            "kubectl delete clusterrolebindings,clusterroles pds-support-agent pds-support-proxy pds-support-read pds-support-admin --ignore-not-found &&",
             `kubectl delete namespace ${namespace} pds-support everest-system flux-system`,
           ].join("\n")}
         />
