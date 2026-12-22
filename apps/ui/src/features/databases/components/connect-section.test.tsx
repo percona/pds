@@ -106,6 +106,50 @@ describe("ConnectSection", () => {
     expect(screen.queryByRole("group", { name: "Connect from" })).not.toBeInTheDocument();
   });
 
+  describe("on a local environment", () => {
+    it.each([
+      ["mysql", 3306, "svc/orders-dev-haproxy", "mysql -h 127.0.0.1"],
+      ["postgresql", 5432, "svc/orders-dev-pgbouncer", "psql -h 127.0.0.1"],
+      ["mongodb", 27017, "svc/orders-dev-rs0", "mongosh 'mongodb://root@127.0.0.1"],
+    ] as const)(
+      "forwards a port for %s instead of using its address",
+      (engine, port, service, client) => {
+        renderWithProviders(
+          <ConnectSection
+            local
+            database={{
+              ...privateDatabase,
+              engine,
+              connection: {
+                host: "172.18.0.5",
+                port,
+                username: "root",
+                secretName: "orders-dev-conn",
+              },
+            }}
+          />,
+        );
+
+        expect(
+          screen.getByText(`kubectl -n 'pds' port-forward '${service}' '${port}:${port}'`),
+        ).toBeInTheDocument();
+        expect(screen.getByText((text) => text.startsWith(client))).toBeInTheDocument();
+        expect(screen.queryByText(/VPC/)).not.toBeInTheDocument();
+        expect(screen.queryByText(/use-context/)).not.toBeInTheDocument();
+        expect(screen.getByText(/Step 3 asks for the password from step 1/)).toBeInTheDocument();
+      },
+    );
+
+    it("does not offer a public database's address, which this computer may not reach", () => {
+      renderWithProviders(<ConnectSection local database={publicDatabase} />);
+
+      expect(
+        screen.queryByRole("button", { name: "Copy connection string" }),
+      ).not.toBeInTheDocument();
+      expect(screen.getByText(/port-forward/)).toBeInTheDocument();
+    });
+  });
+
   describe("from your laptop", () => {
     it("names the environment and gives every command to a client prompt", () => {
       renderWithProviders(<ConnectSection database={internal} />);
