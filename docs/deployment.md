@@ -767,9 +767,9 @@ restart the adapter.
 ## Slack
 
 An Organization admin connects the Organization's Slack workspace from the
-console's Slack page with Add to Slack. The Percona-hosted control plane keeps
-Slack off; a self-hosted one needs its own Slack app. The page says why Add to
-Slack is missing: no Slack app is configured, or the `slack` surface is off.
+console's Connectors page, on its Slack tab, with Add to Slack. The
+Percona-hosted control plane keeps Slack off; a self-hosted one needs its own
+Slack app. The tab says why Add to Slack is missing: no Slack app is configured, or the `slack` surface is off.
 
 A change the Assistant is asked for in Slack needs an approval: it appears as a
 card with Approve and Reject, and runs only when the person who asked approves
@@ -833,7 +833,7 @@ Add to Slack is then offered to Organization admins. The attempt is good for ten
 minutes and one use, and finishes only for the same admin, in the same session,
 still an admin. One workspace connects to one Organization: a second
 Organization installing into a connected workspace is refused until the first
-disconnects. Disconnect on the Slack page revokes the bot token with Slack, then
+disconnects. Disconnect on the Slack tab revokes the bot token with Slack, then
 deletes the connection and records one entry in Activity. The bot token and
 refresh token are sealed with `STATE_ENCRYPTION_KEY` like every other stored
 credential, and never reach logs, errors, responses or Activity.

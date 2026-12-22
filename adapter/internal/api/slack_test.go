@@ -185,7 +185,7 @@ func TestAdminInstallsAndDisconnectsSlack(t *testing.T) {
 	done := f.install(t, f.admin)
 
 	require.Equal(t, http.StatusFound, done.Code, "body: %s", done.Body.String())
-	assert.Equal(t, "/app/slack?slack=connected", done.Header().Get("Location"))
+	assert.Equal(t, "/app/connectors?tab=slack&slack=connected", done.Header().Get("Location"))
 	status := f.request(t, f.admin, http.MethodGet, "/api/slack/connection")
 	body := decodeBody(t, status)
 	assert.Equal(t, true, body["connected"])
@@ -208,7 +208,7 @@ func TestTheCallbackRefusesAStateNobodyIssued(t *testing.T) {
 	rec := f.request(t, f.admin, http.MethodGet, "/api/slack/oauth/callback?code=c&state=forged")
 
 	require.Equal(t, http.StatusFound, rec.Code)
-	assert.Equal(t, "/app/slack?slack=not_saved", rec.Header().Get("Location"))
+	assert.Equal(t, "/app/connectors?tab=slack&slack=not_saved", rec.Header().Get("Location"))
 	assert.Equal(t, false, decodeBody(t, f.request(t, f.admin, http.MethodGet, "/api/slack/connection"))["connected"])
 }
 
@@ -224,7 +224,7 @@ func TestTheCallbackRefusesAnotherSession(t *testing.T) {
 	rec := f.request(t, other, http.MethodGet, "/api/slack/oauth/callback?code=c&state="+url.QueryEscape(authorize.Query().Get("state")))
 
 	require.Equal(t, http.StatusFound, rec.Code)
-	assert.Equal(t, "/app/slack?slack=not_saved", rec.Header().Get("Location"))
+	assert.Equal(t, "/app/connectors?tab=slack&slack=not_saved", rec.Header().Get("Location"))
 }
 
 func TestTheCallbackWithoutAnErrorFromSlackSavesNothing(t *testing.T) {
@@ -233,18 +233,18 @@ func TestTheCallbackWithoutAnErrorFromSlackSavesNothing(t *testing.T) {
 	rec := f.request(t, f.admin, http.MethodGet, "/api/slack/oauth/callback?error=access_denied&state=x")
 
 	require.Equal(t, http.StatusFound, rec.Code)
-	assert.Equal(t, "/app/slack?slack=not_saved", rec.Header().Get("Location"))
+	assert.Equal(t, "/app/connectors?tab=slack&slack=not_saved", rec.Header().Get("Location"))
 }
 
 func TestASecondOrganizationIsToldTheWorkspaceIsTaken(t *testing.T) {
 	f := newSlackFixture(t, slackOn, nil)
-	require.Equal(t, "/app/slack?slack=connected", f.install(t, f.admin).Header().Get("Location"))
+	require.Equal(t, "/app/connectors?tab=slack&slack=connected", f.install(t, f.admin).Header().Get("Location"))
 
 	// A person nobody invited signs up into an Organization of their own.
 	rec := f.install(t, f.signInAs(t, "auth0|other-org"))
 
 	require.Equal(t, http.StatusFound, rec.Code)
-	assert.Equal(t, "/app/slack?slack=taken", rec.Header().Get("Location"))
+	assert.Equal(t, "/app/connectors?tab=slack&slack=taken", rec.Header().Get("Location"))
 }
 
 func TestSlackSecretsNeverReachTheActivityLog(t *testing.T) {
@@ -279,7 +279,7 @@ func connectedSlack(t *testing.T) (slackFixture, uint, uint) {
 	t.Helper()
 
 	f := newSlackFixture(t, slackOn, nil)
-	require.Equal(t, "/app/slack?slack=connected", f.install(t, f.admin).Header().Get("Location"))
+	require.Equal(t, "/app/connectors?tab=slack&slack=connected", f.install(t, f.admin).Header().Get("Location"))
 	first, err := f.db.Identity().Team(t.Context(), f.org, "default")
 	require.NoError(t, err)
 	second, err := f.db.Identity().CreateTeam(t.Context(), f.org, "search", time.Now().UTC())

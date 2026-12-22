@@ -15,7 +15,7 @@ import (
 
 // slackPage is the console page the callback sends the browser back to. The
 // result rides in the query as a code, and the page owns the sentences.
-const slackPage = "/app/slack"
+const slackPage = "/app/connectors?tab=slack"
 
 // Results the callback reports to the Slack connection page.
 const (
@@ -75,7 +75,7 @@ func (s *Server) handleSlackCallback(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 
-	http.Redirect(w, r, slackPage+"?slack="+result, http.StatusFound)
+	http.Redirect(w, r, slackPage+"&slack="+result, http.StatusFound)
 }
 
 // handleSlackDisconnect revokes the token with Slack and removes the connection.

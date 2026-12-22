@@ -50,7 +50,7 @@ function installResult(value: string | null): SlackInstallResult | null {
 /**
  * The organization's Slack connection: Add to Slack when it can be offered,
  * why not when it cannot, and the connected workspace with Disconnect. The
- * page is for admins, so nothing here checks a role. A token never reaches the
+ * tab is for admins, so nothing here checks a role. A token never reaches the
  * console.
  */
 export function SlackConnection({ selfHosted = true }: { selfHosted?: boolean }) {
@@ -65,7 +65,15 @@ export function SlackConnection({ selfHosted = true }: { selfHosted?: boolean })
       toast.success("Slack connected");
     }
     if (result) {
-      setParams({}, { replace: true });
+      setParams(
+        (current) => {
+          const next = new URLSearchParams(current);
+          next.delete("slack");
+
+          return next;
+        },
+        { replace: true },
+      );
     }
   }, [result, setParams]);
 

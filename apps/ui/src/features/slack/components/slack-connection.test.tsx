@@ -143,7 +143,7 @@ describe("SlackConnection", () => {
 
   it("says when the connection was not saved", async () => {
     stubSlack(ready);
-    renderWithProviders(<SlackConnection />, { route: "/slack?slack=not_saved" });
+    renderWithProviders(<SlackConnection />, { route: "/connectors?tab=slack&slack=not_saved" });
 
     expect(
       await screen.findByText("The Slack connection was not saved. Start again from the console."),
@@ -152,7 +152,7 @@ describe("SlackConnection", () => {
 
   it("says when the workspace belongs to another organization", async () => {
     stubSlack(ready);
-    renderWithProviders(<SlackConnection />, { route: "/slack?slack=taken" });
+    renderWithProviders(<SlackConnection />, { route: "/connectors?tab=slack&slack=taken" });
 
     expect(
       await screen.findByText(
@@ -163,7 +163,7 @@ describe("SlackConnection", () => {
 
   it("confirms a finished install with a toast", async () => {
     stubSlack(connected);
-    renderWithProviders(<SlackConnection />, { route: "/slack?slack=connected" });
+    renderWithProviders(<SlackConnection />, { route: "/connectors?tab=slack&slack=connected" });
 
     await screen.findByText("Acme Corp");
     expect(toast.success).toHaveBeenCalledWith("Slack connected");

@@ -62,7 +62,7 @@ for (const theme of ["light", "dark"] as const) {
     await page.setViewportSize({ width: 1440, height: 900 });
     await stubSlack(page, { available: true, connected: false });
 
-    await page.goto("slack");
+    await page.goto("connectors?tab=slack");
 
     await expect(page.getByRole("button", { name: "Add to Slack" })).toBeVisible();
     await page.screenshot({ path: `test-results/slack-add-${theme}.png`, fullPage: true });
@@ -74,7 +74,7 @@ for (const theme of ["light", "dark"] as const) {
     await page.setViewportSize({ width: 1440, height: 900 });
     await stubSlack(page, connected);
 
-    await page.goto("slack");
+    await page.goto("connectors?tab=slack");
 
     await expect(page.getByText("Acme Corp")).toBeVisible();
     await expect(page.getByRole("button", { name: "Disconnect" })).toBeVisible();
@@ -87,7 +87,7 @@ for (const theme of ["light", "dark"] as const) {
     await page.setViewportSize({ width: 1440, height: 900 });
     await stubSlack(page, connected);
 
-    await page.goto("slack");
+    await page.goto("connectors?tab=slack");
 
     const team = page.getByRole("listitem").filter({ hasText: "search" });
     await expect(team.getByText("No channel")).toBeVisible();
@@ -106,7 +106,7 @@ for (const theme of ["light", "dark"] as const) {
     await page.setViewportSize({ width: 1440, height: 900 });
     await stubSlack(page, { ...connected, broken: true });
 
-    await page.goto("slack");
+    await page.goto("connectors?tab=slack");
 
     await expect(page.getByRole("alert")).toContainText(
       "Slack stopped responding to PDS. Reconnect Slack.",
@@ -121,7 +121,7 @@ for (const theme of ["light", "dark"] as const) {
     await page.setViewportSize({ width: 1440, height: 900 });
     await stubSlack(page, { available: true, connected: false });
 
-    await page.goto("slack?slack=taken");
+    await page.goto("connectors?tab=slack&slack=taken");
 
     await expect(page.getByRole("alert")).toContainText(
       "already connected to another organization",
@@ -135,7 +135,7 @@ for (const theme of ["light", "dark"] as const) {
     await page.setViewportSize({ width: 1440, height: 900 });
     await stubSlack(page, { available: false, reason: "not_configured", connected: false });
 
-    await page.goto("slack");
+    await page.goto("connectors?tab=slack");
 
     await expect(page.getByText(/no Slack app yet/)).toBeVisible();
     await page.screenshot({ path: `test-results/slack-missing-${theme}.png`, fullPage: true });

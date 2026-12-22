@@ -35,7 +35,6 @@ export const topLevelPaths = [
   "/teams",
   "/users",
   "/settings",
-  "/slack",
   "/*",
 ];
 
