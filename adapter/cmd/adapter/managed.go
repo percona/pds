@@ -384,7 +384,7 @@ func newManagedEnvironments(
 	go runProvisioning(ctx, cfg, db, deps, late, lateLife, logger)
 
 	remover := managed.NewRemover(records, db.CloudConnections(), late, lateAbandoner{db: db}, forget)
-	environments := &managed.Environments{Creator: managed.NewCreator(records, cloud, late, creatorSettings), Remover: remover}
+	environments := &managed.Environments{Creator: managed.NewCreator(records, cloud, infra, late, creatorSettings), Remover: remover}
 
 	return environments, managed.NewManager(records, late, remover, lateLife), nil
 }

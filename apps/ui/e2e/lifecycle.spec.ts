@@ -60,6 +60,8 @@ const environments = [
     status: "pending",
     state: "lost",
     lastSeen: undefined,
+    nodeType: "m6i.2xlarge",
+    nodeCount: 6,
     lifecycle: lifecycle({
       lost: true,
       lostReason: "Infrastructure missing",
@@ -301,6 +303,7 @@ for (const theme of ["light", "dark"] as const) {
 
     await page.goto("environments/legacy");
     await expect(page.getByTestId("lost-panel")).toContainText("Infrastructure missing");
+    await expect(page.getByTestId("lost-panel")).toContainText("6 x m6i.2xlarge worker nodes");
 
     await shoot(page, "lifecycle-lost", theme);
   });
@@ -326,7 +329,9 @@ for (const theme of ["light", "dark"] as const) {
       .getByTestId("lost-panel")
       .getByRole("button", { name: "Remove from PDS only" })
       .click();
-    await expect(page.getByRole("list", { name: "What stays in AWS" })).toBeVisible();
+    await expect(page.getByRole("list", { name: "What stays in AWS" })).toContainText(
+      "Worker nodes 6 x m6i.2xlarge",
+    );
     await page.getByLabel("Environment name").fill("legacy");
 
     await shoot(page, "lifecycle-remove-dialog", theme);
