@@ -44,6 +44,7 @@ export {
   deleteEnvironmentCommand,
   isEnvironmentName,
   joinEnvironmentCommand,
+  onSavedContext,
   reservedEnvironmentName,
 } from "./connect-commands";
 export type {

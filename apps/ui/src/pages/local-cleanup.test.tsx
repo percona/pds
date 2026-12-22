@@ -57,6 +57,18 @@ describe("Local cleanup guide", () => {
     );
   });
 
+  it("checks the saved context before each command that deletes from the Kubernetes cluster", async () => {
+    await renderGuide("/environments/laptop/local-cleanup?namespace=databases");
+
+    const deleting = commands().filter((command) => /kubectl delete|helm uninstall/.test(command));
+    expect(deleting).toHaveLength(2);
+    for (const command of deleting) {
+      expect(command).toMatch(
+        /^\[ "\$\(kubectl config current-context\)" = "\$\{CONTEXT:\?\}" \] &&/,
+      );
+    }
+  });
+
   it("shows no commands for a namespace that is not one", async () => {
     await renderGuide("/environments/laptop/local-cleanup?namespace=a%3Brm");
 

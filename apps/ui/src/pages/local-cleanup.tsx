@@ -1,6 +1,13 @@
 import { TriangleAlert } from "lucide-react";
 import { PageHeader } from "@/components/layout/page-header";
-import { CommandBlock, GuideRefusal, Mono, Step, useGuideTarget } from "@/features/environments";
+import {
+  CommandBlock,
+  GuideRefusal,
+  Mono,
+  Step,
+  onSavedContext,
+  useGuideTarget,
+} from "@/features/environments";
 
 /**
  * How to remove what a --local join installed. Nothing in AWS belongs to such an
@@ -55,16 +62,20 @@ export function LocalCleanupPage() {
 
       <Step title="Or keep the Kubernetes cluster and remove PDS">
         <p className="text-sm text-muted-foreground">
-          Check that kubectl points at the Kubernetes cluster of <Mono>{name}</Mono> before you run
-          anything else here.
+          Point kubectl at the Kubernetes cluster of <Mono>{name}</Mono>, then run this. It saves
+          the context and prints it: check that it is the right one. The commands below stop unless
+          kubectl is still on it.
         </p>
-        <CommandBlock command="kubectl config current-context" />
+        <CommandBlock
+          command={`export CONTEXT="$(kubectl config current-context)"; echo "$CONTEXT"`}
+        />
         <p className="text-sm text-muted-foreground">
           Delete the databases first, while the software that cleans up after them still runs. This
           can take a few minutes.
         </p>
         <CommandBlock
           command={[
+            `${onSavedContext} &&`,
             "kubectl delete kustomizations.kustomize.toolkit.fluxcd.io instances platform --namespace flux-system --ignore-not-found &&",
             `kubectl delete instances.core.openeverest.io --all --namespace ${namespace}`,
           ].join("\n")}
@@ -75,6 +86,7 @@ export function LocalCleanupPage() {
         </p>
         <CommandBlock
           command={[
+            `${onSavedContext} &&`,
             "helm uninstall pds --namespace everest-system &&",
             `kubectl delete namespace ${namespace} pds-support everest-system flux-system`,
           ].join("\n")}

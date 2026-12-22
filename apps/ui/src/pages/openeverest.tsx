@@ -9,14 +9,9 @@ import {
   Step,
   awsCleanupPath,
   localCleanupPath,
+  onSavedContext,
   useGuideTarget,
 } from "@/features/environments";
-
-// A terminal that skipped step 1 still has the customer's default kubeconfig,
-// so every block that changes the environment first checks that kubectl is on the
-// context step 1 saved. It compares for equality: searching for the environment
-// name would accept "production" for an environment called "prod".
-const onThisEnvironment = '[ "$(kubectl config current-context)" = "${CONTEXT:?}" ]';
 
 /**
  * How to keep a disconnected environment's databases and run them with OpenEverest.
@@ -123,7 +118,7 @@ export function OpenEverestPage() {
         </p>
         <CommandBlock
           command={[
-            `${onThisEnvironment} &&`,
+            `${onSavedContext} &&`,
             `kubectl -n flux-system patch kustomization instances --type merge -p '{"spec":{"prune":false}}' &&`,
             "kubectl -n flux-system delete kustomization instances",
           ].join("\n")}
@@ -136,7 +131,7 @@ export function OpenEverestPage() {
         </p>
         <CommandBlock
           command={[
-            `${onThisEnvironment} &&`,
+            `${onSavedContext} &&`,
             `kubectl -n flux-system patch kustomization platform --type merge -p '{"spec":{"prune":false}}' &&`,
             "kubectl -n flux-system delete kustomization platform",
           ].join("\n")}
@@ -147,7 +142,7 @@ export function OpenEverestPage() {
         </p>
         <CommandBlock
           command={[
-            `${onThisEnvironment} &&`,
+            `${onSavedContext} &&`,
             "kubectl -n flux-system delete gitrepository hub --ignore-not-found &&",
             "kubectl -n flux-system delete secret hub-github --ignore-not-found &&",
             "kubectl -n flux-system delete serviceaccount hub-instances --ignore-not-found &&",
@@ -165,7 +160,7 @@ export function OpenEverestPage() {
         </p>
         <CommandBlock
           command={[
-            `${onThisEnvironment} &&`,
+            `${onSavedContext} &&`,
             'kubectl -n everest-system scale deploy "${RELEASE}-adapter" --replicas=0 &&',
             'legacy="$(kubectl get deploy pds-agent -n pds-agent -o name --ignore-not-found)" &&',
             '{ [ -z "$legacy" ] || kubectl scale -n pds-agent --replicas=0 "$legacy"; }',
@@ -205,7 +200,7 @@ export function OpenEverestPage() {
         </p>
         <CommandBlock
           command={[
-            `${onThisEnvironment} &&`,
+            `${onSavedContext} &&`,
             'kubectl delete secret "${RELEASE}-everest" -n everest-system --ignore-not-found &&',
             "kubectl delete secret pds-everest -n pds-agent --ignore-not-found",
           ].join("\n")}
