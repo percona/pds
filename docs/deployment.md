@@ -265,8 +265,7 @@ curl -fsSL 'https://hub.example.com/api/internal/connect/bootstrap.sh' | bash -s
   hundred USD a month per cluster. `NODES` and `NODE_TYPE` change the node
   group.
 - `--local` joins whatever cluster kubectl points at and creates nothing in
-  AWS. The cluster needs a default StorageClass, and its backups go to the
-  chart's MinIO.
+  AWS. See [A local Kubernetes cluster](#a-local-kubernetes-cluster).
 - Then it installs the chart as `pds` in `everest-system` with the agent role
   and no UI, and Flux 2.5.1.
 - It also installs, once, what a support access window needs, both on a join
@@ -345,6 +344,85 @@ UI links a page with the `--delete` command for what the join created. It also
 links a guide, Continue with OpenEverest, for a customer who keeps the databases and
 runs OpenEverest themselves: it detaches the cluster from Git without deleting
 a database, stops the agent, and leaves the backup user and bucket in place.
+
+### A local Kubernetes cluster
+
+A Technical Preview: connect kind or Docker Desktop Kubernetes to a hub, to try
+PDS with no AWS account. In the console choose Local Kubernetes cluster under
+Run a command yourself, which adds `--local` to the command. The control plane
+needs an address the machine can reach over HTTPS.
+
+What the machine needs:
+
+- `kubectl`, `helm` and `python3`, with kubectl pointing at the cluster to join.
+  The command prints the context before it changes anything there. It does not
+  ask, so check the context first.
+- About 6 GB of memory free in Docker for the platform and one Dev database. A
+  second Dev database fits in about 8 GB. Staging and Prod need three
+  schedulable nodes.
+- A default StorageClass. kind and Docker Desktop have one.
+- A load balancer. Every database gets a `LoadBalancer` Service and does not
+  reach ready until it has an address. kind has none, so start its controller
+  once per machine:
+
+  ```bash
+  docker run -d --name cloud-provider-kind --restart unless-stopped --network kind -v /var/run/docker.sock:/var/run/docker.sock registry.k8s.io/cloud-provider-kind/cloud-controller-manager:v0.12.0
+  ```
+
+  It mounts the Docker socket, so it controls Docker on that machine, and it
+  serves every kind cluster there. Docker Desktop's Kubernetes brings its own.
+
+The join checks the last two before it installs anything. For the load balancer
+it creates the Service `pds-load-balancer-check` in the `default` namespace,
+waits up to `LOAD_BALANCER_TIMEOUT` seconds (120) for an address and deletes it.
+A join that stops there leaves an environment that was already connected as it
+was. Run the same command again once the cause is fixed.
+
+Backups go to the chart's MinIO, on a volume in the same cluster. They survive a
+restart of its pod and not the loss of the cluster.
+
+The join sets `adapter.hub.local` on the release, and the agent reports it, so
+the console marks the environment as local. `--update` keeps it. An environment
+that joined with `--local` before this was recorded shows as local once its join
+command runs again.
+
+On a Mac the load balancer's address exists only inside Docker, so connect
+through a forwarded port. The database's Overview prints these commands with the
+names filled in:
+
+```bash
+kubectl -n pds port-forward svc/<database>-haproxy 3306:3306      # MySQL
+kubectl -n pds port-forward svc/<database>-pgbouncer 5432:5432    # PostgreSQL
+kubectl -n pds port-forward svc/<database>-rs0 27017:27017        # MongoDB
+```
+
+`--delete` is for AWS and finds nothing here. To remove a local environment,
+click Disconnect in the console, then delete the cluster (`kind delete cluster
+--name <name>`, or reset Kubernetes in Docker Desktop's settings). To keep the
+cluster and remove only PDS, with every database and backup, check that kubectl
+points at it (`kubectl config current-context`) and run:
+
+```bash
+# 1. Databases and backups, while the operators that clean up after them run.
+kubectl delete kustomizations.kustomize.toolkit.fluxcd.io instances platform --namespace flux-system --ignore-not-found &&
+kubectl delete gitrepositories.source.toolkit.fluxcd.io hub --namespace flux-system --ignore-not-found &&
+kubectl delete instances.core.openeverest.io --all --namespace pds &&
+kubectl delete perconaxtradbclusters.pxc.percona.com,perconapgclusters.pgv2.percona.com,perconaservermongodbs.psmdb.percona.com --all --namespace pds &&
+kubectl delete backups.backup.openeverest.io --all --namespace pds &&
+kubectl delete backupstorages.backup.openeverest.io --all --namespace pds
+
+# 2. PDS, once the first block has finished.
+helm uninstall pds --namespace everest-system &&
+kubectl delete validatingwebhookconfigurations percona-xtradbcluster-webhook --ignore-not-found &&
+kubectl delete clusterrolebindings,clusterroles pds-support-agent pds-support-proxy pds-support-read pds-support-admin --ignore-not-found &&
+kubectl delete namespace pds pds-support everest-system flux-system
+```
+
+Uninstalling before the first block has finished, or while a backup runs, leaves
+a namespace in Terminating, because the operator that would clear it is gone.
+Leave out `flux-system` if the cluster used Flux before the join. The custom
+resource definitions stay. The environment's Git files stay too, so a later join
+under the same name creates its databases again, empty.
 
 ## Hub on one host
 
