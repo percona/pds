@@ -85,6 +85,12 @@ CLUSTER_WAIT_TIMEOUT="${CLUSTER_WAIT_TIMEOUT:-2400}"
 NODEGROUP_WAIT_TIMEOUT="${NODEGROUP_WAIT_TIMEOUT:-1200}"
 READY_NODE_TIMEOUT="${READY_NODE_TIMEOUT:-600}"
 RETRY_DELAY="${RETRY_DELAY:-5}"
+# How long a --local join waits for its test Service to get an address. The
+# first one on a new kind cluster also waits for the controller to pull its
+# proxy image.
+LOAD_BALANCER_TIMEOUT="${LOAD_BALANCER_TIMEOUT:-120}"
+LOAD_BALANCER_INTERVAL="${LOAD_BALANCER_INTERVAL:-3}"
+CLOUD_PROVIDER_IMAGE="registry.k8s.io/cloud-provider-kind/cloud-controller-manager:v0.12.0"
 
 usage() {
   cat <<EOF >&2
@@ -102,7 +108,9 @@ usage: bootstrap.sh --token TOKEN [--region REGION] [--local]
   --local           Join the Kubernetes cluster kubectl already points at.
                     Creates no AWS resources: no EKS cluster, no S3 bucket.
                     Use it for kind, minikube, or any Kubernetes cluster you
-                    already run.
+                    already run. It needs a default StorageClass and a load
+                    balancer, and stops before installing when either is
+                    missing.
   --public-nodes    Put worker nodes on public subnets with no NAT gateway.
                     Cheaper, and the nodes get public IPs.
   --on-failure P    What a failed run does with what it created:
@@ -991,6 +999,7 @@ CREATED_AGENT=0
 INSTALLED_PLATFORM=0
 CREATED_IAM_USER=0
 CREATED_CSI_STACK=0
+LB_CHECK_CREATED=0
 CREATED_ACCESS_KEY_ID=""
 KEPT_ACCESS_KEY_ID=""
 CHART_DEPS_UPDATED=""
@@ -1004,9 +1013,6 @@ PHASE=""
 PHASE_LAST=""
 PHASE_NUMBER=0
 PHASE_TOTAL=7
-if [[ "$LOCAL" == 1 ]]; then
-  PHASE_TOTAL=6
-fi
 if [[ "$UPDATE" == 1 ]]; then
   PHASE_TOTAL=4
 fi
@@ -1106,8 +1112,12 @@ keep_notice() {
   if [[ "$kept" == 0 ]]; then
     return 0
   fi
-  echo "To remove what it left instead:" >&2
-  print_delete_command >&2
+  local cmds
+  cmds="$(print_delete_command)"
+  if [[ -n "$cmds" ]]; then
+    echo "To remove what it left instead:" >&2
+    printf '%s\n' "$cmds" >&2
+  fi
   if created_this_run; then
     echo "Or run the same command with --on-failure rollback, which removes" >&2
     echo "everything this join created, including its backup identity." >&2
@@ -1227,6 +1237,7 @@ keep_unremoved_state() {
 on_exit() {
   local status=$?
   set +e
+  remove_load_balancer_check
   if [[ "$status" -ne 0 && "${PHASE_OPEN:-0}" == 1 ]]; then
     report_phase failed "$(tail -n 40 "${PHASE_LOG:-/dev/null}" 2>/dev/null || true)"
     PHASE_OPEN=0
@@ -2361,6 +2372,106 @@ ensure_ebs_csi_iam() {
   fi
 }
 
+default_storage_class() {
+  kubectl get storageclass -o jsonpath='{range .items[?(@.metadata.annotations.storageclass\.kubernetes\.io/is-default-class=="true")]}{.metadata.name}{"\n"}{end}'
+}
+
+# check_default_storage_class stops a --local join on a Kubernetes cluster where
+# no volume would bind. Backups and every database ask for the default class, so
+# without one the install waits out its timeout on Pending volumes.
+check_default_storage_class() {
+  local existing err="${tmp}/storageclass.err"
+  if ! existing="$(default_storage_class 2>"$err")"; then
+    echo "could not read the StorageClasses of this Kubernetes cluster: $(tail -n 1 "$err")" >&2
+    exit 1
+  fi
+  if [[ -n "$existing" ]]; then
+    echo "default StorageClass: ${existing%%$'\n'*}"
+    return 0
+  fi
+  echo "this Kubernetes cluster has no default StorageClass, so databases and backups would have no storage." >&2
+  echo "List the ones it has with: kubectl get storageclass" >&2
+  echo "Then make one the default:" >&2
+  echo "  kubectl patch storageclass NAME -p '{\"metadata\":{\"annotations\":{\"storageclass.kubernetes.io/is-default-class\":\"true\"}}}'" >&2
+  exit 1
+}
+
+remove_load_balancer_check() {
+  [[ "${LB_CHECK_CREATED:-0}" == 1 ]] || return 0
+  kubectl -n default delete service pds-load-balancer-check --ignore-not-found --wait=false >/dev/null 2>&1 || true
+  LB_CHECK_CREATED=0
+}
+
+# check_load_balancer stops a --local join on a Kubernetes cluster that gives a
+# LoadBalancer Service no address. Every database gets such a Service and does
+# not reach ready until it has one. The only sure test is to ask for one: the
+# controller can run outside the Kubernetes cluster, where nothing here sees it.
+# It asks for what a private database asks for, so a run pointed at a cloud by
+# mistake never opens an internet-facing one.
+check_load_balancer() {
+  local address="" deadline
+  echo "checking that a load balancer gets an address"
+  # Set first, so a run stopped while the Service is being made removes it.
+  LB_CHECK_CREATED=1
+  if ! kubectl apply -f - >/dev/null <<'EOF_LB'; then
+apiVersion: v1
+kind: Service
+metadata:
+  name: pds-load-balancer-check
+  namespace: default
+  annotations:
+    service.beta.kubernetes.io/aws-load-balancer-internal: "true"
+    service.beta.kubernetes.io/aws-load-balancer-scheme: internal
+spec:
+  type: LoadBalancer
+  loadBalancerSourceRanges: ["10.0.0.0/8", "172.16.0.0/12", "192.168.0.0/16"]
+  ports:
+    - port: 33999
+EOF_LB
+    remove_load_balancer_check
+    echo "could not create the Service this check needs in the default namespace." >&2
+    exit 1
+  fi
+  deadline=$((SECONDS + LOAD_BALANCER_TIMEOUT))
+  while true; do
+    address="$(kubectl -n default get service pds-load-balancer-check \
+      -o jsonpath='{.status.loadBalancer.ingress[0].ip}{.status.loadBalancer.ingress[0].hostname}' 2>/dev/null || true)"
+    if [[ -n "$address" || "$SECONDS" -ge "$deadline" ]]; then
+      break
+    fi
+    sleep "$LOAD_BALANCER_INTERVAL"
+  done
+  remove_load_balancer_check
+  if [[ -n "$address" ]]; then
+    echo "  it does"
+    return 0
+  fi
+  echo "this Kubernetes cluster gave no address to a load balancer in ${LOAD_BALANCER_TIMEOUT} seconds, so its databases would never be ready." >&2
+  print_load_balancer_setup >&2
+  exit 1
+}
+
+# print_load_balancer_setup says how to get a load balancer on the Kubernetes
+# cluster kubectl points at. Docker Desktop can run its nodes with kind too, and
+# brings its own controller, so it is recognized before kind is.
+print_load_balancer_setup() {
+  local nodes
+  nodes="$(kubectl get nodes -o jsonpath='{range .items[*]}{.metadata.name} {.spec.providerID}{"\n"}{end}' 2>/dev/null || true)"
+  case "$nodes" in
+    docker-desktop* | *"kind://docker/desktop/"*)
+      echo "Docker Desktop comes with one. Update and restart Docker Desktop, then run the same command again."
+      ;;
+    *"kind://"*)
+      echo "kind has none of its own. Start one, which serves everything kind runs on this machine and has control of Docker:"
+      echo "  docker run -d --name cloud-provider-kind --restart unless-stopped --network kind -v /var/run/docker.sock:/var/run/docker.sock ${CLOUD_PROVIDER_IMAGE}"
+      echo "Then run the same command again."
+      ;;
+    *)
+      echo "Install a load balancer that gives Services of type LoadBalancer an address, then run the same command again."
+      ;;
+  esac
+}
+
 ensure_storage() {
   ensure_ebs_csi_iam
   if ! kubectl get csidriver ebs.csi.aws.com >/dev/null 2>&1; then
@@ -2385,7 +2496,7 @@ ensure_storage() {
     echo "Databases cannot bind volumes until it is." >&2
     exit 1
   fi
-  existing="$(kubectl get storageclass -o jsonpath='{range .items[?(@.metadata.annotations.storageclass\.kubernetes\.io/is-default-class=="true")]}{.metadata.name}{"\n"}{end}' 2>/dev/null || true)"
+  existing="$(default_storage_class 2>/dev/null || true)"
   if [[ -n "$existing" ]]; then
     echo "default StorageClass already set: ${existing%%$'\n'*}"
     return 0
@@ -4274,7 +4385,11 @@ wait_for_ready_nodes
 resolve_image
 refuse_managed_environment
 resolve_platform_release
-if [[ "$LOCAL" != 1 ]]; then
+if [[ "$LOCAL" == 1 ]]; then
+  phase "checking storage and load balancers"
+  check_default_storage_class
+  check_load_balancer
+else
   phase "preparing backup storage"
   # Resolved in this shell, not in a command substitution, so the cleanup path
   # reads the same identity the run actually used.

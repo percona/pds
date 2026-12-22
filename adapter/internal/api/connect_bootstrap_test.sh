@@ -349,7 +349,7 @@ def main():
         src = fh.read()
     scanner = Scanner(src)
     scanner.scan()
-    require(len(scanner.phases) == 12, "expected 12 phase names, found %d" % len(scanner.phases))
+    require(len(scanner.phases) == 13, "expected 13 phase names, found %d" % len(scanner.phases))
     require(len(scanner.usages) >= 20, "usage text was not read")
     require(len(scanner.messages) >= 40, "echo and printf strings were not read")
 
@@ -3945,6 +3945,148 @@ choose_region "eu-west-1"
   || fail "--local changed the region to ${REGION}"
 LOCAL=0
 pass "--local does not ask for a region"
+
+# --- what a --local join needs from the Kubernetes cluster before it installs ---
+CLOUD_PROVIDER_IMAGE="$(sed -n 's/^CLOUD_PROVIDER_IMAGE="\(.*\)"$/\1/p' "${SCRIPT}")"
+# run_local_check runs check_default_storage_class or check_load_balancer
+# against a kubectl that answers from the FAKE_LOCAL_* variables.
+run_local_check() {
+  local check="$1"
+  : >"${WORK}/calls"
+  rm -f "${WORK}/lb-service.yaml"
+  (
+    trap - EXIT
+    kubectl() {
+      echo "kubectl $*" >>"${WORK}/calls"
+      case "$*" in
+        "get storageclass "*)
+          [[ "${FAKE_LOCAL_SC_FAIL:-0}" != 1 ]] || { echo "connection refused" >&2; return 1; }
+          printf '%s' "${FAKE_LOCAL_SC:-}"
+          ;;
+        *"apply -f -"*)
+          cat >"${WORK}/lb-service.yaml"
+          return "${FAKE_LOCAL_APPLY_RC:-0}"
+          ;;
+        *"get service pds-load-balancer-check"*) printf '%s' "${FAKE_LOCAL_LB:-}" ;;
+        "get nodes "*) printf '%s' "${FAKE_LOCAL_NODES:-}" ;;
+      esac
+    }
+    LOAD_BALANCER_TIMEOUT=2
+    LOAD_BALANCER_INTERVAL=1
+    LB_CHECK_CREATED=0
+    "$check"
+  ) >"${WORK}/local-check.out" 2>&1
+}
+
+FAKE_LOCAL_SC=$'standard\n' run_local_check check_default_storage_class \
+  || fail "a default StorageClass was refused: $(cat "${WORK}/local-check.out")"
+pass "--local accepts a Kubernetes cluster with a default StorageClass"
+
+FAKE_LOCAL_SC="" run_local_check check_default_storage_class \
+  && fail "a Kubernetes cluster with no default StorageClass was accepted"
+grep -q "no default StorageClass" "${WORK}/local-check.out" \
+  || fail "the refusal does not name the missing default StorageClass: $(cat "${WORK}/local-check.out")"
+grep -qF "storageclass.kubernetes.io/is-default-class" "${WORK}/local-check.out" \
+  || fail "the refusal does not say how to set a default: $(cat "${WORK}/local-check.out")"
+pass "--local refuses a Kubernetes cluster with no default StorageClass"
+
+FAKE_LOCAL_SC_FAIL=1 run_local_check check_default_storage_class \
+  && fail "unreadable StorageClasses were accepted"
+grep -q "could not read the StorageClasses" "${WORK}/local-check.out" \
+  || fail "a read failure was reported as something else: $(cat "${WORK}/local-check.out")"
+grep -q "connection refused" "${WORK}/local-check.out" \
+  || fail "the read failure lost its cause: $(cat "${WORK}/local-check.out")"
+pass "--local does not mistake a failed read for a missing default StorageClass"
+
+FAKE_LOCAL_LB="172.18.0.5" run_local_check check_load_balancer \
+  || fail "a working load balancer was refused: $(cat "${WORK}/local-check.out")"
+grep -q "type: LoadBalancer" "${WORK}/lb-service.yaml" \
+  || fail "the check did not ask for a load balancer: $(cat "${WORK}/lb-service.yaml")"
+grep -q "aws-load-balancer-scheme: internal" "${WORK}/lb-service.yaml" \
+  && grep -q "loadBalancerSourceRanges" "${WORK}/lb-service.yaml" \
+  || fail "the check asked for a load balancer the internet can reach: $(cat "${WORK}/lb-service.yaml")"
+grep -q "delete service pds-load-balancer-check" "${WORK}/calls" \
+  || fail "the check left its Service behind: $(cat "${WORK}/calls")"
+pass "--local accepts a load balancer that gives an address and removes its check"
+
+FAKE_LOCAL_NODES="kind-control-plane kind://docker/kind/kind-control-plane" run_local_check check_load_balancer \
+  && fail "a Kubernetes cluster with no load balancer was accepted"
+grep -q "gave no address" "${WORK}/local-check.out" \
+  || fail "the refusal does not say what is missing: $(cat "${WORK}/local-check.out")"
+grep -q "docker run .*cloud-provider-kind" "${WORK}/local-check.out" \
+  || fail "the refusal does not print the setup command for kind: $(cat "${WORK}/local-check.out")"
+grep -q "delete service pds-load-balancer-check" "${WORK}/calls" \
+  || fail "a refused check left its Service behind: $(cat "${WORK}/calls")"
+pass "--local refuses kind with no load balancer and prints how to add one"
+
+# Docker Desktop can run its own Kubernetes on kind nodes, and there the
+# controller comes with Docker Desktop.
+for nodes in "docker-desktop " "desktop-control-plane kind://docker/desktop/desktop-control-plane"; do
+  FAKE_LOCAL_NODES="$nodes" run_local_check check_load_balancer \
+    && fail "Docker Desktop with no load balancer was accepted"
+  grep -q "restart Docker Desktop" "${WORK}/local-check.out" \
+    || fail "the refusal does not say what to do on Docker Desktop (${nodes}): $(cat "${WORK}/local-check.out")"
+  grep -q "docker run" "${WORK}/local-check.out" \
+    && fail "Docker Desktop was told to start a second controller (${nodes}): $(cat "${WORK}/local-check.out")"
+done
+pass "--local on Docker Desktop points at its own load balancer"
+
+FAKE_LOCAL_NODES="node-1 " run_local_check check_load_balancer \
+  && fail "an unknown Kubernetes cluster with no load balancer was accepted"
+grep -q "docker run" "${WORK}/local-check.out" \
+  && fail "a Kubernetes cluster that is not kind was given the kind command: $(cat "${WORK}/local-check.out")"
+grep -q "Install a load balancer" "${WORK}/local-check.out" \
+  || fail "the refusal does not say what to do: $(cat "${WORK}/local-check.out")"
+pass "--local on another Kubernetes cluster asks for a load balancer"
+
+FAKE_LOCAL_APPLY_RC=1 run_local_check check_load_balancer \
+  && fail "a check that could not create its Service passed"
+grep -q "could not create the Service" "${WORK}/local-check.out" \
+  || fail "the refusal does not name the failed Service: $(cat "${WORK}/local-check.out")"
+pass "--local says when it cannot run the load balancer check"
+
+# The lab and the script name the same controller, so what customers are told to
+# run is what the lab runs.
+lab_image="$(sed -n 's/.*CLOUD_PROVIDER_IMAGE:-\([^}]*\)}.*/\1/p' "${REPO_ROOT}/scripts/lib/lab.sh")"
+[[ -n "$lab_image" && "$lab_image" == "$CLOUD_PROVIDER_IMAGE" ]] \
+  || fail "the lab runs ${lab_image:-nothing} and the script prints ${CLOUD_PROVIDER_IMAGE:-nothing}"
+pass "the script prints the load balancer image the lab runs"
+
+# Both checks come before the first thing the join installs.
+storage_at="$(grep -n '^  check_default_storage_class$' "${SCRIPT}" | cut -d: -f1)"
+balancer_at="$(grep -n '^  check_load_balancer$' "${SCRIPT}" | cut -d: -f1)"
+install_at="$(grep -n '^install_platform$' "${SCRIPT}" | cut -d: -f1)"
+[[ -n "$storage_at" && -n "$balancer_at" && "$storage_at" -lt "$install_at" && "$balancer_at" -lt "$install_at" ]] \
+  || fail "the local checks do not run before the install (${storage_at:-none}, ${balancer_at:-none}, ${install_at})"
+pass "the local checks run before anything is installed"
+
+# An interrupt between creating the check's Service and removing it still
+# removes it.
+reset_join_flags
+LOCAL=1
+LB_CHECK_CREATED=1
+(
+  false
+  on_exit
+) >/dev/null 2>&1 || true
+grep -q "delete service pds-load-balancer-check" "${WORK}/calls" \
+  || fail "a stopped run left the check's Service behind: $(cat "${WORK}/calls")"
+LB_CHECK_CREATED=0
+pass "a run stopped during the load balancer check removes its Service"
+
+# A local join has nothing in AWS, so there is no delete command to offer.
+reset_join_flags
+LOCAL=1
+INSTALLED_PLATFORM=1
+keep_notice >"${WORK}/keep-local.out" 2>&1
+grep -q "To remove what it left instead:" "${WORK}/keep-local.out" \
+  && fail "a local join promised a delete command it does not have: $(cat "${WORK}/keep-local.out")"
+grep -q -- "--delete" "${WORK}/keep-local.out" \
+  && fail "a local join was offered the AWS delete command: $(cat "${WORK}/keep-local.out")"
+grep -q "on-failure rollback" "${WORK}/keep-local.out" \
+  || fail "a local join was not offered the rollback: $(cat "${WORK}/keep-local.out")"
+LOCAL=0
+pass "a failed local join offers the rollback and no AWS delete command"
 
 choose_at="$(grep -n '^choose_region ' "${SCRIPT}" | head -1 | cut -d: -f1)"
 enroll_at="$(grep -n 'enroll="$(load_enrollment ' "${SCRIPT}" | head -1 | cut -d: -f1)"
