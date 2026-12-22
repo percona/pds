@@ -279,3 +279,63 @@ test("an old clusters bookmark keeps its tail and query", async ({ page }) => {
     page.getByRole("heading", { level: 1, name: "Create an environment" }),
   ).toBeVisible();
 });
+
+const localEnvironment = {
+  name: "laptop",
+  namespace: "pds",
+  status: "connected",
+  lastSeen: "2026-12-21T12:00:00Z",
+  local: true,
+};
+
+test("a local Kubernetes cluster gets a command with --local and its own removal steps", async ({
+  page,
+}) => {
+  await stubEnvironments(page, [localEnvironment]);
+
+  await page.goto("environments/new?mode=command");
+  await page.getByLabel("Environment name").fill("spoke-new");
+  await page.getByRole("button", { name: "Create command" }).click();
+  await expect(page.getByText(/--token jnt_abc123$/)).toBeVisible();
+
+  await page.getByRole("radio", { name: /Local Kubernetes cluster/ }).check();
+  await expect(page.getByText(/--token jnt_abc123 --local$/)).toBeVisible();
+  await expect(page.getByText(/It creates nothing in AWS/)).toBeVisible();
+
+  await page.goto("environments/laptop?tab=settings");
+  await page.getByRole("button", { name: "Disconnect" }).click();
+  await page.getByRole("link", { name: "View removal steps" }).click();
+  await expect(
+    page.getByRole("heading", { level: 1, name: "Remove a local environment" }),
+  ).toBeVisible();
+});
+
+for (const theme of ["light", "dark"] as const) {
+  test(`the local environment screens render in ${theme} mode`, async ({ page }) => {
+    await useTheme(page, theme);
+    await stubEnvironments(page, [localEnvironment, ...hubEnvironments]);
+    await page.emulateMedia({ reducedMotion: "reduce" });
+    await page.setViewportSize({ width: 1440, height: 900 });
+
+    await page.goto("environments");
+    await expect(page.getByRole("link", { name: /laptop/ })).toContainText("Local");
+    await expect(page.locator("html")).toHaveClass(theme === "dark" ? /dark/ : /^(?!.*dark).*$/);
+    await page.screenshot({ path: `test-results/environments-local-${theme}.png`, fullPage: true });
+
+    await page.goto("environments/new?mode=command");
+    await page.getByLabel("Environment name").fill("spoke-new");
+    await page.getByRole("radio", { name: /Local Kubernetes cluster/ }).check();
+    await page.getByRole("button", { name: "Create command" }).click();
+    await expect(page.getByText(/--local$/)).toBeVisible();
+    await page.screenshot({
+      path: `test-results/environments-new-local-${theme}.png`,
+      fullPage: true,
+    });
+
+    await page.goto("environments/laptop/local-cleanup?namespace=pds");
+    await expect(
+      page.getByRole("heading", { level: 1, name: "Remove a local environment" }),
+    ).toBeVisible();
+    await page.screenshot({ path: `test-results/local-cleanup-${theme}.png`, fullPage: true });
+  });
+}

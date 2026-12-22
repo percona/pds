@@ -13,11 +13,14 @@ import { Field } from "@/components/ui/field";
 import { Input } from "@/components/ui/input";
 import { isNameConfirmed } from "@/features/databases";
 import { awsCleanupPath } from "./aws-cleanup";
+import { localCleanupPath } from "./local-cleanup";
 import { openEverestPath } from "./openeverest";
 
 type DisconnectDialogProps = {
   name: string;
   namespace?: string;
+  /** The environment joined with --local, so nothing in AWS belongs to it. */
+  local?: boolean;
   open: boolean;
   pending: boolean;
   onOpenChange: (open: boolean) => void;
@@ -28,6 +31,7 @@ type DisconnectDialogProps = {
 export function DisconnectDialog({
   name,
   namespace,
+  local = false,
   open,
   pending,
   onOpenChange,
@@ -52,20 +56,21 @@ export function DisconnectDialog({
           <DialogDescription className="text-foreground">
             This removes <span className="font-mono">{name}</span> from this control plane and
             revokes its token. Its saved configuration is kept. The Kubernetes cluster and its
-            databases keep running. Nothing in AWS is deleted. If the join created an EKS cluster,
-            its nodes and its backup bucket stay in your account and keep billing. One command
-            deletes them.
+            databases keep running.{" "}
+            {local
+              ? "PDS and the backups stay on it until you remove them."
+              : "Nothing in AWS is deleted. If the join created an EKS cluster, its nodes and its backup bucket stay in your account and keep billing. One command deletes them."}
           </DialogDescription>
         </DialogHeader>
         <div className="flex items-center gap-4">
           <Link
-            to={awsCleanupPath(name, namespace)}
+            to={local ? localCleanupPath(name, namespace) : awsCleanupPath(name, namespace)}
             className="rounded-md text-xs font-medium text-primary hover:underline"
           >
-            View delete command
+            {local ? "View removal steps" : "View delete command"}
           </Link>
           <Link
-            to={openEverestPath(name, namespace)}
+            to={openEverestPath(name, namespace, local)}
             className="rounded-md text-xs font-medium text-primary hover:underline"
           >
             Continue with OpenEverest

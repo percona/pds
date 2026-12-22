@@ -264,6 +264,20 @@ describe("Continue with OpenEverest guide", () => {
     expect(text).toMatch(/it deletes the databases, the backup user and the backup bucket/);
   });
 
+  it("asks for nothing in AWS on a local environment and links its own removal steps", async () => {
+    await renderGuide("/environments/laptop/openeverest?namespace=databases&local=true");
+
+    const variables = step("1. Set the variables").textContent ?? "";
+    expect(variables).toContain("kubectl config view --minify --flatten");
+    expect(variables).toContain("export NAMESPACE=databases");
+    expect(document.body.textContent).not.toMatch(/aws eks|REGION|IAM/);
+    expect(step("6. Keep the Kubernetes cluster")).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: "View removal steps" })).toHaveAttribute(
+      "href",
+      "/environments/laptop/local-cleanup?namespace=databases",
+    );
+  });
+
   it("renders after the environment is gone from the environments list", async () => {
     await renderGuide("/environments/long-gone/openeverest?namespace=databases");
 

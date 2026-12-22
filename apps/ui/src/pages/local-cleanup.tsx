@@ -1,0 +1,92 @@
+import { TriangleAlert } from "lucide-react";
+import { PageHeader } from "@/components/layout/page-header";
+import { CommandBlock, GuideRefusal, Mono, Step, useGuideTarget } from "@/features/environments";
+
+/**
+ * How to remove what a --local join installed. Nothing in AWS belongs to such an
+ * environment, and disconnecting leaves its Kubernetes cluster as it is. It renders
+ * from the route alone because the environment is usually gone from the
+ * environments list by the time anyone reads it.
+ */
+export function LocalCleanupPage() {
+  const { name, namespace, problem } = useGuideTarget();
+
+  if (problem) {
+    return <GuideRefusal title="Remove a local environment" problem={problem} />;
+  }
+
+  return (
+    <div className="space-y-6">
+      <PageHeader
+        title="Remove a local environment"
+        description={`Disconnecting ${name} leaves PDS and its databases on your local Kubernetes cluster. The join created nothing in AWS, so there is nothing to delete there.`}
+      />
+
+      <Step title="What is lost">
+        <p className="flex items-center gap-2 text-sm font-medium text-destructive">
+          <TriangleAlert className="size-4" strokeWidth={1.5} aria-hidden="true" />
+          <span>Irreversible</span>
+        </p>
+        <p className="text-sm text-muted-foreground">
+          Both ways below delete every database on {name} and every backup. Backups are stored on
+          the same Kubernetes cluster, so nothing can bring them back.
+        </p>
+      </Step>
+
+      <Step title="Delete the whole Kubernetes cluster">
+        <p className="text-sm text-muted-foreground">
+          This is the simplest way when you made the Kubernetes cluster only to try PDS. It deletes
+          everything else on it too. With kind, find its name, then delete it:
+        </p>
+        <CommandBlock command="kind get clusters" />
+        <CommandBlock
+          command={
+            "printf 'Name to delete: '; read -r KIND_CLUSTER; kind delete cluster --name \"${KIND_CLUSTER:?}\""
+          }
+        />
+        <p className="text-sm text-muted-foreground">
+          If kind runs no other Kubernetes cluster here, remove the load balancer as well:
+        </p>
+        <CommandBlock command="docker rm -f cloud-provider-kind" />
+        <p className="text-sm text-muted-foreground">
+          With Docker Desktop, open Settings, then Kubernetes, and reset the Kubernetes cluster.
+        </p>
+      </Step>
+
+      <Step title="Or keep the Kubernetes cluster and remove PDS">
+        <p className="text-sm text-muted-foreground">
+          Check that kubectl points at the Kubernetes cluster of <Mono>{name}</Mono> before you run
+          anything else here.
+        </p>
+        <CommandBlock command="kubectl config current-context" />
+        <p className="text-sm text-muted-foreground">
+          Delete the databases first, while the software that cleans up after them still runs. This
+          can take a few minutes.
+        </p>
+        <CommandBlock
+          command={[
+            "kubectl delete kustomizations.kustomize.toolkit.fluxcd.io instances platform --namespace flux-system --ignore-not-found &&",
+            `kubectl delete instances.core.openeverest.io --all --namespace ${namespace}`,
+          ].join("\n")}
+        />
+        <p className="text-sm text-muted-foreground">
+          Then remove PDS and the namespaces the join made. Leave out <Mono>flux-system</Mono> if
+          you used it before the join.
+        </p>
+        <CommandBlock
+          command={[
+            "helm uninstall pds --namespace everest-system &&",
+            `kubectl delete namespace ${namespace} pds-support everest-system flux-system`,
+          ].join("\n")}
+        />
+      </Step>
+
+      <Step title="Disconnect the environment">
+        <p className="text-sm text-muted-foreground">
+          If you have not yet, open Environments, choose <Mono>{name}</Mono>, then Settings, and
+          click Disconnect. That removes it from this control plane.
+        </p>
+      </Step>
+    </div>
+  );
+}

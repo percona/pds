@@ -1,8 +1,9 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { useState, type ReactNode } from "react";
+import { useId, useState, type ReactNode } from "react";
 import { Link, useSearchParams } from "react-router";
 import { ChevronRight, CircleCheck, CircleDollarSign } from "lucide-react";
 import { PageHeader } from "@/components/layout/page-header";
+import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import { Field } from "@/components/ui/field";
@@ -30,6 +31,8 @@ export function ConnectEnvironmentPage() {
   const [params] = useSearchParams();
   const [name, setName] = useState(() => params.get("name") ?? "");
   const [touched, setTouched] = useState(false);
+  const [place, setPlace] = useState<Place>("eks");
+  const local = place === "local";
   const inTeam = useTeamToCreateIn();
   const join = useMutation({
     mutationFn: (input: { environment: string; team: string | undefined }) =>
@@ -56,13 +59,18 @@ export function ConnectEnvironmentPage() {
   const connected = existing?.status === "connected";
   // A command is minted for one Team. Choosing another leaves it unusable.
   const minted = join.variables?.team === inTeam.team ? join.data : undefined;
-  const command = minted?.command ?? "";
+  // The token joins either place, so the choice changes the command alone.
+  const command = minted?.command ? `${minted.command}${local ? " --local" : ""}` : "";
 
   return (
     <div className="space-y-6">
       <PageHeader
         title="Create an environment"
-        description="One command creates an EKS cluster in your AWS account, installs the platform, and connects it here as an environment."
+        description={
+          local
+            ? "One command installs the platform on a Kubernetes cluster on your machine, and connects it here as an environment."
+            : "One command creates an EKS cluster in your AWS account, installs the platform, and connects it here as an environment."
+        }
       />
 
       <ModeSwitch mode="command" name={name} />
@@ -72,7 +80,7 @@ export function ConnectEnvironmentPage() {
           <Field
             id="environment-name"
             label="Environment name"
-            help="Lowercase letters, digits, and dashes. Also the EKS cluster name."
+            help={`Lowercase letters, digits, and dashes.${local ? "" : " Also the EKS cluster name."}`}
             error={nameError}
           >
             {(props) => (
@@ -93,6 +101,7 @@ export function ConnectEnvironmentPage() {
         </Step>
 
         <Step n={2} title="Run this command">
+          <PlaceChoice place={place} onChange={setPlace} />
           {existing ? (
             <p className="text-sm text-muted-foreground">
               <span className="font-mono">{existing.name}</span> is already connected. Run the
@@ -133,7 +142,11 @@ export function ConnectEnvironmentPage() {
           ) : null}
           {!guide.error && hubUrl !== "" && gitReady && command === "" ? (
             <div className="space-y-3">
-              <Prerequisites region={guide.data?.clusterRegion} />
+              {local ? (
+                <LocalPrerequisites />
+              ) : (
+                <Prerequisites region={guide.data?.clusterRegion} />
+              )}
               <Button
                 type="button"
                 disabled={!canMint || join.isPending}
@@ -147,7 +160,11 @@ export function ConnectEnvironmentPage() {
           ) : null}
           {command !== "" ? (
             <div className="space-y-3">
-              <Prerequisites region={minted?.region ?? guide.data?.clusterRegion} />
+              {local ? (
+                <LocalPrerequisites />
+              ) : (
+                <Prerequisites region={minted?.region ?? guide.data?.clusterRegion} />
+              )}
               <CommandBlock command={command} />
               <p className="text-sm text-muted-foreground">
                 The command contains a join secret. Treat it like a password: anyone who runs it
@@ -192,6 +209,83 @@ export function ConnectEnvironmentPage() {
           )}
         </Step>
       </div>
+    </div>
+  );
+}
+
+type Place = "eks" | "local";
+
+/** Where the command makes the environment: an EKS cluster unless someone says otherwise. */
+function PlaceChoice({ place, onChange }: { place: Place; onChange: (place: Place) => void }) {
+  const group = useId();
+  const choices: { value: Place; label: string; detail: string; preview?: boolean }[] = [
+    {
+      value: "eks",
+      label: "New EKS cluster",
+      detail: "Created in your AWS account and billed by AWS.",
+    },
+    {
+      value: "local",
+      label: "Local Kubernetes cluster",
+      detail: "One you already run with kind or Docker Desktop, to try PDS without AWS.",
+      preview: true,
+    },
+  ];
+
+  return (
+    <div role="radiogroup" aria-label="Where it runs" className="grid gap-3 sm:grid-cols-2">
+      {choices.map((choice) => (
+        <label
+          key={choice.value}
+          className={cn(
+            "flex cursor-pointer flex-col gap-1 rounded-lg border border-border px-4 py-3 has-[:focus-visible]:outline-2 has-[:focus-visible]:outline-primary",
+            place === choice.value && "border-primary bg-accent",
+          )}
+        >
+          <span className="flex flex-wrap items-center gap-2">
+            <input
+              type="radio"
+              name={group}
+              className="size-4 accent-primary"
+              checked={place === choice.value}
+              onChange={() => onChange(choice.value)}
+            />
+            <span className="text-sm font-medium">{choice.label}</span>
+            {choice.preview ? <Badge variant="outline">Technical Preview</Badge> : null}
+          </span>
+          <span className="pl-6 text-xs text-muted-foreground">{choice.detail}</span>
+        </label>
+      ))}
+    </div>
+  );
+}
+
+/** What a local Kubernetes cluster needs. The command checks the last two before it installs. */
+function LocalPrerequisites() {
+  return (
+    <div className="space-y-3 text-sm text-muted-foreground">
+      <p>
+        Run this on a machine with kubectl, helm, and python3, where kubectl points at your local
+        Kubernetes cluster. It creates nothing in AWS.
+      </p>
+      <ul className="list-disc space-y-1 pl-5">
+        <li>
+          Give kind or Docker Desktop about <span className="font-mono">6 GB</span> of free memory.
+          Each database needs more.
+        </li>
+        <li>
+          The Kubernetes cluster needs a default StorageClass. kind and Docker Desktop have one.
+        </li>
+        <li>
+          It needs a load balancer, which kind does not have. The command checks for one first, and
+          if it is missing it stops and prints how to start it.
+        </li>
+        <li>
+          Backups are stored on the same Kubernetes cluster, so deleting it deletes them. Do not
+          keep data here that you cannot lose.
+        </li>
+        <li>Use the Dev profile. Staging and Prod need three nodes.</li>
+      </ul>
     </div>
   );
 }

@@ -180,9 +180,9 @@ describe("ConnectEnvironmentPage", () => {
     ).toBeInTheDocument();
     expect(screen.queryByText(/create-environment\.sh/)).not.toBeInTheDocument();
     expect(screen.getByText(/AWS bills you for it/)).toBeInTheDocument();
-    // Amazon EKS in the customer's AWS account is the only place an environment runs.
+    // An EKS cluster is the default, and its command never carries --local.
+    expect(screen.getByRole("radio", { name: /New EKS cluster/ })).toBeChecked();
     expect(screen.queryByText(/--local/)).not.toBeInTheDocument();
-    expect(screen.queryByText(/already run/)).not.toBeInTheDocument();
     expect(screen.getByText(/asks which AWS region/)).toBeInTheDocument();
     expect(screen.getByText("us-west-2")).toBeInTheDocument();
     expect(screen.getByText(/join secret/)).toBeInTheDocument();
@@ -194,6 +194,72 @@ describe("ConnectEnvironmentPage", () => {
     // No credential is typed here. A hub that refuses the mint answers 401,
     // and the request helper fetches the token and repeats the call.
     expect(minted?.[1]?.headers).not.toMatchObject({ Authorization: expect.any(String) });
+  });
+
+  it("adds --local for a local Kubernetes cluster and says what it needs", async () => {
+    const posts: string[] = [];
+    vi.stubGlobal(
+      "fetch",
+      vi.fn((input: RequestInfo | URL, init?: RequestInit) => {
+        const path = String(input).split("?")[0];
+        if (path === "/api/environments") {
+          return Promise.resolve(jsonResponse({ hub: true, environments: [] }));
+        }
+        if (path === "/api/connect") {
+          return Promise.resolve(
+            jsonResponse({
+              hub: true,
+              hubUrl: "https://hub.example",
+              gitUrl: "https://git.example/hub/pds.git",
+            }),
+          );
+        }
+        if (path === "/api/connect/tokens" && init?.method === "POST") {
+          posts.push(String(init.body));
+
+          return Promise.resolve(
+            jsonResponse(
+              {
+                environment: "laptop",
+                token: "jnt_abc",
+                command:
+                  "curl -fsSL 'https://hub.example/api/internal/connect/bootstrap.sh' | bash -s -- --token 'jnt_abc'",
+                hubUrl: "https://hub.example",
+              },
+              201,
+            ),
+          );
+        }
+
+        return Promise.resolve(jsonResponse({}));
+      }),
+    );
+    const user = userEvent.setup();
+    renderWithProviders(<AppRoutes />, { route: "/environments/new?mode=command" });
+
+    const local = await screen.findByRole("radio", { name: /Local Kubernetes cluster/ });
+    expect(local).toHaveAccessibleName(/Technical Preview/);
+    await user.click(local);
+    await user.type(screen.getByLabelText("Environment name"), "laptop");
+
+    expect(screen.getByText(/creates nothing in AWS/)).toBeInTheDocument();
+    expect(screen.getByText(/6 GB/)).toBeInTheDocument();
+    expect(screen.getByText(/default StorageClass/)).toBeInTheDocument();
+    expect(screen.getByText(/load balancer/)).toBeInTheDocument();
+    expect(screen.queryByText(/AWS bills you/)).not.toBeInTheDocument();
+    expect(screen.queryByText(/eksctl/)).not.toBeInTheDocument();
+    expect(screen.queryByText(/EKS cluster name/)).not.toBeInTheDocument();
+
+    await user.click(screen.getByRole("button", { name: "Create command" }));
+    const command =
+      "curl -fsSL 'https://hub.example/api/internal/connect/bootstrap.sh' | bash -s -- --token 'jnt_abc'";
+    expect(await screen.findByText(`${command} --local`)).toBeInTheDocument();
+
+    // The same token joins either way, so changing the choice changes the
+    // command without spending another one.
+    await user.click(screen.getByRole("radio", { name: /New EKS cluster/ }));
+    expect(screen.getByText(command)).toBeInTheDocument();
+    expect(posts).toHaveLength(1);
   });
 
   it("does not mint a command for a name the router already uses", async () => {

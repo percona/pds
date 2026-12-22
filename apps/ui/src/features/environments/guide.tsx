@@ -15,6 +15,8 @@ export type GuideTarget = {
   /** The control plane's public address, or empty until the connect guide has answered or when it has none. */
   hubUrl: string;
   regionUnknown: boolean;
+  /** The link says the environment joined with --local, so nothing in AWS belongs to it. */
+  local: boolean;
   /** True until the connect guide has answered or failed, while region and namespace are still fallbacks. */
   pending: boolean;
   /** Why no commands are shown, when the link carries a name or namespace that is not a DNS label. */
@@ -52,6 +54,7 @@ export function useGuideTarget(): GuideTarget {
     region: guide.data?.clusterRegion?.trim() || "us-west-2",
     hubUrl: guide.data?.hubUrl?.trim() || "",
     regionUnknown: guide.isError,
+    local: params.get("local") === "true",
     pending: guide.isPending,
     problem,
   };
