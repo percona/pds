@@ -735,6 +735,10 @@ in the Secret.
 - name: ENVIRONMENT_NAME
   value: {{ . | quote }}
 {{- end }}
+{{- if .Values.adapter.hub.local }}
+- name: ENVIRONMENT_LOCAL
+  value: "true"
+{{- end }}
 {{- if or .Values.adapter.hub.agentToken .Values.adapter.hub.agentTokenExistingSecret }}
 - name: HUB_AGENT_TOKEN
   valueFrom:

@@ -3120,9 +3120,12 @@ install_platform() {
   # A local join has no S3 bucket and no credentials for one, so it keeps
   # the chart's MinIO. The spoke reports whichever it ends up with on its
   # heartbeat, and the hub writes that name into this cluster's manifests.
-  local storage_values backup_storage
+  # The release also records that the join was local, which is how the console
+  # knows nothing in AWS belongs to it. An update leaves that value alone.
+  local storage_values backup_storage local_join=false
   if [[ "$LOCAL" == 1 ]]; then
     backup_storage="minio"
+    local_join=true
     storage_values="  minio:
     enabled: true
   s3:
@@ -3186,6 +3189,7 @@ adapter:
   hub:
     url: "${HUB_URL}"
     environmentName: "${NAME}"
+    local: ${local_join}
     agentToken: "${TOKEN}"
 openeverest:
   upgrade:

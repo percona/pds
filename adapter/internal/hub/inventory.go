@@ -32,6 +32,10 @@ type Environment struct {
 	// Capacity is the nodes the agent last reported. Nil means it reports none,
 	// as an agent that predates the report does.
 	Capacity *EnvironmentCapacity `json:"capacity,omitempty"`
+	// Local is true once a beat said the environment joined with --local, on a
+	// Kubernetes cluster its owner runs with nothing in AWS. False also covers
+	// an agent that predates the report.
+	Local bool `json:"local,omitempty"`
 }
 
 // Heartbeat is the observed state a spoke agent posts.
@@ -42,6 +46,9 @@ type Heartbeat struct {
 	// A kind spoke has MinIO and an EKS spoke has S3, so the hub cannot
 	// stamp one global name into every environment's Instance manifests.
 	BackupStorage string `json:"backupStorage,omitempty"`
+	// Local says the environment joined with --local, so the join made nothing
+	// in AWS and nothing there is to be deleted for it.
+	Local bool `json:"local,omitempty"`
 	// MonitoringConfig is the MonitoringConfig this spoke has for its local
 	// PMM, or empty when it has none. The hub adds the pmm-client to a new
 	// database only when there is one to report to.
@@ -593,6 +600,7 @@ func (i *Inventory) view(name string, cur registered, now time.Time) Environment
 	c.LastSeen = cur.last.At
 	c.Monitoring = cur.last.MonitoringConfig != ""
 	c.Capacity = cur.last.Capacity
+	c.Local = cur.last.Local
 	if now.Sub(cur.last.At) <= i.staleAfter {
 		c.Status = StatusConnected
 	}
