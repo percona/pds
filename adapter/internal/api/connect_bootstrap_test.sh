@@ -4002,6 +4002,9 @@ FAKE_LOCAL_LB="172.18.0.5" run_local_check check_load_balancer \
   || fail "a working load balancer was refused: $(cat "${WORK}/local-check.out")"
 grep -q "type: LoadBalancer" "${WORK}/lb-service.yaml" \
   || fail "the check did not ask for a load balancer: $(cat "${WORK}/lb-service.yaml")"
+grep -q "aws-load-balancer-scheme: internal" "${WORK}/lb-service.yaml" \
+  && grep -q "loadBalancerSourceRanges" "${WORK}/lb-service.yaml" \
+  || fail "the check asked for a load balancer the internet can reach: $(cat "${WORK}/lb-service.yaml")"
 grep -q "delete service pds-load-balancer-check" "${WORK}/calls" \
   || fail "the check left its Service behind: $(cat "${WORK}/calls")"
 pass "--local accepts a load balancer that gives an address and removes its check"

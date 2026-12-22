@@ -2406,6 +2406,8 @@ remove_load_balancer_check() {
 # LoadBalancer Service no address. Every database gets such a Service and does
 # not reach ready until it has one. The only sure test is to ask for one: the
 # controller can run outside the Kubernetes cluster, where nothing here sees it.
+# It asks for what a private database asks for, so a run pointed at a cloud by
+# mistake never opens an internet-facing one.
 check_load_balancer() {
   local address="" deadline
   echo "checking that a load balancer gets an address"
@@ -2417,8 +2419,12 @@ kind: Service
 metadata:
   name: pds-load-balancer-check
   namespace: default
+  annotations:
+    service.beta.kubernetes.io/aws-load-balancer-internal: "true"
+    service.beta.kubernetes.io/aws-load-balancer-scheme: internal
 spec:
   type: LoadBalancer
+  loadBalancerSourceRanges: ["10.0.0.0/8", "172.16.0.0/12", "192.168.0.0/16"]
   ports:
     - port: 33999
 EOF_LB
