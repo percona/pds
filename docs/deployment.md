@@ -403,13 +403,26 @@ cluster and remove only PDS, with every database and backup, check that kubectl
 points at it (`kubectl config current-context`) and run:
 
 ```bash
-kubectl delete kustomizations.kustomize.toolkit.fluxcd.io instances platform --namespace flux-system --ignore-not-found
-kubectl delete instances.core.openeverest.io --all --namespace pds
-helm uninstall pds --namespace everest-system
+# 1. Databases and backups, while the operators that clean up after them run.
+kubectl delete kustomizations.kustomize.toolkit.fluxcd.io instances platform --namespace flux-system --ignore-not-found &&
+kubectl delete gitrepositories.source.toolkit.fluxcd.io hub --namespace flux-system --ignore-not-found &&
+kubectl delete instances.core.openeverest.io --all --namespace pds &&
+kubectl delete perconaxtradbclusters.pxc.percona.com,perconapgclusters.pgv2.percona.com,perconaservermongodbs.psmdb.percona.com --all --namespace pds &&
+kubectl delete backups.backup.openeverest.io --all --namespace pds &&
+kubectl delete backupstorages.backup.openeverest.io --all --namespace pds
+
+# 2. PDS, once the first block has finished.
+helm uninstall pds --namespace everest-system &&
+kubectl delete validatingwebhookconfigurations percona-xtradbcluster-webhook --ignore-not-found &&
+kubectl delete clusterrolebindings,clusterroles pds-support-agent pds-support-proxy pds-support-read pds-support-admin --ignore-not-found &&
 kubectl delete namespace pds pds-support everest-system flux-system
 ```
 
-Leave out `flux-system` if the cluster used Flux before the join.
+Uninstalling before the first block has finished, or while a backup runs, leaves
+a namespace in Terminating, because the operator that would clear it is gone.
+Leave out `flux-system` if the cluster used Flux before the join. The custom
+resource definitions stay. The environment's Git files stay too, so a later join
+under the same name creates its databases again, empty.
 
 ## Hub on one host
 
