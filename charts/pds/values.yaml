@@ -142,7 +142,7 @@ adapter:
   #
   # Surfaces: databases, clusters, backups, connections, support,
   # chat, assistant, metrics, activity, mcp, slack. Every surface is on
-  # except slack, which stays off until it is set to true here.
+  # except slack, which is named off here and stays off until it is set to true.
   #
   # A name that is not a surface stops the adapter starting rather than being
   # ignored, because a typo here would silently leave a surface on. A flag
@@ -153,6 +153,7 @@ adapter:
   # has.
   features:
     activity: true
+    slack: false
   # -- Agent role: the IAM user this agent makes for the environment's backups.
   # It makes the user and its access key with the credentials of its own
   # role (EKS Pod Identity), and writes the key to the stack.s3.existingSecret

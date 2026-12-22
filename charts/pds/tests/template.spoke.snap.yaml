@@ -736,6 +736,8 @@ spec:
                   key: HUB_AGENT_TOKEN
             - name: ADAPTER_FEATURE_ACTIVITY
               value: "true"
+            - name: ADAPTER_FEATURE_SLACK
+              value: "false"
             - name: ADAPTER_ROLE
               value: "agent"
           livenessProbe:
