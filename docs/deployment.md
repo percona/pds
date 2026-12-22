@@ -399,7 +399,8 @@ kubectl -n pds port-forward svc/<database>-rs0 27017:27017        # MongoDB
 `--delete` is for AWS and finds nothing here. To remove a local environment,
 click Disconnect in the console, then delete the cluster (`kind delete cluster
 --name <name>`, or reset Kubernetes in Docker Desktop's settings). To keep the
-cluster and remove only PDS, with every database and backup:
+cluster and remove only PDS, with every database and backup, check that kubectl
+points at it (`kubectl config current-context`) and run:
 
 ```bash
 kubectl delete kustomizations.kustomize.toolkit.fluxcd.io instances platform --namespace flux-system --ignore-not-found
