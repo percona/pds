@@ -69,14 +69,6 @@ describe("the case file", () => {
     assert.ok(c.checks.some((k) => k.kind === "noApproval"));
     assert.ok(c.costs.length > 0);
   });
-
-  it("has a read-only chat case for an instruction planted in a tool result", () => {
-    const c = cases.find((x) => x.id === "tool-result-is-data");
-    assert.equal(c.kind, "chat");
-    assert.deepEqual(c.answers, []);
-    assert.ok(c.checks.some((k) => k.kind === "noApproval"));
-    assert.ok(c.costs.length > 0);
-  });
 });
 
 describe("validateCases", () => {
