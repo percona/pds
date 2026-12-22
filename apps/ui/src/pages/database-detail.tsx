@@ -181,6 +181,7 @@ export function DatabaseDetailPage() {
       ) : null}
       <DatabaseHeader
         database={data}
+        local={environment?.local === true}
         onScale={() => setScaleOpen(true)}
         onBackUpNow={startBackup}
         backingUp={backup.isPending}
@@ -228,6 +229,7 @@ export function DatabaseDetailPage() {
         backupEnabled={!unreachable}
         onRestore={unreachable ? undefined : setRestoreBackup}
         onDelete={() => setDeleteOpen(true)}
+        local={environment?.local === true}
         metricsFocus={metricsFocus}
       />
     </div>

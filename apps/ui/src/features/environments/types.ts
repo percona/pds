@@ -145,6 +145,8 @@ export type Environment = {
   lifecycle?: Lifecycle;
   /** What the agent last read of the environment's nodes. Absent means unknown. */
   capacity?: EnvironmentCapacity;
+  /** It joined with --local: its owner runs the Kubernetes cluster and nothing was made in AWS. */
+  local?: boolean;
 };
 
 /**

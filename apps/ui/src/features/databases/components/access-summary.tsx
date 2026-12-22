@@ -10,8 +10,16 @@ const toneClass = {
 } as const;
 
 /** Where the database takes connections from, as icon and text. */
-export function AccessSummary({ database, className }: { database: Database; className?: string }) {
-  const summary = accessSummary(database);
+export function AccessSummary({
+  database,
+  local,
+  className,
+}: {
+  database: Database;
+  local?: boolean;
+  className?: string;
+}) {
+  const summary = accessSummary(database, local);
   const Icon =
     summary.visibility === "cluster" ? Server : summary.visibility === "private" ? Lock : Globe;
 

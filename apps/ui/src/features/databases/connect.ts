@@ -106,6 +106,21 @@ export function portForwardCommand(database: Database): string {
 }
 
 /**
+ * The port-forward for a database on a local environment. The host it reports is
+ * the load balancer's, which names no Service, so the Service is the one each
+ * engine's operator puts in front of the database.
+ */
+export function localForwardCommand(database: Database): string {
+  const { connection } = database;
+  if (!connection) {
+    return "";
+  }
+  const suffix = { mysql: "haproxy", postgresql: "pgbouncer", mongodb: "rs0" }[database.engine];
+
+  return `kubectl -n ${quote(database.namespace)} port-forward ${quote(`svc/${database.name}-${suffix}`)} ${quote(`${connection.port}:${connection.port}`)}`;
+}
+
+/**
  * The client command against a running port-forward, which is the form that
  * works from a laptop. The password is asked for rather than passed: on a hub
  * there is none to pass, and step two already printed it.

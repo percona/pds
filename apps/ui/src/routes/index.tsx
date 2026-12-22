@@ -16,6 +16,7 @@ import { CreateDatabasePage } from "@/pages/create-database";
 import { DatabaseDetailPage } from "@/pages/database-detail";
 import { DatabasesPage } from "@/pages/databases";
 import { HomePage } from "@/pages/home";
+import { LocalCleanupPage } from "@/pages/local-cleanup";
 import { NotFoundPage } from "@/pages/not-found";
 import { OpenEverestPage } from "@/pages/openeverest";
 import { UpdateEnvironmentPage } from "@/pages/update-environment";
@@ -102,6 +103,14 @@ export function AppRoutes() {
           element={
             <Surface name="clusters">
               <AwsCleanupPage />
+            </Surface>
+          }
+        />
+        <Route
+          path="environments/:name/local-cleanup"
+          element={
+            <Surface name="clusters">
+              <LocalCleanupPage />
             </Surface>
           }
         />

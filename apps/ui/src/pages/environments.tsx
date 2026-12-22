@@ -14,6 +14,7 @@ import { Skeleton } from "@/components/ui/skeleton";
 import {
   environmentPill,
   lifecycleNotes,
+  LocalBadge,
   useEnvironments,
   type Environment,
 } from "@/features/environments";
@@ -105,7 +106,10 @@ function EnvironmentRow({
         className="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-x-4 gap-y-2 px-5 py-4 hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none sm:grid-cols-[minmax(0,2fr)_9rem_minmax(0,1fr)_minmax(0,1.2fr)_auto]"
       >
         <div className="min-w-0 space-y-1">
-          <p className="truncate font-mono text-sm font-medium">{environment.name}</p>
+          <p className="flex items-center gap-2">
+            <span className="truncate font-mono text-sm font-medium">{environment.name}</span>
+            {environment.local ? <LocalBadge /> : null}
+          </p>
           {environment.team ? <TeamLabel name={environment.team} /> : null}
           {managed ? (
             <p className="text-xs text-muted-foreground">
