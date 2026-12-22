@@ -45,6 +45,9 @@ type environmentResponse struct {
 	// Capacity is the nodes the environment's agent last reported. It is absent
 	// when the agent reports none, which a client reads as unknown.
 	Capacity *hub.EnvironmentCapacity `json:"capacity,omitempty"`
+	// Local is set on an environment that joined with --local, whose Kubernetes
+	// cluster its owner runs and for which nothing was made in AWS.
+	Local bool `json:"local,omitempty"`
 }
 
 // environmentListResponse is what the environments page renders, and nothing more.
@@ -143,6 +146,7 @@ func (s *Server) environmentRows(ctx context.Context) ([]environmentResponse, er
 			Origin:     originConnected,
 			State:      connectedState(item.Status == hub.StatusConnected),
 			Capacity:   item.Capacity,
+			Local:      item.Local,
 		}
 		if !item.LastSeen.IsZero() {
 			seen := item.LastSeen.UTC()

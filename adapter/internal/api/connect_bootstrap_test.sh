@@ -2139,6 +2139,8 @@ grep -q 'everestNamespace: "db-apps"' "${WORK}/plat-local/spoke.yaml" \
 grep -q 'dbNamespace: "db-apps"' "${WORK}/plat-local/spoke.yaml" \
   || fail "install_platform did not set stack.dbNamespace"
 assert_connected_cluster_values "${WORK}/plat-local/spoke.yaml"
+grep -qxF '    local: true' "${WORK}/plat-local/spoke.yaml" \
+  || fail "install_platform --local did not record that the environment is local"
 pass "install_platform --local skips EKS storage and uses the enrolled namespace"
 
 for node_arches in "amd64 amd64" "arm64 amd64" "arm64" ""; do

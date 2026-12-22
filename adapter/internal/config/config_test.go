@@ -103,6 +103,7 @@ func clearEnv(t *testing.T) {
 		"HUB_AGENT_IMAGE",
 		"HUB_CLUSTER_REGION",
 		"ENVIRONMENT_NAME",
+		"ENVIRONMENT_LOCAL",
 		"CLUSTER_NAME",
 		"HUB_AGENT_ENVIRONMENTS",
 		"HUB_AGENT_CLUSTERS", // allow-legacy-name
@@ -577,6 +578,22 @@ func TestLoadAcceptsAgentRole(t *testing.T) {
 	assert.Equal(t, "spoke-a", got.EnvironmentName)
 	assert.True(t, got.HubEnabled())
 	assert.Equal(t, 90*time.Second, got.HeartbeatStale)
+}
+
+func TestLoadReadsWhetherTheEnvironmentIsLocal(t *testing.T) {
+	for raw, want := range map[string]bool{"": false, "false": false, "true": true} {
+		clearEnv(t)
+		t.Setenv("HUB_GIT_DIR", "/tmp/hub-git")
+		t.Setenv("ENVIRONMENT_LOCAL", raw)
+
+		got, err := config.Load()
+		require.NoError(t, err)
+		assert.Equal(t, want, got.EnvironmentLocal, "ENVIRONMENT_LOCAL=%q", raw)
+	}
+
+	t.Setenv("ENVIRONMENT_LOCAL", "laptop")
+	_, err := config.Load()
+	assert.ErrorContains(t, err, "ENVIRONMENT_LOCAL")
 }
 
 func TestLoadHubConnectURLs(t *testing.T) {

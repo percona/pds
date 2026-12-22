@@ -51,6 +51,9 @@ type Options struct {
 	// Storage is the BackupStorage name this environment has registered, so the
 	// hub writes manifests that name an object this spoke actually has.
 	Storage string
+	// Local says the environment joined with --local, so nothing in AWS
+	// belongs to it.
+	Local bool
 	// Engines are the engines this agent serves. The hub creates a database
 	// only for an engine the environment has named.
 	Engines   []string
@@ -633,6 +636,7 @@ func beat(ctx context.Context, opts Options, pending []hub.WorkResult) ([]hub.Wo
 		Environment:       opts.Environment,
 		Namespace:         opts.Namespace,
 		BackupStorage:     opts.Storage,
+		Local:             opts.Local,
 		Engines:           opts.Engines,
 		MonitoringConfig:  reportedMonitoring(ctx, opts, now),
 		Results:           pending,
