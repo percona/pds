@@ -98,8 +98,11 @@ type Config struct {
 	HubAgentImage              string
 	HubClusterRegion           string
 	EnvironmentName            string
-	HeartbeatStale             time.Duration
-	JoinTokenTTL               time.Duration
+	// EnvironmentLocal says the environment joined with --local, on a Kubernetes
+	// cluster its owner runs, so the join made nothing in AWS.
+	EnvironmentLocal bool
+	HeartbeatStale   time.Duration
+	JoinTokenTTL     time.Duration
 
 	EverestURL string
 	PMMURL     string
@@ -694,6 +697,14 @@ func Load() (Config, error) {
 	cfg.InvitationFrom = strings.TrimSpace(lookup("INVITATION_FROM", ""))
 	cfg.FeedbackTo = strings.TrimSpace(lookup("FEEDBACK_TO", "pds@percona.com"))
 	cfg.FeedbackFrom = strings.TrimSpace(lookup("FEEDBACK_FROM", "noreply@percona.com"))
+
+	if raw := strings.TrimSpace(lookup("ENVIRONMENT_LOCAL", "")); raw != "" {
+		local, err := parseFeature(raw)
+		if err != nil {
+			return Config{}, fmt.Errorf("ENVIRONMENT_LOCAL: %w", err)
+		}
+		cfg.EnvironmentLocal = local
+	}
 
 	if raw := strings.TrimSpace(lookup("SIGNUP_ENABLED", "")); raw != "" {
 		on, err := parseFeature(raw)

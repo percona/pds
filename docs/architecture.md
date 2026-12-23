@@ -670,7 +670,14 @@ POST            /v1/clusters/main/namespaces/{ns}/backups
   adapter does not model survive the round trip.
 - Every database gets a `LoadBalancer` Service: internal with private
   address ranges by default, internet facing with an allow list when the
-  customer makes it public. On a cloud that is a billed load balancer.
+  customer makes it public. On a cloud that is a billed load balancer. On a
+  local Kubernetes cluster something has to give it an address, or the database
+  never reaches ready, so a `--local` join checks for that first.
+- An environment that joined with `--local` says so on every heartbeat
+  (`local`), from `adapter.hub.local` on its release, and the environments API
+  answers it. The console uses it to leave out everything that is about AWS. It
+  backs up to the chart's MinIO, and the backup storage each environment reports
+  goes into its own manifests, so it can sit beside environments that use S3.
 - The agent never calls namespace or operator APIs, `kubectl exec`, or the
   database port. Namespaces, StorageClasses and BackupStorage come from the
   chart's install Jobs.
@@ -690,8 +697,8 @@ it (see [Managed environments](#managed-environments)), and it then runs this sa
    Team. The agent token belongs to the environment and its Team, not to the User
    who minted it, so removing that User leaves the environment connected. Names are
    unique per Team, and minting again for a name the Team has reissues it.
-2. **Install.** It creates or reuses an EKS cluster (none with `--local`),
-   installs the chart with `adapter.role=agent` and no UI, then Flux.
+2. **Install.** It creates or reuses an EKS cluster (none with `--local`, which
+   first checks for a default StorageClass and a load balancer), installs the chart with `adapter.role=agent` and no UI, then Flux.
 3. **Heartbeat.** Every 15 seconds the agent posts the Instances and backups it
    reads locally, credentials stripped, with metric readings from its PMM and
    the alerts that PMM's Grafana Alertmanager has firing (see

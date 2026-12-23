@@ -255,6 +255,10 @@ adapter:
     url: ""
     # -- Agent role: the name the hub lists this environment under.
     environmentName: ""
+    # -- Agent role: the environment joined with --local, on a Kubernetes
+    # cluster its owner runs, and nothing was made in AWS for it. The join
+    # script sets it.
+    local: false
     # -- Deprecated: use environmentName. Read for one release, and
     # environmentName wins when both are set.
     clusterName: ""

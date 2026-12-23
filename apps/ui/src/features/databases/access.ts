@@ -138,8 +138,11 @@ export type AccessSummary = {
  * card state it the same way. No allow list from a public database is what an
  * adapter older than allow lists sends, and its load balancer took any address.
  */
-export function accessSummary(database: Database): AccessSummary {
+export function accessSummary(database: Database, local = false): AccessSummary {
   const visibility = visibilityOf(database);
+  if (local) {
+    return { visibility, text: "Local, through a forwarded port", tone: "muted" };
+  }
   if (visibility === "cluster") {
     return { visibility, text: "Inside the Kubernetes cluster only", tone: "muted" };
   }

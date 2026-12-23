@@ -159,6 +159,7 @@ func run() error {
 			Environment: cfg.EnvironmentName,
 			Namespace:   cfg.EverestNamespace,
 			Storage:     cfg.EverestBackupStorage,
+			Local:       cfg.EnvironmentLocal,
 			Engines:     engineIDs(engineRegistry(cfg, everestClient)),
 			Databases:   databases,
 			Logger:      logger,

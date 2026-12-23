@@ -144,7 +144,9 @@ MCP server.
 ## Quick start on local Kubernetes
 
 The lab is a full PDS on one machine: a hub and one connected environment, each
-in its own kind cluster.
+in its own kind cluster. To connect a local cluster to a hub that already runs
+somewhere else, see
+[A local Kubernetes cluster](docs/deployment.md#a-local-kubernetes-cluster).
 
 | Piece | What it is |
 |-------|------------|
@@ -253,7 +255,8 @@ docs/             Architecture, deployment and the compatibility contract
 | Develop the UI or the adapter | Go 1.26.12+, Node.js 22.23.4, 24.22.1 or 26.15.1 or later, Docker |
 | Run the lab on a laptop | See [Quick start on local Kubernetes](#quick-start-on-local-kubernetes) |
 | Install a hub on a cluster | Kubernetes 1.27+ and a default StorageClass |
-| Join an environment | `kubectl` and `helm`, plus `aws` and `eksctl` unless you pass `--local` |
+| Join an environment | `kubectl`, `helm` and `python3`, plus `aws` and `eksctl` unless you pass `--local` |
+| Join a local Kubernetes cluster | A default StorageClass and a load balancer. See [A local Kubernetes cluster](docs/deployment.md#a-local-kubernetes-cluster) |
 
 Every database gets a `LoadBalancer` Service. On a cloud, that is a billed
 load balancer per database.
