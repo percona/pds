@@ -1,6 +1,7 @@
 // Package features resolves which product surfaces this adapter serves.
 //
-// Every surface has a named flag, every flag defaults on except Slack, and resolution runs
+// Every surface has a named flag, every flag defaults on except the surfaces in
+// offByDefault, and resolution runs
 // in process through OpenFeature against an in-memory provider built from
 // configuration. There is no flag server to reach and nothing to poll: the set
 // is fixed for the life of the process, so a flag change is a restart.
@@ -39,9 +40,11 @@ const (
 	Metrics       = "metrics"
 	Activity      = "activity"
 	MCP           = "mcp"
-	// Slack is the connection to a Slack workspace. It is the one surface that
-	// is off until an operator turns it on, because it needs a Slack app this
-	// deployment has to be given.
+	// Sixta is the technical preview of proactive findings from Sixta. It is
+	// off until an operator turns it on.
+	Sixta = "sixta"
+	// Slack is the connection to a Slack workspace. It is off until an operator
+	// turns it on, because it needs a Slack app this deployment has to be given.
 	Slack = "slack"
 )
 
@@ -59,8 +62,18 @@ var names = []string{
 	Metrics,
 	Activity,
 	MCP,
+	Sixta,
 	Slack,
 }
+
+// offByDefault lists the surfaces that stay off until an operator turns them
+// on: a technical preview sends a customer's database metadata to a processor,
+// and Slack needs a Slack app this deployment has to be given, so neither is
+// on by accident.
+var offByDefault = []string{Sixta, Slack}
+
+// defaultsOn is what a name resolves to when nothing says otherwise.
+func defaultsOn(name string) bool { return !slices.Contains(offByDefault, name) }
 
 // AlertAnalysis, Logs, Recommendations, Investigate, PlatformStatus, Alerts and
 // the three model provider flags name flags whose surfaces were deleted. A
@@ -132,6 +145,10 @@ func EnvVar(name string) string {
 
 // Label renders a flag name the way a sentence reads it.
 func Label(name string) string {
+	if name == Sixta {
+		return "Sixta"
+	}
+
 	return strings.ReplaceAll(name, "-", " ")
 }
 
@@ -151,11 +168,8 @@ type Set struct {
 	client *openfeature.Client
 }
 
-// offByDefault lists the surfaces an operator has to ask for.
-var offByDefault = []string{Slack}
-
 // New builds a set from explicit values. A name missing from values keeps its
-// default, which is on except for a surface in offByDefault. An unrecognized name is an error rather than a silent
+// default, which is on except for the surfaces in offByDefault. An unrecognized name is an error rather than a silent
 // no-op, because it is almost always a typo in a chart value.
 func New(values map[string]bool) (*Set, error) {
 	for name := range values {
@@ -166,13 +180,14 @@ func New(values map[string]bool) (*Set, error) {
 
 	flags := make(map[string]memprovider.InMemoryFlag, len(names))
 	for _, name := range names {
-		on := !slices.Contains(offByDefault, name)
+		on := defaultsOn(name)
 		if set, ok := values[name]; ok {
 			on = set
 		}
-		variant := variantOn
-		if !on {
-			variant = variantOff
+
+		variant := variantOff
+		if on {
+			variant = variantOn
 		}
 
 		flags[name] = memprovider.InMemoryFlag{
@@ -194,10 +209,13 @@ func New(values map[string]bool) (*Set, error) {
 
 // Enabled reports whether a surface is on. An unknown name reads as on: the UI
 // and the adapter ship separately, so a name one side has not heard of yet must
-// not hide the surface behind it.
+// not hide the surface behind it. With no set, the deployment never configured
+// flags and behaves as it did before they existed: every surface is on except
+// the Sixta preview, which sends database metadata to a processor and is never
+// on by accident.
 func (s *Set) Enabled(ctx context.Context, name string) bool {
 	if s == nil {
-		return true
+		return name != Sixta
 	}
 
 	return s.client.Boolean(ctx, name, true, openfeature.EvaluationContext{})

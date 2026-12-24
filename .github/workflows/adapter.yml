@@ -48,9 +48,23 @@ jobs:
           --health-interval 5s
           --health-timeout 5s
           --health-retries 10
+      # The Sixta collector's MySQL tests skip without a live server, and a
+      # read-only session nobody has seen refuse a write proves nothing.
+      mysql:
+        image: mysql:8.4
+        env:
+          MYSQL_ROOT_PASSWORD: hub
+        ports:
+          - 3306:3306
+        options: >-
+          --health-cmd "mysqladmin ping -h 127.0.0.1 -phub"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 20
 
     env:
       ADAPTER_TEST_DATABASE_URL: postgres://hub:hub@127.0.0.1:5432/hub?sslmode=disable
+      ADAPTER_TEST_MYSQL_URL: mysql://root:hub@127.0.0.1:3306
 
     steps:
       - uses: actions/checkout@v4

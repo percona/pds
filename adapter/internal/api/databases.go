@@ -253,6 +253,7 @@ func (s *Server) handleCreateDatabase(w http.ResponseWriter, r *http.Request) {
 
 		return
 	}
+	s.sixtaHealth.Expect(r.Context(), instance.ID, service.SixtaHealthCreated)
 
 	RespondWithStatus(w, r, http.StatusCreated, toDatabaseResponse(*instance), nil)
 }
@@ -321,6 +322,7 @@ func (s *Server) handleScaleDatabase(w http.ResponseWriter, r *http.Request) {
 
 		return
 	}
+	s.sixtaHealth.Expect(r.Context(), id, service.SixtaHealthScaled)
 
 	instance, err := s.databases.Get(r.Context(), id)
 	if err != nil {
@@ -482,6 +484,7 @@ func (s *Server) handleRestoreDatabase(w http.ResponseWriter, r *http.Request) {
 
 		return
 	}
+	s.sixtaHealth.Expect(r.Context(), issued.ID, service.SixtaHealthRestored)
 
 	RespondWithStatus(w, r, http.StatusAccepted, restoreAccepted{
 		Status:      "accepted",

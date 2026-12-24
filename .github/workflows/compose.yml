@@ -185,7 +185,8 @@ jobs:
 
       # The expected set is the flags the adapter publishes, with the hub
       # defaults from values.yaml applied. A key the file sets has that
-      # value. A key it does not set stays on. A name the response does not
+      # value. A key it does not set stays on, except sixta, which is off by
+      # default and stays off. A name the response does not
       # include is not served. A false key left in the file does not have to
       # be present. alert-analysis, logs, investigate, recommendations,
       # platform-status and alerts are retired, so any value for one of them
@@ -214,6 +215,7 @@ jobs:
                   | .value as $got
                   | (if $k == "support-access" then false
                      elif ($overrides | has($k)) then $overrides[$k]
+                     elif $k == "sixta" then false
                      else true end) as $want
                   | select($got != $want)
                   | "\($k) is \($got) and the hub file wants \($want)"),

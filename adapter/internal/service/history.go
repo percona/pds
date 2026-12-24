@@ -17,6 +17,10 @@ const (
 	HistoryBackup     = "backup"
 	HistoryRestore    = "restore"
 	HistoryEvent      = "event"
+	// HistorySixta is the line one Sixta read leaves. It is not an action, so
+	// the Activity log, which lists actions, does not carry a line a day for
+	// every database.
+	HistorySixta = "sixta"
 )
 
 // UsageInterval is how often one database keeps a sample. Faster heartbeats
