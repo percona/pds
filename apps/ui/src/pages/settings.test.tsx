@@ -29,12 +29,17 @@ function stubAdapter(
   options: {
     session?: Record<string, unknown>;
     write?: () => Response;
-    ai?: { access: string; passwords: boolean; sqlWrites: boolean };
+    ai?: { access: string; passwords: boolean; sqlWrites: boolean; slackConversations: string };
   } = {},
 ) {
   const calls: Calls = [];
   let session = options.session ?? admin;
-  let ai = options.ai ?? { access: "read", passwords: false, sqlWrites: false };
+  let ai = options.ai ?? {
+    access: "read",
+    passwords: false,
+    sqlWrites: false,
+    slackConversations: "read",
+  };
   vi.stubGlobal(
     "fetch",
     vi.fn((input: RequestInfo | URL, init?: RequestInit) => {
@@ -166,7 +171,11 @@ describe("Settings screen", () => {
     const save = screen.getByRole("button", { name: "Save changes" });
     expect(save).toBeDisabled();
 
+    const slack = screen.getByRole("radiogroup", { name: "Slack conversations" });
+    expect(within(slack).getByRole("radio", { name: /^Read/ })).toBeChecked();
+
     await userEvent.click(within(group).getByRole("radio", { name: /Read and change/ }));
+    await userEvent.click(within(slack).getByRole("radio", { name: /^Off/ }));
     await userEvent.click(passwords);
     await userEvent.click(save);
 
@@ -175,7 +184,7 @@ describe("Settings screen", () => {
         {
           method: "PUT",
           path: "/api/organization/ai",
-          body: { access: "change", passwords: true, sqlWrites: false },
+          body: { access: "change", passwords: true, sqlWrites: false, slackConversations: "off" },
         },
       ]),
     );

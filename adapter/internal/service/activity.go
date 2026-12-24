@@ -93,6 +93,13 @@ const (
 	ActionEnvironmentDefer       = "environment.defer"
 	ActionEnvironmentWindow      = "environment.maintenance-window"
 	ActionCloudConnectionRemove  = "cloud_connection.remove"
+	ActionSlackConnect           = "slack.connect"
+	ActionSlackDisconnect        = "slack.disconnect"
+	ActionSlackChannelMap        = "slack.channel_map"
+	ActionSlackChannelUnmap      = "slack.channel_unmap"
+	ActionSlackBroken            = "slack.broken"
+	ActionSlackLink              = "slack.link"
+	ActionSlackUnlink            = "slack.unlink"
 )
 
 // Resource kinds an event can point at. The detail view follows the pointer

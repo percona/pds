@@ -27,6 +27,7 @@ import (
 	"github.com/percona/pds/adapter/internal/client/mongo"
 	"github.com/percona/pds/adapter/internal/client/pmm"
 	"github.com/percona/pds/adapter/internal/client/ses"
+	slackclient "github.com/percona/pds/adapter/internal/client/slack"
 	"github.com/percona/pds/adapter/internal/client/tailnet"
 	"github.com/percona/pds/adapter/internal/config"
 	"github.com/percona/pds/adapter/internal/engine"
@@ -208,6 +209,12 @@ func run() error {
 		return err
 	}
 
+	slackConnection := newSlackConnection(cfg, db, state, directory, activity, logger)
+	slackPlatform := newSlackPlatform(cfg, slackConnection)
+	slackOutbound := newSlackOutbound(cfg, slackPlatform)
+	startSlackNotifier(ctx, cfg, db, slackConnection, slackOutbound, directory, databases, slackEnabled(flags), logger)
+	oauthService := newOAuthService(cfg, db, identity, directory, directory, activity, chatLinkOption(db, slackOutbound, logger))
+
 	server := api.NewServer(api.Deps{
 		Config:              cfg,
 		Version:             version,
@@ -217,6 +224,8 @@ func run() error {
 		Metrics:             metrics,
 		Support:             support,
 		Connections:         connections,
+		Slack:               slackConnection,
+		SlackInbound:        newSlackInbound(ctx, slackPlatform, slackOutbound, slackConnection, oauthService, chat, db, slackEnabled(flags), logger),
 		CloudConnections:    cloudConnections,
 		ManagedEnvironments: managedEnvironments,
 		Managed:             managedManager,
@@ -230,7 +239,7 @@ func run() error {
 		Store:       readyChecker(storeReadyChecker(db), hubReadyChecker(hydrator)),
 		Identity:    identity,
 		Directory:   directory,
-		OAuth:       newOAuthService(cfg, db, identity, directory, directory, activity),
+		OAuth:       oauthService,
 		MCP:         tools,
 		Invitations: invitations,
 		Feedback:    newFeedbackService(cfg, db, mailer, logger),
@@ -1287,6 +1296,118 @@ func newKubeClient(logger *slog.Logger) *kube.Client {
 	return client
 }
 
+// newVault seals credentials in the adapter database under the Organization of
+// the request's Team.
+func newVault(state *store.Lazy) *service.Vault {
+	return service.NewVault(func(ctx context.Context) service.ConnectionState {
+		team, _ := auth.TeamFromContext(ctx)
+		if resolved := state.For(team).State(); resolved != nil {
+			return resolved
+		}
+
+		return nil
+	})
+}
+
+// newSlackConnection connects an Organization's Slack workspace. Without a
+// database, or without all three of the deployment's Slack app values, it
+// reads as a control plane with no Slack app.
+func newSlackConnection(cfg config.Config, db *store.Starter, state *store.Lazy, directory *service.Directory, activity *service.Activity, logger *slog.Logger) *service.SlackConnection {
+	if db == nil || state == nil || !cfg.SlackConfigured() {
+		return nil
+	}
+
+	options := []service.SlackOption{
+		service.WithSlackRecorder(activity), service.WithSlackLogger(logger), service.WithSlackSessions(store.NewLazyOAuth(db)),
+	}
+	if directory != nil {
+		options = append(options, service.WithSlackTeams(directory))
+	}
+
+	return service.NewSlackConnection(newVault(state), db.Slack(), slackclient.New(slackclient.Options{}), service.SlackOptions{
+		ClientID: cfg.SlackClientID, ClientSecret: cfg.SlackClientSecret, PublicURL: cfg.HubPublicURL,
+		Namespace: cfg.ConnectionsNamespace(),
+	}, options...)
+}
+
+// newSlackPlatform is Slack's side of the chat integration: it checks Slack's
+// signed events, posts the messages the notifier sends and, as the connected
+// workspace's bot, the ones sent to a person. It is nil whenever there is no
+// Slack connection to serve.
+func newSlackPlatform(cfg config.Config, connection *service.SlackConnection) *service.SlackPlatform {
+	if connection == nil {
+		return nil
+	}
+
+	client := slackclient.New(slackclient.Options{})
+
+	return service.NewSlackPlatform(cfg.SlackSigningSecret,
+		service.WithSlackSender(client), service.WithSlackPeople(client, connection))
+}
+
+// newSlackOutbound is the one exit every message to Slack leaves through. It is
+// nil whenever there is no Slack connection to serve.
+func newSlackOutbound(cfg config.Config, platform *service.SlackPlatform) *service.ChatOutbound {
+	if platform == nil {
+		return nil
+	}
+
+	return service.NewChatOutbound(platform, cfg.HubPublicURL)
+}
+
+// chatLinkOption lets people link a chat account when there is a chat platform
+// to link from.
+func chatLinkOption(db *store.Starter, out *service.ChatOutbound, logger *slog.Logger) service.OAuthOption {
+	if db == nil || out == nil {
+		return nil
+	}
+
+	return service.WithOAuthChat(db.Slack(), service.NewChatLinkNotice(out, logger))
+}
+
+// newSlackInbound takes Slack's signed events in, and closes the replies a
+// restart left open. It is nil whenever there is no Slack connection to serve. Events about a person need the authorization
+// server, and are ignored without it.
+func newSlackInbound(
+	ctx context.Context, platform *service.SlackPlatform, out *service.ChatOutbound, connection *service.SlackConnection, oauth *service.OAuth,
+	chat *service.Chat, db *store.Starter, enabled func(context.Context) bool, logger *slog.Logger,
+) *service.ChatInbound {
+	if connection == nil || platform == nil {
+		return nil
+	}
+
+	options := []service.ChatInboundOption{service.WithInboundLogger(logger), service.WithInboundEnabled(enabled)}
+	if oauth != nil {
+		turns := service.NewChatTurns(out, chat, db.Transcripts(), logger)
+		go turns.Recover(ctx)
+		options = append(options, service.WithInboundLinking(service.NewChatLinking(platform, out, oauth, connection, logger, service.WithLinkingTurns(turns))))
+	}
+
+	return service.NewChatInbound(platform, connection, options...)
+}
+
+// slackEnabled reads the Slack flag on every call, so what Slack does follows
+// the flag and not only what was installed while it was on.
+func slackEnabled(flags *features.Set) func(context.Context) bool {
+	return func(ctx context.Context) bool { return flags.Enabled(ctx, features.Slack) }
+}
+
+// startSlackNotifier posts each Team's alerts to its channel for as long as the
+// process runs. It starts nothing without a Slack connection to post through.
+func startSlackNotifier(ctx context.Context, cfg config.Config, db *store.Starter, connection *service.SlackConnection, out *service.ChatOutbound, directory *service.Directory, databases *service.Database, enabled func(context.Context) bool, logger *slog.Logger) {
+	if connection == nil || directory == nil || databases == nil {
+		return
+	}
+
+	notifier := service.NewChatNotifier(service.ChatNotifierDeps{
+		Mappings: db.Slack(), Records: db.Notifications(), Tokens: connection, Teams: directory,
+		Source: service.DatabaseNotifierSource{Databases: databases}, Out: out,
+		PublicURL: cfg.HubPublicURL,
+	}, service.WithNotifierLogger(logger), service.WithNotifierEnabled(enabled))
+
+	go notifier.Run(ctx)
+}
+
 // newConnectionsService stores UI-pasted ServiceNow and Anthropic credentials.
 // A nil store falls back to env for GET and refuses PUT.
 func newConnectionsService(
@@ -1303,14 +1424,7 @@ func newConnectionsService(
 	// With a database the credentials live in rows, sealed. Without one they
 	// stay in the Secrets they have always been in.
 	if state != nil {
-		secrets = service.NewVault(func(ctx context.Context) service.ConnectionState {
-			team, _ := auth.TeamFromContext(ctx)
-			if resolved := state.For(team).State(); resolved != nil {
-				return resolved
-			}
-
-			return nil
-		})
+		secrets = newVault(state)
 	}
 
 	return service.NewConnections(secrets, service.ConnectionsOptions{

@@ -757,6 +757,15 @@ in the Secret.
 - name: HUB_AGENT_ENVIRONMENTS
   value: {{ . | quote }}
 {{- end }}
+{{- with .Values.adapter.slack.existingSecret }}
+{{- range $key := list "SLACK_CLIENT_ID" "SLACK_CLIENT_SECRET" "SLACK_SIGNING_SECRET" }}
+- name: {{ $key }}
+  valueFrom:
+    secretKeyRef:
+      name: {{ $.Values.adapter.slack.existingSecret }}
+      key: {{ $key }}
+{{- end }}
+{{- end }}
 {{- range $surface, $on := .Values.adapter.features }}
 - name: ADAPTER_FEATURE_{{ $surface | upper | replace "-" "_" }}
   value: {{ $on | quote }}

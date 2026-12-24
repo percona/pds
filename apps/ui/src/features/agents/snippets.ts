@@ -1,7 +1,7 @@
 /** The one place the package name lives. The bridge snippet and the login command build from it. */
 export const mcpPackage = "@gas-lab/pds-mcp@next";
 
-/** The address the plugin's Cursor entry is fixed to. */
+/** The public site: the address the plugin's Cursor entry is fixed to, and where public pages live. */
 export const defaultOrigin = "https://pds.percona.com";
 
 export type Access = "read" | "write" | "delete";

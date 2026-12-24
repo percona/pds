@@ -264,7 +264,7 @@ func TestEveryMemberReadsWhatAgentsMayDoAndOnlyAnAdminChangesIt(t *testing.T) {
 
 	start := f.call(t, bob, http.MethodGet, "/api/organization/ai", "")
 	require.Equal(t, http.StatusOK, start.Code, "body: %s", start.Body.String())
-	assert.Equal(t, map[string]any{"access": "read", "passwords": false, "sqlWrites": false}, decodeBody(t, start),
+	assert.Equal(t, map[string]any{"access": "read", "passwords": false, "sqlWrites": false, "slackConversations": "read"}, decodeBody(t, start),
 		"a new Organization starts at read with both switches off")
 
 	refused := f.call(t, bob, http.MethodPut, "/api/organization/ai", `{"access":"change","passwords":true,"sqlWrites":true}`)
@@ -273,11 +273,32 @@ func TestEveryMemberReadsWhatAgentsMayDoAndOnlyAnAdminChangesIt(t *testing.T) {
 
 	set := f.call(t, f.admin, http.MethodPut, "/api/organization/ai", `{"access":"change","passwords":true,"sqlWrites":false}`)
 	require.Equal(t, http.StatusOK, set.Code, "body: %s", set.Body.String())
-	want := map[string]any{"access": "change", "passwords": true, "sqlWrites": false}
+	want := map[string]any{"access": "change", "passwords": true, "sqlWrites": false, "slackConversations": "read"}
 	assert.Equal(t, want, decodeBody(t, set))
 	assert.Equal(t, want, decodeBody(t, f.call(t, bob, http.MethodGet, "/api/organization/ai", "")), "the member sees the change")
 	assert.Equal(t, []string{"organization.ai:succeeded"}, f.events.actions())
-	assert.Equal(t, "change, passwords on, SQL writes off", f.events.targets()[0], "the switches are recorded too")
+	assert.Equal(t, "change, passwords on, SQL writes off, Slack conversations read", f.events.targets()[0], "the switches are recorded too")
+}
+
+func TestSlackConversationsIsSetByAnAdminAndKeptWhenTheRequestLeavesItOut(t *testing.T) {
+	f := newDirectoryFixture(t)
+	f.addUser(t, "auth0|bob", store.RoleUser)
+	bob := f.signInAs(t, "auth0|bob")
+
+	refused := f.call(t, bob, http.MethodPut, "/api/organization/ai", `{"access":"read","slackConversations":"off"}`)
+	assert.Equal(t, http.StatusForbidden, refused.Code)
+
+	set := f.call(t, f.admin, http.MethodPut, "/api/organization/ai", `{"access":"read","slackConversations":"off"}`)
+	require.Equal(t, http.StatusOK, set.Code, "body: %s", set.Body.String())
+	assert.Equal(t, "off", decodeBody(t, set)["slackConversations"])
+
+	kept := f.call(t, f.admin, http.MethodPut, "/api/organization/ai", `{"access":"change"}`)
+	require.Equal(t, http.StatusOK, kept.Code, "body: %s", kept.Body.String())
+	assert.Equal(t, "off", decodeBody(t, kept)["slackConversations"], "a request without it leaves it alone")
+
+	bad := f.call(t, f.admin, http.MethodPut, "/api/organization/ai", `{"access":"read","slackConversations":"write"}`)
+	assert.Equal(t, http.StatusBadRequest, bad.Code)
+	assert.Contains(t, bad.Body.String(), "Choose off, read, or change for Slack conversations.")
 }
 
 func TestAnUnknownAccessTierIsRefusedWithASentence(t *testing.T) {

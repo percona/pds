@@ -51,6 +51,8 @@ const (
 	chatToolNoAsk    = "This change needs the person's approval, and there is no way to ask them in this request. Nothing was changed."
 	chatToolBadInput = "The arguments are not valid: each name may appear once, spelled exactly. Nothing was changed."
 
+	chatToolNoDeleteHere = "Deleting a database is not available in Slack. Nothing was changed. Tell the person to delete it in the PDS console."
+
 	chatApprovalExpired   = "The approval expired before you answered, so nothing changed. Ask again if you still want it."
 	chatApprovalCancelled = "The approval was cancelled because you left the chat, so nothing changed. Ask again if you still want it."
 )
@@ -71,9 +73,12 @@ type ChatApproval struct {
 	Database string `json:"database,omitempty"`
 	// Destructive is a call that cannot be undone. Approving it takes the
 	// database's name.
-	Destructive bool           `json:"destructive"`
-	Lines       []ApprovalLine `json:"lines"`
-	ExpiresAt   time.Time      `json:"expiresAt"`
+	Destructive bool `json:"destructive"`
+	// OpenToInternet is a call the person chose to open to every address. Only
+	// the Slack card reads it, so it is not part of the console's event.
+	OpenToInternet bool           `json:"-"`
+	Lines          []ApprovalLine `json:"lines"`
+	ExpiresAt      time.Time      `json:"expiresAt"`
 }
 
 // ChatApprovalEnd is how an approval ended, for the stream to tell the card.
@@ -164,6 +169,8 @@ type approval struct {
 	// ended is set when the turn should stop rather than go on: the approval
 	// expired, or the person left.
 	ended string
+	// database is the name of the database the call is about, when it names one.
+	database string
 }
 
 // changeTool is what the Chat knows of a tool above the read tier.
@@ -178,6 +185,7 @@ type changeTool struct {
 func (c *Chat) approverFor(ctx context.Context, req ChatRequest, budget *turnBudget, gone <-chan struct{}) approver {
 	scope, _ := auth.ScopeFromContext(ctx)
 	subject, _ := auth.SubjectFromContext(ctx)
+	onSlack := auth.ClientFromContext(ctx).Kind == auth.ClientSlack
 	gate := make(chan struct{}, 1)
 	var endedBy atomic.Value
 	ended := func() string {
@@ -189,6 +197,13 @@ func (c *Chat) approverFor(ctx context.Context, req ChatRequest, budget *turnBud
 	return func(ctx context.Context, block claude.ContentBlock, tool changeTool) approval {
 		if req.Approval == nil {
 			return approval{refusal: chatToolNoAsk}
+		}
+		if tool.destructive && onSlack {
+			if req.DeleteRefused != nil {
+				req.DeleteRefused()
+			}
+
+			return approval{refusal: chatToolNoDeleteHere}
 		}
 		var arguments map[string]any
 		if len(block.Input) > 0 && string(block.Input) != "null" {
@@ -207,6 +222,7 @@ func (c *Chat) approverFor(ctx context.Context, req ChatRequest, budget *turnBud
 		if card.Title == "" {
 			card.Title = block.Name
 		}
+		card.OpenToInternet = arguments["acknowledgeOpenToInternet"] == true
 		typed := ""
 		if id, ok := arguments["id"].(string); ok {
 			card.Database = databaseNameOf(id)
@@ -297,7 +313,7 @@ func (c *Chat) approverFor(ctx context.Context, req ChatRequest, budget *turnBud
 		settle(OutcomeApproved)
 
 		if !tool.destructive {
-			return approval{input: block.Input}
+			return approval{input: block.Input, database: card.Database}
 		}
 		// The name the person typed is the confirmation. Whatever the model
 		// put in confirm is not.
@@ -307,7 +323,7 @@ func (c *Chat) approverFor(ctx context.Context, req ChatRequest, budget *turnBud
 			return approval{refusal: chatToolFailed}
 		}
 
-		return approval{input: input}
+		return approval{input: input, database: card.Database}
 	}
 }
 

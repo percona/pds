@@ -1801,3 +1801,40 @@ func TestLoadRefusesABackupKeySettingThatIsUnusableOrMissing(t *testing.T) {
 		assert.Contains(t, err.Error(), name)
 	}
 }
+
+func TestLoadReadsTheSlackApp(t *testing.T) {
+	clearEnv(t)
+
+	unset, err := config.Load()
+	require.NoError(t, err)
+	assert.False(t, unset.SlackConfigured())
+	assert.False(t, unset.Features[features.Slack])
+
+	t.Setenv("SLACK_CLIENT_ID", "111.222")
+	t.Setenv("SLACK_CLIENT_SECRET", "client-secret")
+	t.Setenv("SLACK_SIGNING_SECRET", "signing-secret")
+
+	got, err := config.Load()
+	require.NoError(t, err)
+	assert.Equal(t, "111.222", got.SlackClientID)
+	assert.Equal(t, "client-secret", got.SlackClientSecret)
+	assert.Equal(t, "signing-secret", got.SlackSigningSecret)
+	assert.True(t, got.SlackConfigured())
+}
+
+func TestSlackIsNotConfiguredWithoutAllThreeValues(t *testing.T) {
+	assert.False(t, config.Config{SlackClientID: "id", SlackClientSecret: "secret"}.SlackConfigured())
+	assert.False(t, config.Config{SlackClientID: "id", SlackSigningSecret: "signing"}.SlackConfigured())
+	assert.False(t, config.Config{SlackClientSecret: "secret", SlackSigningSecret: "signing"}.SlackConfigured())
+}
+
+func TestStartupLogNeverCarriesTheSlackSecrets(t *testing.T) {
+	cfg := config.Config{SlackClientID: "111.222", SlackClientSecret: "client-secret", SlackSigningSecret: "signing-secret"}
+
+	rendered := cfg.String()
+	for _, attr := range cfg.LogAttrs() {
+		rendered += attr.Value.String()
+	}
+	assert.NotContains(t, rendered, "client-secret")
+	assert.NotContains(t, rendered, "signing-secret")
+}

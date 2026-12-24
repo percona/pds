@@ -8,6 +8,12 @@ describe("agentSignInReturn", () => {
     expect(agentSignInReturn(path)).toBe(path);
   });
 
+  it("follows a Slack link too", () => {
+    const path = "/oauth/chat-link?request=Abc_123-x";
+
+    expect(agentSignInReturn(path)).toBe(path);
+  });
+
   it.each([
     ["nothing", null],
     ["an empty value", ""],

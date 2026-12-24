@@ -62,22 +62,43 @@ type chatTools struct {
 	// approve asks the person. A turn that cannot ask has none, and its
 	// changes are refused.
 	approve approver
+	// noChanges, when set, is the sentence every change is refused with, and
+	// refused hears each refusal.
+	noChanges string
+	refused   func()
+	// heard, when set, is told the text of every call that succeeded.
+	heard func(tool, result string)
 	// slots bounds the calls being made at once.
 	slots chan struct{}
 	// ended is how the turn was cut short by an approval that expired or was
 	// abandoned, or empty.
 	ended atomic.Value
+	// changeCtx is the context a change runs on once the person approved it. It
+	// is not cancelled by a stop: a change that was submitted keeps running.
+	changeCtx context.Context
+	// submitted is set when a change call has been made.
+	submitted atomic.Bool
+	// started is the last change that was submitted, a startedChange.
+	started atomic.Value
 }
+
+// startedChange is a change call that was made: its tool and the database it
+// named, if any.
+type startedChange struct{ tool, database string }
 
 // connectTools opens the turn's session. The caller is the person who asked,
 // so every call is scoped and recorded as theirs, and the provider is the
 // agent that made it. The tools and instructions are the registry's for the
 // Chat's tier, the same on every turn.
-func (c *Chat) connectTools(ctx context.Context, provider string) (*chatTools, error) {
+func (c *Chat) connectTools(ctx context.Context, provider string, cap auth.Access) (*chatTools, error) {
 	if c.tools == nil {
 		return &chatTools{}, nil
 	}
-	session, err := c.tools.Connect(ctx, chatCaller(ctx, provider, c.access(ctx)))
+	access := c.access(ctx)
+	if cap != "" {
+		access = auth.Lowest(access, cap)
+	}
+	session, err := c.tools.Connect(ctx, chatCaller(ctx, provider, access))
 	if err != nil {
 		return nil, err
 	}
@@ -125,8 +146,12 @@ func toolDefs(ctx context.Context, session *mcp.Session) ([]claude.Tool, map[str
 func chatCaller(ctx context.Context, provider string, access auth.Access) auth.Caller {
 	scope, _ := auth.ScopeFromContext(ctx)
 	subject, _ := auth.SubjectFromContext(ctx)
+	kind := auth.ClientChat
+	if auth.ClientFromContext(ctx).Kind == auth.ClientSlack {
+		kind = auth.ClientSlack
+	}
 	caller := auth.Caller{
-		Identity: auth.Identity{Subject: subject, Scope: scope, Client: auth.Client{Kind: auth.ClientChat}},
+		Identity: auth.Identity{Subject: subject, Scope: scope, Client: auth.Client{Kind: kind}},
 		Access:   access,
 	}
 	if agent := chatAgent(provider); auth.ValidAgent(agent) {
@@ -220,6 +245,15 @@ func (t *chatTools) call(ctx context.Context, block claude.ContentBlock) claude.
 		return result
 	}
 
+	if _, asks := t.changes[block.Name]; asks && t.noChanges != "" {
+		if t.refused != nil {
+			t.refused()
+		}
+		result.Content, result.IsError = t.noChanges, true
+
+		return result
+	}
+	var started startedChange
 	if change, asks := t.changes[block.Name]; asks {
 		asked := approval{refusal: chatToolNoAsk}
 		if t.approve != nil {
@@ -234,6 +268,7 @@ func (t *chatTools) call(ctx context.Context, block claude.ContentBlock) claude.
 			return result
 		}
 		block.Input = asked.input
+		started = startedChange{tool: block.Name, database: asked.database}
 	}
 
 	select {
@@ -244,7 +279,13 @@ func (t *chatTools) call(ctx context.Context, block claude.ContentBlock) claude.
 
 		return result
 	}
-	answer, err := t.session.CallTool(ctx, &sdk.CallToolParams{Name: block.Name, Arguments: block.Input})
+	callCtx := ctx
+	if _, changes := t.changes[block.Name]; changes && t.changeCtx != nil {
+		callCtx = t.changeCtx
+		t.submitted.Store(true)
+		t.started.Store(started)
+	}
+	answer, err := t.session.CallTool(callCtx, &sdk.CallToolParams{Name: block.Name, Arguments: block.Input})
 	if err != nil {
 		log.FromContext(ctx).WarnContext(ctx, "a chat tool call was not made",
 			slog.String("tool", block.Name),
@@ -256,7 +297,11 @@ func (t *chatTools) call(ctx context.Context, block claude.ContentBlock) claude.
 
 		return result
 	}
-	result.Content, result.IsError = clipToolResult(redactCredentials(resultText(answer))), answer.IsError
+	text := redactCredentials(resultText(answer))
+	if t.heard != nil && !answer.IsError {
+		t.heard(block.Name, text)
+	}
+	result.Content, result.IsError = clipToolResult(text), answer.IsError
 
 	return result
 }

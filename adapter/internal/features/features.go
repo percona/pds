@@ -1,6 +1,6 @@
 // Package features resolves which product surfaces this adapter serves.
 //
-// Every surface has a named flag, every flag defaults on, and resolution runs
+// Every surface has a named flag, every flag defaults on except Slack, and resolution runs
 // in process through OpenFeature against an in-memory provider built from
 // configuration. There is no flag server to reach and nothing to poll: the set
 // is fixed for the life of the process, so a flag change is a restart.
@@ -39,6 +39,10 @@ const (
 	Metrics       = "metrics"
 	Activity      = "activity"
 	MCP           = "mcp"
+	// Slack is the connection to a Slack workspace. It is the one surface that
+	// is off until an operator turns it on, because it needs a Slack app this
+	// deployment has to be given.
+	Slack = "slack"
 )
 
 // names is the published order: the core paths first, then the surfaces built
@@ -55,6 +59,7 @@ var names = []string{
 	Metrics,
 	Activity,
 	MCP,
+	Slack,
 }
 
 // AlertAnalysis, Logs, Recommendations, Investigate, PlatformStatus, Alerts and
@@ -146,8 +151,11 @@ type Set struct {
 	client *openfeature.Client
 }
 
+// offByDefault lists the surfaces an operator has to ask for.
+var offByDefault = []string{Slack}
+
 // New builds a set from explicit values. A name missing from values keeps its
-// default, which is on. An unrecognized name is an error rather than a silent
+// default, which is on except for a surface in offByDefault. An unrecognized name is an error rather than a silent
 // no-op, because it is almost always a typo in a chart value.
 func New(values map[string]bool) (*Set, error) {
 	for name := range values {
@@ -158,8 +166,12 @@ func New(values map[string]bool) (*Set, error) {
 
 	flags := make(map[string]memprovider.InMemoryFlag, len(names))
 	for _, name := range names {
+		on := !slices.Contains(offByDefault, name)
+		if set, ok := values[name]; ok {
+			on = set
+		}
 		variant := variantOn
-		if on, ok := values[name]; ok && !on {
+		if !on {
 			variant = variantOff
 		}
 

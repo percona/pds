@@ -38,6 +38,9 @@ type aiSettings struct {
 	Access    string `json:"access"`
 	Passwords bool   `json:"passwords"`
 	SQLWrites bool   `json:"sqlWrites"`
+	// SlackConversations is off, read or change. A request that leaves it out
+	// keeps the current value.
+	SlackConversations string `json:"slackConversations"`
 }
 
 // memberRequest changes a User. A field left out is left alone.
@@ -99,7 +102,7 @@ func (s *Server) handleGetAI(w http.ResponseWriter, r *http.Request) {
 
 		return
 	}
-	Respond(w, r, aiSettings{Access: settings.Access, Passwords: settings.Passwords, SQLWrites: settings.SQLWrites}, nil)
+	Respond(w, r, aiSettings{Access: settings.Access, Passwords: settings.Passwords, SQLWrites: settings.SQLWrites, SlackConversations: settings.SlackConversations}, nil)
 }
 
 func (s *Server) handleSetAI(w http.ResponseWriter, r *http.Request) {
@@ -115,13 +118,21 @@ func (s *Server) handleSetAI(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	err := s.directory.SetAI(r.Context(), org, store.AISettings{Access: req.Access, Passwords: req.Passwords, SQLWrites: req.SQLWrites})
+	err := s.directory.SetAI(r.Context(), org, store.AISettings{
+		Access: req.Access, Passwords: req.Passwords, SQLWrites: req.SQLWrites, SlackConversations: req.SlackConversations,
+	})
 	if err != nil {
 		Respond(w, r, nil, directoryError(err))
 
 		return
 	}
-	Respond(w, r, req, nil)
+	saved, err := s.directory.AI(r.Context(), org)
+	if err != nil {
+		Respond(w, r, nil, directoryError(err))
+
+		return
+	}
+	Respond(w, r, aiSettings{Access: saved.Access, Passwords: saved.Passwords, SQLWrites: saved.SQLWrites, SlackConversations: saved.SlackConversations}, nil)
 }
 
 func (s *Server) handleListTeams(w http.ResponseWriter, r *http.Request) {
@@ -260,6 +271,8 @@ func directoryError(err error) error {
 		return Validation("The name all is reserved for viewing every team. Choose another name.")
 	case errors.Is(err, service.ErrAIAccess):
 		return Validation("Choose read, change, or change and delete.")
+	case errors.Is(err, service.ErrSlackConversations):
+		return Validation("Choose off, read, or change for Slack conversations.")
 	case errors.Is(err, service.ErrOrganizationName):
 		return Validation("Give the organization a name of up to 200 characters.")
 	case errors.Is(err, store.ErrOrganizationUnknown):

@@ -230,9 +230,10 @@ verified with the reason. A docs-only or UI-only change does not need it.
 
 #### Evaluate the AI tools before a release
 
-Before releasing the MCP server (`mcp-v` tag) or the `pds` plugin, or after a change to the registry's
-tool descriptions, instructions or prompts, or to the Chat's tools or approvals, run the manual
-evaluation against a lab or test control plane. No test runs a real model, and this does. It is
+Before releasing the MCP server (`mcp-v` tag) or the `pds` plugin, before the Slack beta opens, or
+after a change to the registry's tool descriptions, instructions or prompts, to the Chat's tools or
+approvals, or to the Slack platform, the turn runner or the notifier, run the manual evaluation
+against a lab or test control plane. No test runs a real model, and this does. It is
 not part of CI, it costs model usage, and some of its cases change data on that control plane:
 
 ```bash
@@ -243,6 +244,16 @@ PDS_REAL_USERNAME=<admin> PDS_REAL_PASSWORD=<password> \
 It asks before each case, cleans up what it changed and reports what it could not. Paste its report into the
 release pull request, and do the manual checks it lists. `--list` prints every case and what it
 costs without running anything. See [apps/mcp/AGENTS.md](apps/mcp/AGENTS.md#evaluating-the-ai-tools).
+
+For Slack, the evaluation also runs in a Percona-owned Slack sandbox connected to the lab through a
+development Slack app, set up the way a self-hosted control plane is
+([docs/deployment.md](docs/deployment.md#slack)) with its secrets from the runner's environment. The
+Percona-hosted production Slack app is never used for testing. The sandbox run checks the Free plan
+workspace (whether it gets the agent experience) and whether `chat.stopStream` accepts blocks after a
+streamed answer, and runs nine cases: link an account; a health and a metrics answer; streaming and
+the status line; approve and reject from a card; stop during a turn; the Read setting refusing a
+change; a reply in a thread whose transcript expired; an alert firing, resolving and grouping in a
+channel; and the Free plan check. The release pull request carries the results.
 
 All but `naming` and `pr` are path filtered, so a docs-only PR shows those
 two. The `main` ruleset blocks deleting the branch and force-pushing to it, and

@@ -11,6 +11,7 @@ import (
 	"time"
 	"unicode/utf8"
 
+	"github.com/percona/pds/adapter/internal/auth"
 	"github.com/percona/pds/adapter/internal/client/claude"
 	"github.com/percona/pds/adapter/internal/engine"
 	"github.com/percona/pds/adapter/internal/log"
@@ -68,6 +69,10 @@ type ChatRequest struct {
 	// answer is replaced by a sentence. It is called from the goroutine running
 	// Reply, never concurrently.
 	Text func(string)
+	// ToolResult, when set, hears the text of each tool call that succeeded, by
+	// tool name, with credentials redacted and before it is cut for the model.
+	// It can be called from several goroutines at once.
+	ToolResult func(tool, result string)
 	// Started, when set, hears the conversation id once the message is saved
 	// and before the model is asked, so a caller whose turn then fails still
 	// knows which conversation holds the message.
@@ -77,8 +82,30 @@ type ChatRequest struct {
 	// person answers it through Decide. Without it no change is made. It is
 	// called from the goroutine running Reply, never concurrently.
 	Approval func(ChatApproval)
+	// Access, when set, is the most the turn's tools may do. The turn serves
+	// the lowest of it and what the Organization and the person's role allow.
+	Access auth.Access
+	// NoChanges, when set, refuses every change the model asks for with this
+	// sentence instead of putting it to the person, and Refused hears that it
+	// did. The model reads the sentence as the tool's result.
+	NoChanges string
+	Refused   func()
+	// DeleteRefused hears that the model asked for a delete the turn does not
+	// allow, so the person can be told without relying on what the model writes.
+	DeleteRefused func()
 	// Settled hears how each approval ended, so the card can say so.
 	Settled func(ChatApprovalEnd)
+	// Stop, when set, ends the turn once it is closed: the model call and any
+	// tool call still running are cancelled, a pending approval ends as
+	// cancelled, and the reply is the text written so far. A change that was
+	// already submitted is not cancelled: the turn waits for it and the reply
+	// says it started. Unlike the caller's context, which the turn outlives.
+	Stop <-chan struct{}
+	// Transcript, when not nil, is the thread the message continues, taken from
+	// the caller rather than the store, oldest first. The turn then reads and
+	// writes no conversation: the reply carries the new messages instead, and
+	// only the Anthropic provider can run one.
+	Transcript []ChatMessage
 }
 
 // ChatProgress is one step of a turn that is still running.
@@ -101,6 +128,18 @@ type ChatReply struct {
 	ConversationID string       `json:"conversationId"`
 	Text           string       `json:"text"`
 	Actions        []ChatAction `json:"actions"`
+	// Messages is the question and the answer, set only for a turn that was
+	// given a Transcript, since nothing was saved for it.
+	Messages []ChatMessage `json:"-"`
+	// Stopped is set when the turn was ended by the request's Stop.
+	Stopped bool `json:"-"`
+	// ChangeStarted is set when a stopped turn had already submitted a change,
+	// which keeps running.
+	ChangeStarted bool `json:"-"`
+	// ChangeTool and ChangeDatabase say which change that was, and on which
+	// database when the call named one.
+	ChangeTool     string `json:"-"`
+	ChangeDatabase string `json:"-"`
 }
 
 // chatDatabases is what the Chat reads itself: the list it gives Cursor with
@@ -177,9 +216,10 @@ func (c *Chat) Reply(ctx context.Context, req ChatRequest) (*ChatReply, error) {
 	if c == nil {
 		return nil, ErrAssistantUnavailable
 	}
-	gone := ctx.Done()
+	callerGone := ctx.Done()
 	ctx, budget := newTurnBudget(context.WithoutCancel(ctx), chatBudget, c.timer, c.now)
 	defer budget.end()
+	gone := anyDone(ctx, callerGone, req.Stop)
 
 	reply, err := c.reply(ctx, req, budget, gone)
 	if err != nil && budget.exhausted() {
@@ -194,12 +234,14 @@ func (c *Chat) Reply(ctx context.Context, req ChatRequest) (*ChatReply, error) {
 
 // reply is Reply's turn, run on the budget's context.
 func (c *Chat) reply(ctx context.Context, req ChatRequest, budget *turnBudget, gone <-chan struct{}) (*ChatReply, error) {
-
 	if err := validateChatRequest(req); err != nil {
 		return nil, err
 	}
 	req.Provider = strings.TrimSpace(req.Provider)
 	req.Model = currentModel(req.Provider, req.Model)
+	if req.Transcript != nil {
+		return c.replyOnTranscript(ctx, req, budget, gone)
+	}
 	chats, err := c.chatStore(ctx)
 	if err != nil {
 		return nil, err
@@ -326,8 +368,129 @@ func (c *Chat) reply(ctx context.Context, req ChatRequest, budget *turnBudget, g
 	return reply, nil
 }
 
+// replyOnTranscript answers a message on a thread the caller holds. Nothing is
+// saved: the new messages go back in the reply.
+func (c *Chat) replyOnTranscript(ctx context.Context, req ChatRequest, budget *turnBudget, gone <-chan struct{}) (*ChatReply, error) {
+	completer, err := c.completerFor(ctx, req.Provider, req.Model, "")
+	if err != nil {
+		return nil, err
+	}
+	// A thread the caller holds keeps no Cursor agent: the agent this turn
+	// created goes when the turn ends, however it ends.
+	if agent, ok := completer.(CursorAgent); ok {
+		defer func() {
+			ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), cursorAgentBudget)
+			defer cancel()
+			c.deleteAgent(ctx, agent.AgentID())
+		}()
+	}
+	question := ChatMessage{Role: "user", Content: Sanitize(strings.TrimSpace(req.Message))}
+	thread := append(slices.Clone(req.Transcript), question)
+	if len(thread) > maxChatMessages {
+		thread = thread[len(thread)-maxChatMessages:]
+	}
+	// The model's first message has to be the person's.
+	for thread[0].Role != "user" {
+		thread = thread[1:]
+	}
+
+	reply, err := c.answer(ctx, req, completer, thread, budget, gone)
+	if err != nil {
+		return nil, err
+	}
+	reply.Messages = []ChatMessage{question, {Role: "assistant", Content: reply.Text}}
+
+	return reply, nil
+}
+
+// Provider is who answers a turn a caller holds the thread of, and the model it
+// runs on. Anthropic is preferred because it streams; an Organization with only
+// a Cursor key is answered by Cursor, on the model the console starts a chat
+// on. It is ErrAssistantUnavailable when the Organization has neither, so a
+// caller that must not start a turn it cannot answer asks first.
+func (c *Chat) Provider(ctx context.Context) (string, string, error) {
+	if c == nil {
+		return "", "", ErrAssistantUnavailable
+	}
+	_, err := c.completerFor(ctx, ProviderAnthropic, claude.DefaultModel, "")
+	if err == nil {
+		return ProviderAnthropic, claude.DefaultModel, nil
+	}
+	if !errors.Is(err, ErrAssistantUnavailable) {
+		return "", "", err
+	}
+
+	if c.connections == nil {
+		return "", "", ErrAssistantUnavailable
+	}
+	models, err := c.connections.listCursorModels(ctx, c.connections.transport)
+	switch {
+	case errors.Is(err, ErrCursorUnavailable):
+		return "", "", ErrAssistantUnavailable
+	case err != nil:
+		return "", "", err
+	}
+	model, ok := startModel(models)
+	if !ok {
+		return "", "", ErrAssistantUnavailable
+	}
+
+	return ProviderCursor, model, nil
+}
+
+// startModel is the model a new chat starts on: the one marked default, or the
+// first listed.
+func startModel(models []Model) (string, bool) {
+	for _, model := range models {
+		if model.Default {
+			return model.ID, true
+		}
+	}
+	if len(models) == 0 {
+		return "", false
+	}
+
+	return models[0].ID, true
+}
+
+// anyDone returns a channel that closes when either channel does, and stops
+// watching when ctx ends. A nil channel never fires.
+func anyDone(ctx context.Context, first, second <-chan struct{}) <-chan struct{} {
+	merged := make(chan struct{})
+	go func() {
+		select {
+		case <-first:
+		case <-second:
+		case <-ctx.Done():
+			return
+		}
+		close(merged)
+	}()
+
+	return merged
+}
+
 // answer runs the tool loop over a thread and returns the model's reply.
 func (c *Chat) answer(ctx context.Context, req ChatRequest, completer claude.Completer, thread []ChatMessage, budget *turnBudget, gone <-chan struct{}) (*ChatReply, error) {
+	// A stop cancels what the model and the reads are doing. ctx stays whole for
+	// a change that was already submitted.
+	turn, cancelTurn := context.WithCancel(ctx)
+	defer cancelTurn()
+	go func() {
+		select {
+		case <-req.Stop:
+			cancelTurn()
+		case <-turn.Done():
+		}
+	}()
+	stopped := func() bool {
+		select {
+		case <-req.Stop:
+			return true
+		default:
+			return false
+		}
+	}
 	report := func(label string) {
 		if req.Progress != nil {
 			req.Progress(ChatProgress{Label: label})
@@ -335,12 +498,15 @@ func (c *Chat) answer(ctx context.Context, req ChatRequest, completer claude.Com
 	}
 	report("Thinking")
 
-	tools, err := c.connectTools(ctx, strings.TrimSpace(req.Provider))
+	tools, err := c.connectTools(ctx, strings.TrimSpace(req.Provider), req.Access)
 	if err != nil {
 		return nil, fmt.Errorf("connect the Chat's tools: %w", err)
 	}
 	defer tools.close(ctx)
 	tools.approve = c.approverFor(ctx, req, budget, gone)
+	tools.noChanges, tools.refused = req.NoChanges, req.Refused
+	tools.heard = req.ToolResult
+	tools.changeCtx = ctx
 
 	messages := chatMessagesToClaude(thread)
 	// Cursor does not stream and keeps the JSON reply and the tool protocol it
@@ -379,8 +545,12 @@ func (c *Chat) answer(ctx context.Context, req ChatRequest, completer claude.Com
 			call.OnText = stream.write
 		}
 
-		resp, err := completer.Complete(ctx, call)
+		resp, err := completer.Complete(turn, call)
 		if err != nil {
+			if stopped() {
+				return stoppedReply(stream, tools), nil
+			}
+
 			return nil, err
 		}
 		log.FromContext(ctx).DebugContext(ctx, "chat model call",
@@ -428,7 +598,10 @@ func (c *Chat) answer(ctx context.Context, req ChatRequest, completer claude.Com
 				report(chatToolLabel(block.Name))
 			}
 		}
-		messages = append(messages, claude.Message{Role: "user", Content: tools.run(ctx, calls)})
+		messages = append(messages, claude.Message{Role: "user", Content: tools.run(turn, calls)})
+		if stopped() {
+			return stoppedReply(stream, tools), nil
+		}
 		if outcome := tools.endedBy(); outcome != "" {
 			// Nobody is there to read another answer, and the model has nothing
 			// to add to nothing having changed.
@@ -443,6 +616,19 @@ func (c *Chat) answer(ctx context.Context, req ChatRequest, completer claude.Com
 			Kind:  skills.ActionSupport,
 		}},
 	}, nil
+}
+
+// stoppedReply is a turn that was stopped: the text released so far, which is
+// kept, and whether a change had already been submitted.
+func stoppedReply(stream *replyStream, tools *chatTools) *ChatReply {
+	stream.flush()
+
+	reply := &ChatReply{Text: stream.text(), Stopped: true, ChangeStarted: tools.submitted.Load()}
+	if started, ok := tools.started.Load().(startedChange); ok {
+		reply.ChangeTool, reply.ChangeDatabase = started.tool, started.database
+	}
+
+	return reply
 }
 
 // approvalEndedReply is the whole answer of a turn whose approval was not

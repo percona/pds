@@ -78,7 +78,11 @@ export function ConsentForm({ request, consent, onDecided }: Props) {
         approve.mutate(choice, { onSuccess: finish, onError: fail });
       }}
     >
-      <WhoIsAsking client={consent.client} />
+      {consent.client.kind === "slack" ? (
+        <SlackAccount client={consent.client} />
+      ) : (
+        <WhoIsAsking client={consent.client} />
+      )}
 
       <section aria-labelledby={`${id}-where`} className="space-y-3">
         <h2 id={`${id}-where`} className="text-base font-semibold">
@@ -208,7 +212,7 @@ export function ConsentForm({ request, consent, onDecided }: Props) {
           Cancel
         </Button>
         <Button type="submit" disabled={deny.isPending} loading={approve.isPending}>
-          Allow access
+          {consent.client.kind === "slack" ? "Connect" : "Allow access"}
         </Button>
       </div>
     </form>
@@ -325,5 +329,29 @@ function Status({ icon, children }: { icon: ReactNode; children: ReactNode }) {
       {icon}
       <span>{children}</span>
     </p>
+  );
+}
+
+/** Which Slack account is being linked, so a person cannot be tricked into linking someone else's. */
+function SlackAccount({ client }: { client: ConsentClient }) {
+  const id = useId();
+
+  return (
+    <section
+      aria-labelledby={id}
+      className="divide-y divide-border rounded-lg border border-border px-4"
+    >
+      <h2 id={id} className="py-3 text-base font-semibold">
+        Who is asking
+      </h2>
+      <div className="space-y-1.5 py-3">
+        <p className="text-sm font-medium">
+          Slack, workspace {client.chat?.workspace}, Slack user {client.chat?.user}
+        </p>
+        <Status icon={<TriangleAlert strokeWidth={1.5} aria-hidden="true" />}>
+          Only continue if this is your Slack account.
+        </Status>
+      </div>
+    </section>
   );
 }

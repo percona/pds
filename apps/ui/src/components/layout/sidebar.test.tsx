@@ -88,6 +88,7 @@ describe("Sidebar organization", () => {
     expect(toggle).toHaveAttribute("aria-expanded", "true");
     expect(within(group).getByRole("link", { name: "Teams" })).toHaveAttribute("href", "/teams");
     expect(within(group).getByRole("link", { name: "Users" })).toHaveAttribute("href", "/users");
+    expect(within(group).queryByRole("link", { name: "Slack" })).not.toBeInTheDocument();
     expect(within(group).getByRole("link", { name: "Settings" })).toHaveAttribute(
       "href",
       "/settings",

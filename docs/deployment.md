@@ -842,6 +842,106 @@ If discovery fails at start, the adapter logs
 and the error, and keeps serving the password login. Fix the issuer and
 restart the adapter.
 
+## Slack
+
+An Organization admin connects the Organization's Slack workspace from the
+console's Connectors page, on its Slack tab, with Add to Slack. The
+Percona-hosted control plane keeps Slack off; a self-hosted one needs its own
+Slack app. The tab says why Add to Slack is missing: no Slack app is configured, or the `slack` surface is off.
+
+A change the Assistant is asked for in Slack needs an approval: it appears as a
+card with Approve and Reject, and runs only when the person who asked approves
+it. An admin sets how far Slack conversations go in the Organization's AI
+settings: Off, Read (questions only) or Change (cards are offered). A delete is
+never available from Slack. The setting is checked again when the card is
+pressed, and turning the `slack` surface off stops events and alerts without a
+restart.
+
+A Slack conversation runs on the Organization's own key from Connectors. An
+Anthropic key answers first and streams the reply. An Organization with only a
+Cursor key is answered by Cursor, on the first model Cursor lists: the turn
+creates a Cursor cloud agent, posts the answer as one message and deletes the
+agent when the turn ends, however it ends. Without either key the person is told
+an admin has to add one.
+
+The public page "PDS for Slack: data handling" (`landing/src/pages/slack-data-handling.tsx`,
+served at `/slack-data-handling/`) states the model, retention, tenancy,
+residency and training rules. The Add to Slack screen links it, so a change to
+what PDS keeps or sends changes that page in the same PR.
+
+The control plane's public address (`adapter.hub.publicURL`) must be reachable
+from the internet, because Slack calls `/api/slack/events`,
+`/api/slack/interactions` and `/api/slack/oauth/callback` on it. Whatever sits in
+front of the UI forwards `/api/` already.
+
+1. Create the app from `deploy/slack/app-manifest.yaml`. Replace every
+   `PDS_PUBLIC_URL` with `adapter.hub.publicURL` (no trailing slash), then paste
+   the file into Slack under Create New App, From a manifest. The manifest asks
+   for the `chat:write`, `assistant:write`, `im:history`, `users:read`,
+   `users:read.email`, `channels:read` and `groups:read` bot scopes, turns on
+   Slack's agent view so people can ask the Assistant in the app's direct
+   message, subscribes to direct messages,
+   App Home opens and account changes, shows App Home, and turns token rotation
+   on. `assistant:write` lets the app show a status line and stream an answer, which
+   a workspace on a Slack plan without the agent experience does not allow.
+   `channels:read` and `groups:read` let the console list the channels the
+   app was invited to, and `users:read` and `users:read.email` tell who a person
+   is when they link their account. A workspace connected before a scope was
+   added must be disconnected and connected again before what needs it works.
+   It does not ask for `chat:write.public`, so the app must be
+   invited to a channel before it can post there.
+2. Put the app's three values in a Secret that you manage, from Basic Information
+   in Slack, and point the chart at it:
+
+   ```bash
+   kubectl -n everest-system create secret generic pds-slack \
+     --from-literal=SLACK_CLIENT_ID=<client id> \
+     --from-literal=SLACK_CLIENT_SECRET=<client secret> \
+     --from-literal=SLACK_SIGNING_SECRET=<signing secret>
+   helm upgrade --install pds charts/pds --reuse-values \
+     --set adapter.slack.existingSecret=pds-slack
+   ```
+
+   On a host without the chart, set the same three names as environment
+   variables.
+3. Turn the surface on with `adapter.features.slack=true`
+   (`ADAPTER_FEATURE_SLACK=true`). It is the one surface that is off by default.
+
+Add to Slack is then offered to Organization admins. The attempt is good for ten
+minutes and one use, and finishes only for the same admin, in the same session,
+still an admin. One workspace connects to one Organization: a second
+Organization installing into a connected workspace is refused until the first
+disconnects. Disconnect on the Slack tab revokes the bot token with Slack, then
+deletes the connection and records one entry in Activity. The bot token and
+refresh token are sealed with `STATE_ENCRYPTION_KEY` like every other stored
+credential, and never reach logs, errors, responses or Activity.
+
+A connected workspace gets notifications with no model key. A background loop
+in the control plane reads each mapped Team's alerts every 30 seconds and
+posts to that Team's channel: one message when an alert starts, edited to
+"Resolved after N min" with a thread reply when it ends. An alert that fires
+again within ten minutes of resolving reopens its message. An environment that
+stops reporting gets one message, its alerts stay open, and the message is
+edited when it reports again. Which events a channel hears is the mapping's
+checkboxes. Messages go out through one filter that removes credentials,
+turns every link that is not the control plane's own address into plain text
+and never mentions everyone. The `chat_notifications` table keeps what was
+posted, so a restart posts nothing twice. No environment reports restores
+yet, so the failed restore event has no source until one does.
+
+A member of the workspace links their Slack account once. The first message to the
+app gets a Connect button, or a message only they see, that opens the console's
+consent page for ten minutes and one use. The page names the Slack workspace and
+the Slack user, and the person picks read or change access and, as an admin, a
+Team. A Slack session never gets passwords, SQL writes or delete. Linking is
+refused for a User of another Organization and when the Slack email and the PDS
+email are both known and differ; guests and external users are told only members
+may use PDS. A link lasts 30 days and ends after 7 idle days. Disconnect in App
+Home, revoking the session on the AI agents page, a deactivated Slack account,
+and disconnecting the workspace each remove it, and Activity records links and
+unlinks naming the Slack user. A PDS User without an email, such as one from
+the password era, can link: the email check applies only when both sides have one.
+
 ## Landing page
 
 The console lives under `/app/` in every install. With the landing page on, as

@@ -412,6 +412,17 @@ func (o *OAuth) DeleteAgentSession(ctx context.Context, id string) error {
 			return err
 		}
 
+		var session AgentSession
+		found := tx.Where("id = ?", id).Limit(1).Find(&session)
+		if found.Error != nil {
+			return found.Error
+		}
+		if found.RowsAffected == 1 && session.ClientKind == ChatSessionKind {
+			if err := purgeAccountTranscripts(tx, session.OrganizationID, PlatformSlack, session.ChatUser); err != nil {
+				return err
+			}
+		}
+
 		return tx.Where("id = ?", id).Delete(&AgentSession{}).Error
 	})
 	if err != nil {
@@ -451,6 +462,91 @@ func (o *OAuth) PurgeOAuth(ctx context.Context, now time.Time) error {
 	})
 	if err != nil {
 		return fmt.Errorf("purge authorization state: %w", scrub(err))
+	}
+
+	return nil
+}
+
+// ChatSessionKind is the client kind of a session made by linking a chat
+// account.
+const ChatSessionKind = "slack"
+
+// ReplaceChatSession stores a chat session and deletes the ones it replaces in
+// one step: a person has one chat link, and a chat account links one person.
+// It returns what it deleted, so the caller can say who was unlinked.
+func (o *OAuth) ReplaceChatSession(ctx context.Context, session AgentSession) ([]AgentSession, error) {
+	tx, err := o.scope(ctx)
+	if err != nil {
+		return nil, err
+	}
+
+	session.CreatedAt, session.LastUsedAt, session.ExpiresAt =
+		session.CreatedAt.UTC(), session.LastUsedAt.UTC(), session.ExpiresAt.UTC()
+
+	var replaced []AgentSession
+	err = tx.Transaction(func(tx *gorm.DB) error {
+		if err := tx.Where(
+			"client_kind = ? AND (user_id = ? OR (chat_workspace = ? AND chat_user = ?))",
+			ChatSessionKind, session.UserID, session.ChatWorkspace, session.ChatUser,
+		).Find(&replaced).Error; err != nil {
+			return err
+		}
+		for _, old := range replaced {
+			if err := purgeAccountTranscripts(tx, old.OrganizationID, PlatformSlack, old.ChatUser); err != nil {
+				return err
+			}
+			if err := tx.Where("id = ?", old.ID).Delete(&AgentSession{}).Error; err != nil {
+				return err
+			}
+		}
+
+		return tx.Create(&session).Error
+	})
+	if err != nil {
+		return nil, fmt.Errorf("create chat session: %w", scrub(err))
+	}
+
+	return replaced, nil
+}
+
+// ChatSession returns the session linked to a chat account, or
+// ErrAgentSessionUnknown.
+func (o *OAuth) ChatSession(ctx context.Context, workspace, user string) (AgentSession, error) {
+	tx, err := o.scope(ctx)
+	if err != nil {
+		return AgentSession{}, err
+	}
+
+	var session AgentSession
+	err = tx.Where("client_kind = ? AND chat_workspace = ? AND chat_user = ?", ChatSessionKind, workspace, user).
+		First(&session).Error
+	if errors.Is(err, gorm.ErrRecordNotFound) {
+		return AgentSession{}, ErrAgentSessionUnknown
+	}
+	if err != nil {
+		return AgentSession{}, fmt.Errorf("read chat session: %w", scrub(err))
+	}
+
+	return session, nil
+}
+
+// DeleteChatSessions deletes every chat session of an Organization, as when
+// its chat workspace is disconnected.
+func (o *OAuth) DeleteChatSessions(ctx context.Context, organization uint) error {
+	tx, err := o.scope(ctx)
+	if err != nil {
+		return err
+	}
+
+	err = tx.Transaction(func(tx *gorm.DB) error {
+		if err := purgeOrganizationTranscripts(tx, organization, PlatformSlack); err != nil {
+			return err
+		}
+
+		return tx.Where("client_kind = ? AND organization_id = ?", ChatSessionKind, organization).Delete(&AgentSession{}).Error
+	})
+	if err != nil {
+		return fmt.Errorf("delete chat sessions: %w", scrub(err))
 	}
 
 	return nil
