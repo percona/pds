@@ -602,6 +602,53 @@ describe("Disconnecting an environment", () => {
   });
 });
 
+describe("A local environment", () => {
+  function stubLocal() {
+    stubApi((path) =>
+      path === "/api/environments"
+        ? {
+            hub: true,
+            environments: [
+              { name: "laptop", namespace: "databases", status: "connected", local: true },
+              { name: "eks-prod", namespace: "databases", status: "connected" },
+            ],
+          }
+        : {},
+    );
+  }
+
+  it("is marked on the list and on its own page", async () => {
+    stubLocal();
+    renderWithProviders(<AppRoutes />, { route: "/environments" });
+
+    expect(await screen.findByRole("link", { name: /laptop.*Local/ })).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: /eks-prod/ })).not.toHaveTextContent("Local");
+
+    await userEvent.click(screen.getByRole("link", { name: /laptop/ }));
+    expect(await screen.findByRole("heading", { level: 1, name: "laptop" })).toBeInTheDocument();
+    expect(screen.getByText("Local Kubernetes cluster")).toBeInTheDocument();
+  });
+
+  it("offers its own removal steps when it is disconnected, not the AWS delete command", async () => {
+    stubLocal();
+    renderWithProviders(<AppRoutes />, { route: "/environments/laptop?tab=settings" });
+
+    await userEvent.click(await screen.findByRole("button", { name: "Disconnect" }));
+
+    const dialog = within(screen.getByRole("dialog"));
+    expect(dialog.getByRole("link", { name: "View removal steps" })).toHaveAttribute(
+      "href",
+      "/environments/laptop/local-cleanup?namespace=databases",
+    );
+    expect(dialog.queryByRole("link", { name: "View delete command" })).not.toBeInTheDocument();
+    expect(dialog.queryByText(/AWS|EKS/)).not.toBeInTheDocument();
+    expect(dialog.getByRole("link", { name: "Continue with OpenEverest" })).toHaveAttribute(
+      "href",
+      "/environments/laptop/openeverest?namespace=databases&local=true",
+    );
+  });
+});
+
 describe("Updating an environment", () => {
   function stubList(environments: unknown[]) {
     stubApi((path) => (path === "/api/environments" ? { hub: true, environments } : {}));

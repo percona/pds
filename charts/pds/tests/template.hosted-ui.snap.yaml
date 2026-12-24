@@ -733,6 +733,8 @@ spec:
               value: "ghcr.io/percona/percona-services-adapter:0.1.0"
             - name: ADAPTER_FEATURE_ACTIVITY
               value: "true"
+            - name: ADAPTER_FEATURE_SLACK
+              value: "false"
           livenessProbe:
             httpGet:
               path: /healthz

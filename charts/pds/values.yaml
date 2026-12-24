@@ -125,6 +125,12 @@ adapter:
       enabled: false
       # -- How many Organizations this install accepts before signup refuses.
       organizationCeiling: 1000
+  slack:
+    # -- Existing Secret that holds the Slack app's SLACK_CLIENT_ID,
+    # SLACK_CLIENT_SECRET and SLACK_SIGNING_SECRET. This chart never writes them
+    # from values. Slack is offered only when all three are set and
+    # `features.slack` is true, which is off until you turn it on.
+    existingSecret: ""
   # -- Adapter process role. Set to agent on a spoke so this Deployment
   # heartbeats to the hub. Leave empty on the hub (HTTP API). Do not put
   # ADAPTER_ROLE in extraEnv: this Deployment already sets it.
@@ -135,7 +141,8 @@ adapter:
   # where the UI reads it, so one entry turns a surface off in both halves.
   #
   # Surfaces: databases, clusters, backups, connections, support,
-  # chat, assistant, metrics, activity, mcp.
+  # chat, assistant, metrics, activity, mcp, slack. Every surface is on
+  # except slack, which is named off here and stays off until it is set to true.
   #
   # A name that is not a surface stops the adapter starting rather than being
   # ignored, because a typo here would silently leave a surface on. A flag
@@ -146,6 +153,7 @@ adapter:
   # has.
   features:
     activity: true
+    slack: false
   # -- Agent role: the IAM user this agent makes for the environment's backups.
   # It makes the user and its access key with the credentials of its own
   # role (EKS Pod Identity), and writes the key to the stack.s3.existingSecret
@@ -255,6 +263,10 @@ adapter:
     url: ""
     # -- Agent role: the name the hub lists this environment under.
     environmentName: ""
+    # -- Agent role: the environment joined with --local, on a Kubernetes
+    # cluster its owner runs, and nothing was made in AWS for it. The join
+    # script sets it.
+    local: false
     # -- Deprecated: use environmentName. Read for one release, and
     # environmentName wins when both are set.
     clusterName: ""

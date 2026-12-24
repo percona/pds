@@ -98,8 +98,11 @@ type Config struct {
 	HubAgentImage              string
 	HubClusterRegion           string
 	EnvironmentName            string
-	HeartbeatStale             time.Duration
-	JoinTokenTTL               time.Duration
+	// EnvironmentLocal says the environment joined with --local, on a Kubernetes
+	// cluster its owner runs, so the join made nothing in AWS.
+	EnvironmentLocal bool
+	HeartbeatStale   time.Duration
+	JoinTokenTTL     time.Duration
 
 	EverestURL string
 	PMMURL     string
@@ -182,6 +185,13 @@ type Config struct {
 	SupportGuideURL       string
 	ServiceNowAPIKey      string
 	ServiceNowClientToken string
+
+	// SlackClientID, SlackClientSecret and SlackSigningSecret are the
+	// deployment's Slack app. They come from a Kubernetes Secret, and Slack is
+	// not offered until all three are set.
+	SlackClientID      string
+	SlackClientSecret  string
+	SlackSigningSecret string
 
 	// PodNamespace is the namespace the adapter pod runs in, where the
 	// connection Secrets live. Empty means EverestNamespace.
@@ -493,6 +503,9 @@ func Load() (Config, error) {
 		SupportGuideURL:            strings.TrimSpace(lookup("SUPPORT_GUIDE_URL", "")),
 		ServiceNowAPIKey:           lookup("SN_API_KEY", ""),
 		ServiceNowClientToken:      lookup("SN_CLIENT_TOKEN", ""),
+		SlackClientID:              strings.TrimSpace(lookup("SLACK_CLIENT_ID", "")),
+		SlackClientSecret:          strings.TrimSpace(lookup("SLACK_CLIENT_SECRET", "")),
+		SlackSigningSecret:         strings.TrimSpace(lookup("SLACK_SIGNING_SECRET", "")),
 		PodNamespace:               strings.TrimSpace(lookup("POD_NAMESPACE", "")),
 		ServiceNowSecretName:       strings.TrimSpace(lookup("SN_SECRET_NAME", defaultServiceNowSecretName)),
 		AssistantSecretName:        strings.TrimSpace(lookup("ASSISTANT_SECRET_NAME", defaultAssistantSecretName)),
@@ -719,6 +732,14 @@ func Load() (Config, error) {
 	cfg.FeedbackTo = strings.TrimSpace(lookup("FEEDBACK_TO", "pds@percona.com"))
 	cfg.FeedbackFrom = strings.TrimSpace(lookup("FEEDBACK_FROM", "noreply@percona.com"))
 
+	if raw := strings.TrimSpace(lookup("ENVIRONMENT_LOCAL", "")); raw != "" {
+		local, err := parseFeature(raw)
+		if err != nil {
+			return Config{}, fmt.Errorf("ENVIRONMENT_LOCAL: %w", err)
+		}
+		cfg.EnvironmentLocal = local
+	}
+
 	if raw := strings.TrimSpace(lookup("SIGNUP_ENABLED", "")); raw != "" {
 		on, err := parseFeature(raw)
 		if err != nil {
@@ -826,6 +847,11 @@ func loadSupportTailnet() (SupportTailnet, error) {
 	}
 
 	return out, nil
+}
+
+// SlackConfigured reports whether this deployment has a Slack app to install.
+func (c Config) SlackConfigured() bool {
+	return c.SlackClientID != "" && c.SlackClientSecret != "" && c.SlackSigningSecret != ""
 }
 
 // String renders the configuration for startup logs. Secrets are reported as

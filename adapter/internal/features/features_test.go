@@ -34,6 +34,7 @@ func TestNamesCoverEverySurface(t *testing.T) {
 		features.Activity,
 		features.MCP,
 		features.Sixta,
+		features.Slack,
 	}
 
 	assert.Equal(t, want, features.Names())
@@ -87,11 +88,11 @@ func TestNamesAreStableAcrossCalls(t *testing.T) {
 	assert.Equal(t, features.Databases, features.Names()[0])
 }
 
-func TestDefaultsLeaveEverySurfaceOnButTheTechnicalPreview(t *testing.T) {
+func TestDefaultsLeaveEverySurfaceOnButThoseOffByDefault(t *testing.T) {
 	set := newSet(t, nil)
 
 	for _, name := range features.Names() {
-		if name == features.Sixta {
+		if name == features.Sixta || name == features.Slack {
 			continue
 		}
 		assert.True(t, set.Enabled(context.Background(), name), "%s should default on", name)
@@ -117,6 +118,14 @@ func TestSixtaIsOffWithoutASet(t *testing.T) {
 func TestResolvePublishesSixtaOffUntilItIsTurnedOn(t *testing.T) {
 	assert.False(t, newSet(t, nil).Resolve(context.Background())[features.Sixta])
 	assert.True(t, newSet(t, map[string]bool{features.Sixta: true}).Resolve(context.Background())[features.Sixta])
+}
+
+func TestSlackIsOffByDefaultAndOnWhenConfigured(t *testing.T) {
+	ctx := context.Background()
+
+	assert.False(t, newSet(t, nil).Enabled(ctx, features.Slack))
+	assert.True(t, newSet(t, map[string]bool{features.Slack: true}).Enabled(ctx, features.Slack))
+	assert.False(t, newSet(t, nil).Resolve(ctx)[features.Slack])
 }
 
 func TestUnknownFlagIsOn(t *testing.T) {

@@ -291,6 +291,34 @@ func TestEnvironmentWhoseAgentReportsNoCapacityHasNoCapacityField(t *testing.T) 
 	assert.NotContains(t, rows[0], "capacity")
 }
 
+func TestEnvironmentSaysItIsLocalWhenItsAgentDoes(t *testing.T) {
+	srv := newHubTestServer(t, "secret")
+	beatWithBody(t, srv, map[string]any{
+		"environment": "spoke-a",
+		"at":          time.Date(2026, 12, 21, 12, 0, 0, 0, time.UTC),
+		"local":       true,
+	})
+
+	one := do(t, srv, http.MethodGet, "/api/environments/spoke-a", nil)
+	require.Equal(t, http.StatusOK, one.Code)
+	assert.Equal(t, true, decodeBody(t, one)["local"])
+
+	list := do(t, srv, http.MethodGet, "/api/environments", nil)
+	require.Equal(t, http.StatusOK, list.Code)
+	rows := decodeBody(t, list)["environments"].([]any)
+	require.Len(t, rows, 1)
+	assert.Equal(t, true, rows[0].(map[string]any)["local"])
+}
+
+func TestEnvironmentWhoseAgentDoesNotSayItIsLocalHasNoLocalField(t *testing.T) {
+	srv := newHubTestServer(t, "secret")
+	beatHub(t, srv, "secret")
+
+	one := do(t, srv, http.MethodGet, "/api/environments/spoke-a", nil)
+	require.Equal(t, http.StatusOK, one.Code)
+	assert.NotContains(t, decodeBody(t, one), "local")
+}
+
 func TestEnvironmentWithNoNodesReportsAnEmptyListNotNull(t *testing.T) {
 	srv := newHubTestServer(t, "secret")
 	beatWithBody(t, srv, map[string]any{

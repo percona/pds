@@ -191,8 +191,8 @@ describe("chat", () => {
 describe("hub overlay", () => {
   const flags = hubOverlayFlags();
 
-  it("names only activity, which a hub turns on", () => {
-    expect(flags).toEqual({ activity: true });
+  it("names activity on, which a hub turns on, and slack off, which needs a Slack app", () => {
+    expect(flags).toEqual({ activity: true, slack: false });
   });
 
   it("offers chat with the Claude and Cursor keys", async () => {

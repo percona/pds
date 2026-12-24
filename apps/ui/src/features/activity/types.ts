@@ -16,7 +16,14 @@ export type ActivityAction =
   | "sixta.resume"
   | "sixta.disable"
   | "sixta.paste"
-  | "sixta.disconnect";
+  | "sixta.disconnect"
+  | "slack.connect"
+  | "slack.disconnect"
+  | "slack.channel_map"
+  | "slack.channel_unmap"
+  | "slack.broken"
+  | "slack.link"
+  | "slack.unlink";
 
 /** The client kinds the adapter records. Anything else renders as its raw value. */
 export type ActivityClient = "mcp" | "chat";

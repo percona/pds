@@ -37,6 +37,8 @@ import {
   UnreachableBanner,
   UnreachableEmpty,
   awsCleanupPath,
+  LocalBadge,
+  localCleanupPath,
   disconnectEnvironment,
   environmentPill,
   environmentsKey,
@@ -102,12 +104,18 @@ export function DatabasesPage() {
   const [deleting, setDeleting] = useState(false);
   const queryClient = useQueryClient();
   const navigate = useNavigate();
-  const cleanup = awsCleanupPath(environment?.name ?? "", environment?.namespace);
+  const local = environment?.local === true;
+  const cleanup = local
+    ? localCleanupPath(environment.name, environment.namespace)
+    : awsCleanupPath(environment?.name ?? "", environment?.namespace);
   const disconnect = useMutation({
     mutationFn: () => disconnectEnvironment(environment?.name ?? ""),
     onSuccess: async () => {
       toast.success(`${environment?.name ?? "Environment"} disconnected`, {
-        action: { label: "View delete command", onClick: () => void navigate(cleanup) },
+        action: {
+          label: local ? "View removal steps" : "View delete command",
+          onClick: () => void navigate(cleanup),
+        },
       });
       await queryClient.invalidateQueries({ queryKey: environmentsKey });
       void navigate("/environments");
@@ -508,7 +516,7 @@ export function DatabasesPage() {
             ) : (
               <SettingsSection
                 title="Disconnect"
-                description="Removes the environment from PDS and revokes its token. The Kubernetes cluster and its databases keep running, and nothing in AWS is deleted."
+                description={`Removes the environment from PDS and revokes its token. The Kubernetes cluster and its databases keep running${local ? "." : ", and nothing in AWS is deleted."}`}
                 action={
                   <Button type="button" variant="outline" onClick={() => setDisconnecting(true)}>
                     Disconnect
@@ -523,6 +531,7 @@ export function DatabasesPage() {
         <DisconnectDialog
           name={routeEnvironment}
           namespace={environment.namespace}
+          local={local}
           open={disconnecting}
           pending={disconnect.isPending}
           onOpenChange={setDisconnecting}
@@ -559,6 +568,7 @@ function EnvironmentFacts({
     <>
       <StatusPill kind={pill.kind} label={pill.label} />
       {environment.team ? <TeamLabel name={environment.team} /> : null}
+      {environment.local ? <LocalBadge label="Local Kubernetes cluster" /> : null}
       <span
         className="flex items-center gap-1.5"
         title={formatTimestamp(environment.lastSeen) ?? undefined}

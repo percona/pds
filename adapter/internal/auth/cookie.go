@@ -17,6 +17,10 @@ const SessionCookieName = "percona_session"
 // plane authenticated.
 const ClientMCP = "mcp"
 
+// ClientSlack is the kind of a person acting through Slack. The control plane
+// sets it on the in-process caller once the person's Slack account is linked.
+const ClientSlack = "slack"
+
 // ClientChat is the kind of a change made by the console's Chat. The control
 // plane sets it on the in-process caller, so no sign in declares it.
 const ClientChat = "chat"

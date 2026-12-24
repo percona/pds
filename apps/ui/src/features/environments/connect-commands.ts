@@ -31,6 +31,14 @@ export function deleteEnvironmentCommand(opts: { hubUrl: string; name: string })
   return `curl -fsSL ${quote(`${hubUrl}/api/internal/connect/bootstrap.sh`)} | bash -s -- --delete --name ${opts.name} --region "$REGION"`;
 }
 
+/**
+ * Starts every block of a guide that changes a Kubernetes cluster. A terminal
+ * that skipped the step that saves CONTEXT may point anywhere, so the block
+ * runs only on the saved context. It compares for equality: searching for the
+ * environment name would accept "production" for an environment called "prod".
+ */
+export const onSavedContext = '[ "$(kubectl config current-context)" = "${CONTEXT:?}" ]';
+
 function quote(value: string): string {
   return `'${value.replaceAll("'", `'\\''`)}'`;
 }

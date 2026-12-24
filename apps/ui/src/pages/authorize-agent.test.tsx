@@ -390,4 +390,87 @@ describe("AuthorizeAgentPage", () => {
     expect(screen.queryByRole("button", { name: "Allow access" })).not.toBeInTheDocument();
     expect(calls).toHaveLength(0);
   });
+
+  describe("linking a Slack account", () => {
+    function slack(overrides: Partial<ConsentRequest> = {}): ConsentRequest {
+      return consent({
+        client: {
+          name: "Slack",
+          host: "",
+          kind: "slack",
+          redirectHost: "",
+          loopback: false,
+          chat: { workspace: "Acme Slack", user: "Ana" },
+        },
+        organizations: [organization({ access: "change" })],
+        ...overrides,
+      });
+    }
+
+    it("names the Slack workspace and user and warns to continue only for one's own account", async () => {
+      stubConsent(slack());
+
+      renderWithProviders(<AuthorizeAgentPage />, { route });
+
+      expect(
+        await screen.findByRole("heading", { name: "Connect your Slack account" }),
+      ).toBeInTheDocument();
+      const asking = await screen.findByRole("region", { name: "Who is asking" });
+      expect(
+        within(asking).getByText("Slack, workspace Acme Slack, Slack user Ana"),
+      ).toBeInTheDocument();
+      expect(
+        within(asking).getByText("Only continue if this is your Slack account."),
+      ).toBeInTheDocument();
+      expect(within(asking).queryByText(/Name chosen by the app/)).not.toBeInTheDocument();
+      expect(screen.queryByText("Sends you back to")).not.toBeInTheDocument();
+    });
+
+    it("offers read and change, with read selected, and never passwords or SQL writes", async () => {
+      stubConsent(slack());
+
+      renderWithProviders(<AuthorizeAgentPage />, { route });
+
+      const read = await screen.findByRole("radio", { name: "Read only" });
+      expect(read).toBeChecked();
+      expect(screen.getByRole("radio", { name: "Read and change" })).toBeInTheDocument();
+      expect(screen.queryByRole("radio", { name: /delete/i })).not.toBeInTheDocument();
+      expect(screen.queryByRole("checkbox")).not.toBeInTheDocument();
+    });
+
+    it("connects and goes to the console", async () => {
+      const calls = stubConsent(slack(), () =>
+        jsonResponse({ redirectUrl: "https://pds.example/" }),
+      );
+      const user = userEvent.setup();
+
+      renderWithProviders(<AuthorizeAgentPage />, { route });
+      await user.click(await screen.findByRole("button", { name: "Connect" }));
+
+      await waitFor(() => expect(visit).toHaveBeenCalledWith("https://pds.example/"));
+      expect(calls.find((call) => call.path.endsWith("/approve"))?.body).toMatchObject({
+        organizationId: 1,
+        teamId: 5,
+        access: "read",
+      });
+    });
+
+    it("says a different organization's workspace cannot be linked", async () => {
+      stubConsent(
+        new Response(
+          JSON.stringify({
+            code: "ErrForbidden",
+            message: "This Slack workspace is connected to a different organization.",
+          }),
+          { status: 403, headers: { "Content-Type": "application/json" } },
+        ),
+      );
+
+      renderWithProviders(<AuthorizeAgentPage />, { route });
+
+      expect(
+        await screen.findByText("This Slack workspace is connected to a different organization."),
+      ).toBeInTheDocument();
+    });
+  });
 });

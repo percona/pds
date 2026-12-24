@@ -149,7 +149,7 @@ func TestMigrateStartsEveryOrganizationAtReadWithPasswordsAndSQLWritesOff(t *tes
 	// An Organization made by the release before the AI settings has none of
 	// the columns, so take them away and migrate again.
 	require.NoError(t, db.Gorm().WithContext(ctx).Exec(
-		"ALTER TABLE hub_organizations DROP COLUMN ai_access, DROP COLUMN ai_passwords, DROP COLUMN ai_sql_writes").Error)
+		"ALTER TABLE hub_organizations DROP COLUMN ai_access, DROP COLUMN ai_passwords, DROP COLUMN ai_sql_writes, DROP COLUMN slack_conversations").Error)
 
 	require.NoError(t, db.Migrate(ctx))
 
@@ -159,7 +159,7 @@ func TestMigrateStartsEveryOrganizationAtReadWithPasswordsAndSQLWritesOff(t *tes
 	for _, org := range orgs {
 		got, err := db.Identity().OrganizationAI(ctx, org.ID)
 		require.NoError(t, err)
-		assert.Equal(t, store.AISettings{Access: "read"}, got, "organization %d", org.ID)
+		assert.Equal(t, store.AISettings{Access: "read", SlackConversations: "read"}, got, "organization %d", org.ID)
 	}
 }
 
@@ -177,22 +177,22 @@ func TestOrganizationAIIsSetPerOrganization(t *testing.T) {
 	require.NoError(t, err)
 
 	require.NoError(t, db.Identity().SetOrganizationAI(ctx, ada.OrganizationID,
-		store.AISettings{Access: "change_delete", Passwords: true, SQLWrites: true}))
+		store.AISettings{Access: "change_delete", Passwords: true, SQLWrites: true, SlackConversations: "change"}))
 
 	got, err := db.Identity().OrganizationAI(ctx, ada.OrganizationID)
 	require.NoError(t, err)
-	assert.Equal(t, store.AISettings{Access: "change_delete", Passwords: true, SQLWrites: true}, got)
+	assert.Equal(t, store.AISettings{Access: "change_delete", Passwords: true, SQLWrites: true, SlackConversations: "change"}, got)
 
-	require.NoError(t, db.Identity().SetOrganizationAI(ctx, ada.OrganizationID, store.AISettings{Access: "read"}))
+	require.NoError(t, db.Identity().SetOrganizationAI(ctx, ada.OrganizationID, store.AISettings{Access: "read", SlackConversations: "read"}))
 	got, err = db.Identity().OrganizationAI(ctx, ada.OrganizationID)
 	require.NoError(t, err)
-	assert.Equal(t, store.AISettings{Access: "read"}, got, "switches turn off again")
+	assert.Equal(t, store.AISettings{Access: "read", SlackConversations: "read"}, got, "switches turn off again")
 
 	other, err := db.Identity().OrganizationAI(ctx, bob.OrganizationID)
 	require.NoError(t, err)
-	assert.Equal(t, store.AISettings{Access: "read"}, other)
+	assert.Equal(t, store.AISettings{Access: "read", SlackConversations: "read"}, other)
 
 	_, err = db.Identity().OrganizationAI(ctx, 9999)
 	require.ErrorIs(t, err, store.ErrOrganizationUnknown)
-	require.ErrorIs(t, db.Identity().SetOrganizationAI(ctx, 9999, store.AISettings{Access: "read"}), store.ErrOrganizationUnknown)
+	require.ErrorIs(t, db.Identity().SetOrganizationAI(ctx, 9999, store.AISettings{Access: "read", SlackConversations: "read"}), store.ErrOrganizationUnknown)
 }

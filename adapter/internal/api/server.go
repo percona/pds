@@ -59,6 +59,12 @@ type Deps struct {
 	// SixtaReads stores what Sixta finds on a database and serves it. It is nil
 	// where Sixta is, and its route then answers 501.
 	SixtaReads *service.SixtaReads
+	// Slack connects an Organization's Slack workspace. A nil one reads as a
+	// deployment with no Slack app.
+	Slack *service.SlackConnection
+	// SlackInbound takes Slack's signed events and interactions in. A nil one
+	// reads as a deployment with no Slack app.
+	SlackInbound *service.ChatInbound
 
 	// Chat runs environment chat. Provider keys are checked per request in Reply.
 	Chat *service.Chat
@@ -150,6 +156,8 @@ type Server struct {
 	sixtaReads      *service.SixtaReads
 	sixtaAlerts     *service.SixtaAlerts
 	sixtaHealth     *service.SixtaHealth
+	slack           *service.SlackConnection
+	slackInbound    *service.ChatInbound
 	cloud           *service.CloudConnections
 	managedCreate   *managed.Environments
 	managed         *managed.Manager
@@ -203,6 +211,8 @@ func NewServer(deps Deps) *Server {
 		sixta:           deps.Sixta,
 		sixtaReads:      deps.SixtaReads,
 		sixtaHealth:     service.NewSixtaHealth(deps.SixtaReads, nil),
+		slack:           deps.Slack,
+		slackInbound:    deps.SlackInbound,
 		cloud:           deps.CloudConnections,
 		managedCreate:   deps.ManagedEnvironments,
 		managed:         deps.Managed,
@@ -260,6 +270,11 @@ func NewServer(deps Deps) *Server {
 	s.router.Post(cloudRoutePrefix+"enroll", s.handleCloudEnroll)
 	s.router.Post(cloudRoutePrefix+"events", s.handleCloudEvent)
 	s.router.Post(cloudRoutePrefix+"verify", s.handleCloudVerify)
+
+	// Slack signs these, and a request that is not signed with the app's secret
+	// is refused before it is read, so no session guards them.
+	s.router.Post("/api/slack/events", s.handleSlackInbound)
+	s.router.Post("/api/slack/interactions", s.handleSlackInbound)
 
 	s.registerOAuthRoutes()
 	s.registerMCPRoutes()
@@ -389,6 +404,23 @@ func NewServer(deps Deps) *Server {
 						sixta.Post("/connections/sixta/disable", s.handleSixtaDisable)
 						sixta.Put("/connections/sixta/token", s.handleSixtaPasteToken)
 						sixta.Delete("/connections/sixta", s.handleSixtaDisconnect)
+					})
+				})
+			})
+
+			api.Route("/slack", func(slack chi.Router) {
+				slack.Get("/connection", s.handleSlackStatus)
+				slack.Group(func(connect chi.Router) {
+					connect.Use(s.requireFeature(features.Slack))
+					connect.Get("/oauth/callback", s.handleSlackCallback)
+					connect.Group(func(writes chi.Router) {
+						writes.Use(s.requireAdmin)
+						writes.Post("/install", s.handleSlackInstall)
+						writes.Delete("/connection", s.handleSlackDisconnect)
+						writes.Get("/channels", s.handleSlackChannels)
+						writes.Get("/mappings", s.handleSlackMappings)
+						writes.Put("/mappings/{team}", s.handleSlackMapTeam)
+						writes.Delete("/mappings/{team}", s.handleSlackUnmapTeam)
 					})
 				})
 			})

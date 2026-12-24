@@ -44,6 +44,8 @@ type DatabaseTabsProps = {
   onRestore?: (backup: Backup) => void;
   /** Opens the delete dialog from the Settings danger zone. */
   onDelete: () => void;
+  /** True on a local environment, which is reached through a forwarded port. */
+  local?: boolean;
   /** The chart the Metrics tab opens on, set by a chat action. */
   metricsFocus?: MetricKind;
 };
@@ -57,6 +59,7 @@ export function DatabaseTabs({
   backupEnabled = true,
   onRestore,
   onDelete,
+  local = false,
   metricsFocus,
 }: DatabaseTabsProps) {
   const backupsOn = useFeature("backups");
@@ -93,7 +96,7 @@ export function DatabaseTabs({
       </TabsList>
 
       <TabsContent value="overview">
-        <Overview database={database} />
+        <Overview database={database} local={local} />
       </TabsContent>
 
       <TabsContent value="backups">
@@ -142,11 +145,11 @@ function DatabaseActivity({ databaseId }: { databaseId: string }) {
  * The overview: Connect leads, because reaching a new database is the first
  * thing everyone does with it, then how it is doing.
  */
-function Overview({ database }: { database: Database }) {
+function Overview({ database, local }: { database: Database; local: boolean }) {
   return (
     <div data-testid="overview-blocks" className="space-y-6">
       <section data-block="connect">
-        <ConnectSection database={database} />
+        <ConnectSection database={database} local={local} />
       </section>
       <SixtaBlock databaseId={database.id} engine={database.engine} />
       <section data-block="health">

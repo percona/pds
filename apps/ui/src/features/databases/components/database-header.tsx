@@ -15,6 +15,8 @@ type DatabaseHeaderProps = {
   backingUp: boolean;
   /** False when the environment is offline and the hub cannot carry the request. */
   backupEnabled?: boolean;
+  /** True on a local environment, which is reached through a forwarded port. */
+  local?: boolean;
 };
 
 /**
@@ -28,6 +30,7 @@ export function DatabaseHeader({
   onBackUpNow,
   backingUp,
   backupEnabled = true,
+  local = false,
 }: DatabaseHeaderProps) {
   const status = databaseStatus(database);
 
@@ -49,7 +52,7 @@ export function DatabaseHeader({
           <span>
             Members: <span className="font-mono">{database.members}</span>
           </span>
-          <AccessSummary database={database} />
+          <AccessSummary database={database} local={local} />
         </div>
       </div>
 

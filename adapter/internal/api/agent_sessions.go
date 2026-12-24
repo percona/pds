@@ -20,19 +20,23 @@ const maxAgentSessionID = 64
 // last connected. The client's name and host are what the client declared,
 // and the console says so. It carries no token, hash or client id.
 type agentSessionResponse struct {
-	ID         string    `json:"id"`
-	Name       string    `json:"name"`
-	Host       string    `json:"host"`
-	Kind       string    `json:"kind"`
-	Member     string    `json:"member"`
-	Mine       bool      `json:"mine"`
-	Team       string    `json:"team"`
-	Access     string    `json:"access"`
-	Passwords  bool      `json:"passwords"`
-	SQLWrites  bool      `json:"sqlWrites"`
-	CreatedAt  time.Time `json:"createdAt"`
-	LastUsedAt time.Time `json:"lastUsedAt"`
-	ExpiresAt  time.Time `json:"expiresAt"`
+	ID   string `json:"id"`
+	Name string `json:"name"`
+	Host string `json:"host"`
+	Kind string `json:"kind"`
+	// ChatWorkspace and ChatUser name the Slack workspace and the Slack user
+	// of a Slack session, and are empty for any other.
+	ChatWorkspace string    `json:"chatWorkspace,omitempty"`
+	ChatUser      string    `json:"chatUser,omitempty"`
+	Member        string    `json:"member"`
+	Mine          bool      `json:"mine"`
+	Team          string    `json:"team"`
+	Access        string    `json:"access"`
+	Passwords     bool      `json:"passwords"`
+	SQLWrites     bool      `json:"sqlWrites"`
+	CreatedAt     time.Time `json:"createdAt"`
+	LastUsedAt    time.Time `json:"lastUsedAt"`
+	ExpiresAt     time.Time `json:"expiresAt"`
 }
 
 // registerAgentSessionRoutes mounts the console's list of connected agents and
@@ -40,7 +44,7 @@ type agentSessionResponse struct {
 // nothing else, as the consent calls do, and 404 while the MCP surface is off.
 func (s *Server) registerAgentSessionRoutes(open chi.Router) {
 	open.Group(func(c chi.Router) {
-		c.Use(s.requireOAuth)
+		c.Use(s.requireAgentConsole)
 
 		c.Route("/agent-sessions", func(sessions chi.Router) {
 			sessions.Get("/", s.consoleSession(s.handleListAgentSessions))
@@ -87,7 +91,7 @@ func (s *Server) handleListAgentSessions(w http.ResponseWriter, r *http.Request,
 	out := make([]agentSessionResponse, 0, len(views))
 	for _, v := range views {
 		out = append(out, agentSessionResponse{
-			ID: v.ID, Name: v.ClientName, Host: v.ClientHost, Kind: v.ClientKind, Member: v.Member, Mine: v.Mine,
+			ID: v.ID, Name: v.ClientName, Host: v.ClientHost, Kind: v.ClientKind, ChatWorkspace: v.ChatWorkspace, ChatUser: v.ChatUser, Member: v.Member, Mine: v.Mine,
 			Team: v.TeamName, Access: v.Access, Passwords: v.Passwords, SQLWrites: v.SQLWrites,
 			CreatedAt: v.CreatedAt, LastUsedAt: v.LastUsedAt, ExpiresAt: v.ExpiresAt,
 		})

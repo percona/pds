@@ -81,6 +81,7 @@ describe("parentPage", () => {
     ["/databases/spoke%20a/pds.orders", "/environments/spoke%20a", "spoke a"],
     ["/environments/spoke-a", "/environments", "Environments"],
     ["/environments/spoke-a/aws-cleanup", "/environments", "Environments"],
+    ["/environments/spoke-a/local-cleanup", "/environments", "Environments"],
     ["/environments/spoke-a/openeverest", "/environments", "Environments"],
     ["/environments/spoke-a/update", "/environments", "Environments"],
     ["/environments/spoke-a/new", "/environments/spoke-a", "spoke-a"],

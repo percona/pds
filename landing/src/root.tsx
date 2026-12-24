@@ -8,6 +8,7 @@ import { ByocPage } from "./pages/byoc";
 import { CostOnAwsPage } from "./pages/cost-on-aws";
 import { NotFoundPage } from "./pages/not-found";
 import { PdsVsRdsPage } from "./pages/pds-vs-amazon-rds";
+import { SlackDataHandlingPage } from "./pages/slack-data-handling";
 
 const content: Record<Exclude<PageId, "home">, () => ReactNode> = {
   cost: CostOnAwsPage,
@@ -15,6 +16,7 @@ const content: Record<Exclude<PageId, "home">, () => ReactNode> = {
   byoc: ByocPage,
   alternatives: AlternativesPage,
   agents: AiAgentsPage,
+  slack: SlackDataHandlingPage,
 };
 
 /** The whole document body for a page, or the not found page for no page. */

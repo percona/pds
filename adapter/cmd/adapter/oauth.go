@@ -51,6 +51,7 @@ func newOAuthService(
 	limits service.AccessLimits,
 	members service.OAuthMembers,
 	recorder service.ActivityRecorder,
+	extra ...service.OAuthOption,
 ) *service.OAuth {
 	issuer := oauthIssuer(cfg)
 	if issuer == "" || db == nil || identity == nil {
@@ -59,11 +60,17 @@ func newOAuthService(
 		return nil
 	}
 
-	return service.NewOAuth(
-		store.NewLazyOAuth(db), identity, limits, clientmeta.New(), issuer,
+	options := []service.OAuthOption{
 		service.WithAgentSessionLifetime(cfg.SessionLifetime),
 		service.WithAgentSessionIdle(cfg.SessionIdle),
 		service.WithOAuthMembers(members),
 		service.WithOAuthRecorder(recorder),
-	)
+	}
+	for _, option := range extra {
+		if option != nil {
+			options = append(options, option)
+		}
+	}
+
+	return service.NewOAuth(store.NewLazyOAuth(db), identity, limits, clientmeta.New(), issuer, options...)
 }

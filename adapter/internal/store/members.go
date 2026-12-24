@@ -155,6 +155,21 @@ type AISettings struct {
 	Passwords bool
 	// SQLWrites lets local agents change data with SQL.
 	SQLWrites bool
+	// SlackConversations is how far conversations in Slack go: off, read or
+	// change. It applies on top of Access.
+	SlackConversations string
+}
+
+// The values of AISettings.SlackConversations.
+const (
+	SlackOff    = "off"
+	SlackRead   = "read"
+	SlackChange = "change"
+)
+
+// ValidSlackConversations reports whether v is one of the three values.
+func ValidSlackConversations(v string) bool {
+	return v == SlackOff || v == SlackRead || v == SlackChange
 }
 
 // OrganizationAI reads what an Organization lets agents and the Chat do.
@@ -165,7 +180,7 @@ func (i *Identity) OrganizationAI(ctx context.Context, organizationID uint) (AIS
 	}
 
 	var org Organization
-	err = tx.Select("ai_access", "ai_passwords", "ai_sql_writes").Where("id = ?", organizationID).Limit(1).Find(&org).Error
+	err = tx.Select("ai_access", "ai_passwords", "ai_sql_writes", "slack_conversations").Where("id = ?", organizationID).Limit(1).Find(&org).Error
 	if err != nil {
 		return AISettings{}, fmt.Errorf("read organization settings: %w", scrub(err))
 	}
@@ -173,7 +188,7 @@ func (i *Identity) OrganizationAI(ctx context.Context, organizationID uint) (AIS
 		return AISettings{}, ErrOrganizationUnknown
 	}
 
-	return AISettings{Access: org.AIAccess, Passwords: org.AIPasswords, SQLWrites: org.AISQLWrites}, nil
+	return AISettings{Access: org.AIAccess, Passwords: org.AIPasswords, SQLWrites: org.AISQLWrites, SlackConversations: org.SlackConversations}, nil
 }
 
 // SetOrganizationAI replaces what an Organization lets agents and the Chat do.
@@ -185,9 +200,10 @@ func (i *Identity) SetOrganizationAI(ctx context.Context, organizationID uint, s
 
 	// A map, because Updates with a struct skips a false switch.
 	result := tx.Model(&Organization{}).Where("id = ?", organizationID).Updates(map[string]any{
-		"ai_access":     settings.Access,
-		"ai_passwords":  settings.Passwords,
-		"ai_sql_writes": settings.SQLWrites,
+		"ai_access":           settings.Access,
+		"ai_passwords":        settings.Passwords,
+		"ai_sql_writes":       settings.SQLWrites,
+		"slack_conversations": settings.SlackConversations,
 	})
 	if result.Error != nil {
 		return fmt.Errorf("save organization settings: %w", scrub(result.Error))

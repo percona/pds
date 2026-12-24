@@ -103,6 +103,7 @@ func clearEnv(t *testing.T) {
 		"HUB_AGENT_IMAGE",
 		"HUB_CLUSTER_REGION",
 		"ENVIRONMENT_NAME",
+		"ENVIRONMENT_LOCAL",
 		"CLUSTER_NAME",
 		"HUB_AGENT_ENVIRONMENTS",
 		"HUB_AGENT_CLUSTERS", // allow-legacy-name
@@ -579,6 +580,22 @@ func TestLoadAcceptsAgentRole(t *testing.T) {
 	assert.Equal(t, "spoke-a", got.EnvironmentName)
 	assert.True(t, got.HubEnabled())
 	assert.Equal(t, 90*time.Second, got.HeartbeatStale)
+}
+
+func TestLoadReadsWhetherTheEnvironmentIsLocal(t *testing.T) {
+	for raw, want := range map[string]bool{"": false, "false": false, "true": true} {
+		clearEnv(t)
+		t.Setenv("HUB_GIT_DIR", "/tmp/hub-git")
+		t.Setenv("ENVIRONMENT_LOCAL", raw)
+
+		got, err := config.Load()
+		require.NoError(t, err)
+		assert.Equal(t, want, got.EnvironmentLocal, "ENVIRONMENT_LOCAL=%q", raw)
+	}
+
+	t.Setenv("ENVIRONMENT_LOCAL", "laptop")
+	_, err := config.Load()
+	assert.ErrorContains(t, err, "ENVIRONMENT_LOCAL")
 }
 
 func TestLoadHubConnectURLs(t *testing.T) {
@@ -1823,4 +1840,41 @@ func TestLoadRefusesABackupKeySettingThatIsUnusableOrMissing(t *testing.T) {
 		require.Error(t, err, name)
 		assert.Contains(t, err.Error(), name)
 	}
+}
+
+func TestLoadReadsTheSlackApp(t *testing.T) {
+	clearEnv(t)
+
+	unset, err := config.Load()
+	require.NoError(t, err)
+	assert.False(t, unset.SlackConfigured())
+	assert.False(t, unset.Features[features.Slack])
+
+	t.Setenv("SLACK_CLIENT_ID", "111.222")
+	t.Setenv("SLACK_CLIENT_SECRET", "client-secret")
+	t.Setenv("SLACK_SIGNING_SECRET", "signing-secret")
+
+	got, err := config.Load()
+	require.NoError(t, err)
+	assert.Equal(t, "111.222", got.SlackClientID)
+	assert.Equal(t, "client-secret", got.SlackClientSecret)
+	assert.Equal(t, "signing-secret", got.SlackSigningSecret)
+	assert.True(t, got.SlackConfigured())
+}
+
+func TestSlackIsNotConfiguredWithoutAllThreeValues(t *testing.T) {
+	assert.False(t, config.Config{SlackClientID: "id", SlackClientSecret: "secret"}.SlackConfigured())
+	assert.False(t, config.Config{SlackClientID: "id", SlackSigningSecret: "signing"}.SlackConfigured())
+	assert.False(t, config.Config{SlackClientSecret: "secret", SlackSigningSecret: "signing"}.SlackConfigured())
+}
+
+func TestStartupLogNeverCarriesTheSlackSecrets(t *testing.T) {
+	cfg := config.Config{SlackClientID: "111.222", SlackClientSecret: "client-secret", SlackSigningSecret: "signing-secret"}
+
+	rendered := cfg.String()
+	for _, attr := range cfg.LogAttrs() {
+		rendered += attr.Value.String()
+	}
+	assert.NotContains(t, rendered, "client-secret")
+	assert.NotContains(t, rendered, "signing-secret")
 }

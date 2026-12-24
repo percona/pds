@@ -281,3 +281,55 @@ func (m *MemoryOAuthStore) OnlySession() store.AgentSession {
 
 	return store.AgentSession{}
 }
+
+// ReplaceChatSession stores a chat session and drops the ones it replaces.
+func (m *MemoryOAuthStore) ReplaceChatSession(_ context.Context, session store.AgentSession) ([]store.AgentSession, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+
+	var replaced []store.AgentSession
+	for id, s := range m.sessions {
+		if s.ClientKind == store.ChatSessionKind &&
+			(s.UserID == session.UserID || (s.ChatWorkspace == session.ChatWorkspace && s.ChatUser == session.ChatUser)) {
+			replaced = append(replaced, s)
+			delete(m.sessions, id)
+		}
+	}
+	m.sessions[session.ID] = session
+
+	return replaced, nil
+}
+
+// ChatSession finds the session linked to a chat account.
+func (m *MemoryOAuthStore) ChatSession(_ context.Context, workspace, user string) (store.AgentSession, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	for _, s := range m.sessions {
+		if s.ClientKind == store.ChatSessionKind && s.ChatWorkspace == workspace && s.ChatUser == user {
+			return s, nil
+		}
+	}
+
+	return store.AgentSession{}, store.ErrAgentSessionUnknown
+}
+
+// DeleteChatSessions drops every chat session of an Organization.
+func (m *MemoryOAuthStore) DeleteChatSessions(_ context.Context, organization uint) error {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	for id, s := range m.sessions {
+		if s.ClientKind == store.ChatSessionKind && s.OrganizationID == organization {
+			delete(m.sessions, id)
+		}
+	}
+
+	return nil
+}
+
+// TokenCount is how many tokens are held.
+func (m *MemoryOAuthStore) TokenCount() int {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+
+	return len(m.tokens)
+}

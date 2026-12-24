@@ -39,14 +39,18 @@ type AgentSessionView struct {
 	ClientHost string
 	ClientKind string
 	Member     string
-	Mine       bool
-	TeamName   string
-	Access     string
-	Passwords  bool
-	SQLWrites  bool
-	CreatedAt  time.Time
-	LastUsedAt time.Time
-	ExpiresAt  time.Time
+	// ChatWorkspace and ChatUser name the Slack workspace and the Slack user a
+	// Slack session is linked to, empty for any other.
+	ChatWorkspace string
+	ChatUser      string
+	Mine          bool
+	TeamName      string
+	Access        string
+	Passwords     bool
+	SQLWrites     bool
+	CreatedAt     time.Time
+	LastUsedAt    time.Time
+	ExpiresAt     time.Time
 }
 
 // visibleSessions is the live sessions the caller may see: their own, or every
@@ -103,6 +107,7 @@ func (o *OAuth) AgentSessions(ctx context.Context, scope auth.Scope) ([]AgentSes
 	for _, row := range rows {
 		views = append(views, AgentSessionView{
 			ID: row.ID, ClientName: row.ClientName, ClientHost: row.ClientHost, ClientKind: row.ClientKind,
+			ChatWorkspace: row.ChatWorkspaceName, ChatUser: row.ChatUserName,
 			Member: names.of(row.UserID), Mine: row.UserID == scope.UserID, TeamName: teamNames[row.TeamID],
 			Access: row.Access, Passwords: row.Passwords, SQLWrites: row.SQLWrites,
 			CreatedAt: row.CreatedAt, LastUsedAt: row.LastUsedAt, ExpiresAt: row.ExpiresAt,
@@ -128,6 +133,10 @@ func (o *OAuth) RevokeAgentSession(ctx context.Context, scope auth.Scope, id str
 
 		if err := o.store.DeleteAgentSession(ctx, row.ID); err != nil {
 			return fmt.Errorf("revoke agent session: %w", err)
+		}
+		if row.ClientKind == store.ChatSessionKind {
+			o.recordChat(ctx, ActionSlackUnlink, row, "")
+			return nil
 		}
 		o.recordRevoked(ctx, scope, row)
 

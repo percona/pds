@@ -91,6 +91,11 @@ const rules: Rule[] = [
     parent: () => environmentsList,
   },
   {
+    pattern: "/environments/:name/local-cleanup",
+    surface: "clusters",
+    parent: () => environmentsList,
+  },
+  {
     pattern: "/environments/:name/openeverest",
     surface: "clusters",
     parent: () => environmentsList,

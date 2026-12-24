@@ -266,8 +266,7 @@ curl -fsSL 'https://hub.example.com/api/internal/connect/bootstrap.sh' | bash -s
   hundred USD a month per cluster. `NODES` and `NODE_TYPE` change the node
   group.
 - `--local` joins whatever cluster kubectl points at and creates nothing in
-  AWS. The cluster needs a default StorageClass, and its backups go to the
-  chart's MinIO.
+  AWS. See [A local Kubernetes cluster](#a-local-kubernetes-cluster).
 - Then it installs the chart as `pds` in `everest-system` with the agent role
   and no UI, and Flux 2.5.1.
 - It also installs, once, what a support access window needs, both on a join
@@ -346,6 +345,85 @@ UI links a page with the `--delete` command for what the join created. It also
 links a guide, Continue with OpenEverest, for a customer who keeps the databases and
 runs OpenEverest themselves: it detaches the cluster from Git without deleting
 a database, stops the agent, and leaves the backup user and bucket in place.
+
+### A local Kubernetes cluster
+
+A Technical Preview: connect kind or Docker Desktop Kubernetes to a hub, to try
+PDS with no AWS account. In the console choose Local Kubernetes cluster under
+Run a command yourself, which adds `--local` to the command. The control plane
+needs an address the machine can reach over HTTPS.
+
+What the machine needs:
+
+- `kubectl`, `helm` and `python3`, with kubectl pointing at the cluster to join.
+  The command prints the context before it changes anything there. It does not
+  ask, so check the context first.
+- About 6 GB of memory free in Docker for the platform and one Dev database. A
+  second Dev database fits in about 8 GB. Staging and Prod need three
+  schedulable nodes.
+- A default StorageClass. kind and Docker Desktop have one.
+- A load balancer. Every database gets a `LoadBalancer` Service and does not
+  reach ready until it has an address. kind has none, so start its controller
+  once per machine:
+
+  ```bash
+  docker run -d --name cloud-provider-kind --restart unless-stopped --network kind -v /var/run/docker.sock:/var/run/docker.sock registry.k8s.io/cloud-provider-kind/cloud-controller-manager:v0.12.0
+  ```
+
+  It mounts the Docker socket, so it controls Docker on that machine, and it
+  serves every kind cluster there. Docker Desktop's Kubernetes brings its own.
+
+The join checks the last two before it installs anything. For the load balancer
+it creates the Service `pds-load-balancer-check` in the `default` namespace,
+waits up to `LOAD_BALANCER_TIMEOUT` seconds (120) for an address and deletes it.
+A join that stops there leaves an environment that was already connected as it
+was. Run the same command again once the cause is fixed.
+
+Backups go to the chart's MinIO, on a volume in the same cluster. They survive a
+restart of its pod and not the loss of the cluster.
+
+The join sets `adapter.hub.local` on the release, and the agent reports it, so
+the console marks the environment as local. `--update` keeps it. An environment
+that joined with `--local` before this was recorded shows as local once its join
+command runs again.
+
+On a Mac the load balancer's address exists only inside Docker, so connect
+through a forwarded port. The database's Overview prints these commands with the
+names filled in:
+
+```bash
+kubectl -n pds port-forward svc/<database>-haproxy 3306:3306      # MySQL
+kubectl -n pds port-forward svc/<database>-pgbouncer 5432:5432    # PostgreSQL
+kubectl -n pds port-forward svc/<database>-rs0 27017:27017        # MongoDB
+```
+
+`--delete` is for AWS and finds nothing here. To remove a local environment,
+click Disconnect in the console, then delete the cluster (`kind delete cluster
+--name <name>`, or reset Kubernetes in Docker Desktop's settings). To keep the
+cluster and remove only PDS, with every database and backup, check that kubectl
+points at it (`kubectl config current-context`) and run:
+
+```bash
+# 1. Databases and backups, while the operators that clean up after them run.
+kubectl delete kustomizations.kustomize.toolkit.fluxcd.io instances platform --namespace flux-system --ignore-not-found &&
+kubectl delete gitrepositories.source.toolkit.fluxcd.io hub --namespace flux-system --ignore-not-found &&
+kubectl delete instances.core.openeverest.io --all --namespace pds &&
+kubectl delete perconaxtradbclusters.pxc.percona.com,perconapgclusters.pgv2.percona.com,perconaservermongodbs.psmdb.percona.com --all --namespace pds &&
+kubectl delete backups.backup.openeverest.io --all --namespace pds &&
+kubectl delete backupstorages.backup.openeverest.io --all --namespace pds
+
+# 2. PDS, once the first block has finished.
+helm uninstall pds --namespace everest-system &&
+kubectl delete validatingwebhookconfigurations percona-xtradbcluster-webhook --ignore-not-found &&
+kubectl delete clusterrolebindings,clusterroles pds-support-agent pds-support-proxy pds-support-read pds-support-admin --ignore-not-found &&
+kubectl delete namespace pds pds-support everest-system flux-system
+```
+
+Uninstalling before the first block has finished, or while a backup runs, leaves
+a namespace in Terminating, because the operator that would clear it is gone.
+Leave out `flux-system` if the cluster used Flux before the join. The custom
+resource definitions stay. The environment's Git files stay too, so a later join
+under the same name creates its databases again, empty.
 
 ## Hub on one host
 
@@ -838,6 +916,106 @@ If discovery fails at start, the adapter logs
 `OIDC sign in is off, only the password login is available` with the issuer
 and the error, and keeps serving the password login. Fix the issuer and
 restart the adapter.
+
+## Slack
+
+An Organization admin connects the Organization's Slack workspace from the
+console's Connectors page, on its Slack tab, with Add to Slack. The
+Percona-hosted control plane keeps Slack off; a self-hosted one needs its own
+Slack app. The tab says why Add to Slack is missing: no Slack app is configured, or the `slack` surface is off.
+
+A change the Assistant is asked for in Slack needs an approval: it appears as a
+card with Approve and Reject, and runs only when the person who asked approves
+it. An admin sets how far Slack conversations go in the Organization's AI
+settings: Off, Read (questions only) or Change (cards are offered). A delete is
+never available from Slack. The setting is checked again when the card is
+pressed, and turning the `slack` surface off stops events and alerts without a
+restart.
+
+A Slack conversation runs on the Organization's own key from Connectors. An
+Anthropic key answers first and streams the reply. An Organization with only a
+Cursor key is answered by Cursor, on the first model Cursor lists: the turn
+creates a Cursor cloud agent, posts the answer as one message and deletes the
+agent when the turn ends, however it ends. Without either key the person is told
+an admin has to add one.
+
+The public page "PDS for Slack: data handling" (`landing/src/pages/slack-data-handling.tsx`,
+served at `/slack-data-handling/`) states the model, retention, tenancy,
+residency and training rules. The Add to Slack screen links it, so a change to
+what PDS keeps or sends changes that page in the same PR.
+
+The control plane's public address (`adapter.hub.publicURL`) must be reachable
+from the internet, because Slack calls `/api/slack/events`,
+`/api/slack/interactions` and `/api/slack/oauth/callback` on it. Whatever sits in
+front of the UI forwards `/api/` already.
+
+1. Create the app from `deploy/slack/app-manifest.yaml`. Replace every
+   `PDS_PUBLIC_URL` with `adapter.hub.publicURL` (no trailing slash), then paste
+   the file into Slack under Create New App, From a manifest. The manifest asks
+   for the `chat:write`, `assistant:write`, `im:history`, `users:read`,
+   `users:read.email`, `channels:read` and `groups:read` bot scopes, turns on
+   Slack's agent view so people can ask the Assistant in the app's direct
+   message, subscribes to direct messages,
+   App Home opens and account changes, shows App Home, and turns token rotation
+   on. `assistant:write` lets the app show a status line and stream an answer, which
+   a workspace on a Slack plan without the agent experience does not allow.
+   `channels:read` and `groups:read` let the console list the channels the
+   app was invited to, and `users:read` and `users:read.email` tell who a person
+   is when they link their account. A workspace connected before a scope was
+   added must be disconnected and connected again before what needs it works.
+   It does not ask for `chat:write.public`, so the app must be
+   invited to a channel before it can post there.
+2. Put the app's three values in a Secret that you manage, from Basic Information
+   in Slack, and point the chart at it:
+
+   ```bash
+   kubectl -n everest-system create secret generic pds-slack \
+     --from-literal=SLACK_CLIENT_ID=<client id> \
+     --from-literal=SLACK_CLIENT_SECRET=<client secret> \
+     --from-literal=SLACK_SIGNING_SECRET=<signing secret>
+   helm upgrade --install pds charts/pds --reuse-values \
+     --set adapter.slack.existingSecret=pds-slack
+   ```
+
+   On a host without the chart, set the same three names as environment
+   variables.
+3. Turn the surface on with `adapter.features.slack=true`
+   (`ADAPTER_FEATURE_SLACK=true`). Slack and the Sixta preview are the surfaces that are off by default.
+
+Add to Slack is then offered to Organization admins. The attempt is good for ten
+minutes and one use, and finishes only for the same admin, in the same session,
+still an admin. One workspace connects to one Organization: a second
+Organization installing into a connected workspace is refused until the first
+disconnects. Disconnect on the Slack tab revokes the bot token with Slack, then
+deletes the connection and records one entry in Activity. The bot token and
+refresh token are sealed with `STATE_ENCRYPTION_KEY` like every other stored
+credential, and never reach logs, errors, responses or Activity.
+
+A connected workspace gets notifications with no model key. A background loop
+in the control plane reads each mapped Team's alerts every 30 seconds and
+posts to that Team's channel: one message when an alert starts, edited to
+"Resolved after N min" with a thread reply when it ends. An alert that fires
+again within ten minutes of resolving reopens its message. An environment that
+stops reporting gets one message, its alerts stay open, and the message is
+edited when it reports again. Which events a channel hears is the mapping's
+checkboxes. Messages go out through one filter that removes credentials,
+turns every link that is not the control plane's own address into plain text
+and never mentions everyone. The `chat_notifications` table keeps what was
+posted, so a restart posts nothing twice. No environment reports restores
+yet, so the failed restore event has no source until one does.
+
+A member of the workspace links their Slack account once. The first message to the
+app gets a Connect button, or a message only they see, that opens the console's
+consent page for ten minutes and one use. The page names the Slack workspace and
+the Slack user, and the person picks read or change access and, as an admin, a
+Team. A Slack session never gets passwords, SQL writes or delete. Linking is
+refused for a User of another Organization and when the Slack email and the PDS
+email are both known and differ; guests and external users are told only members
+may use PDS. A link lasts 30 days and ends after 7 idle days. Disconnect in App
+Home, revoking the session on the AI agents page, a deactivated Slack account,
+and disconnecting the workspace each remove it, and Activity records links and
+unlinks naming the Slack user. A PDS User without an email, such as one from
+the password era, can link: the email check applies only when both sides have one.
 
 ## Landing page
 

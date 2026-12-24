@@ -50,11 +50,17 @@ export function AuthorizeAgentPage() {
     return <Gone />;
   }
 
+  const slack = consent.data?.client.kind === "slack";
+
   return (
     <AuthCard
       wide
-      title="Allow an app to use your account?"
-      description={`An app is asking to act for you in ${productName}. Check who is asking before you allow it.`}
+      title={slack ? "Connect your Slack account" : "Allow an app to use your account?"}
+      description={
+        slack
+          ? `Slack messages to ${productName} will run as you, with the access you choose here.`
+          : `An app is asking to act for you in ${productName}. Check who is asking before you allow it.`
+      }
     >
       {consent.isPending ? (
         <div className="space-y-3" role="status" aria-label="Loading the request">

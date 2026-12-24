@@ -35,6 +35,8 @@ export { MonitoringPanel } from "./monitoring-panel";
 export { awsCleanupPath, joinDatabaseNamespace, joinOwnershipTag } from "./aws-cleanup";
 export { GuideRefusal, Mono, Step, useGuideTarget } from "./guide";
 export { openEverestPath } from "./openeverest";
+export { localCleanupPath } from "./local-cleanup";
+export { LocalBadge } from "./local-badge";
 export * from "./sizing";
 export { updatePath } from "./update-path";
 export { environmentRegion } from "./region";
@@ -42,6 +44,7 @@ export {
   deleteEnvironmentCommand,
   isEnvironmentName,
   joinEnvironmentCommand,
+  onSavedContext,
   reservedEnvironmentName,
 } from "./connect-commands";
 export type {

@@ -12,6 +12,7 @@ import {
   cliCommand,
   connectBlockedReason,
   forwardedCliCommand,
+  localForwardCommand,
   maskedConnectionUri,
   mongodbAccountNote,
   mongodbDirectNote,
@@ -40,7 +41,14 @@ const origins: readonly { id: ConnectFrom; label: string }[] = [
  * fetches the credential and writes the finished string to the clipboard, so a
  * screen share of this card gives nothing away.
  */
-export function ConnectSection({ database }: { database: Database }) {
+export function ConnectSection({
+  database,
+  local = false,
+}: {
+  database: Database;
+  /** The environment runs on its owner's machine, whose network does not reach the load balancer. */
+  local?: boolean;
+}) {
   const [from, setFrom] = useState<ConnectFrom>("laptop");
   const titleId = useId();
   // An agent connects through the MCP server, so with that surface off the
@@ -53,7 +61,11 @@ export function ConnectSection({ database }: { database: Database }) {
         <h2 id={titleId} className="text-base font-semibold">
           Connect
         </h2>
-        <AccessSummary database={database} className="text-xs text-muted-foreground" />
+        <AccessSummary
+          database={database}
+          local={local}
+          className="text-xs text-muted-foreground"
+        />
       </div>
       <div className="space-y-4 px-5 py-4">
         {database.connection ? (
@@ -84,9 +96,9 @@ export function ConnectSection({ database }: { database: Database }) {
                   </button>
                 ))}
             </div>
-            {from === "laptop" ? <FromLaptop database={database} /> : null}
-            {from === "app" ? <FromApp database={database} /> : null}
-            {from === "agent" && agentsOn ? <FromAgent database={database} /> : null}
+            {from === "laptop" ? <FromLaptop database={database} local={local} /> : null}
+            {from === "app" ? <FromApp database={database} local={local} /> : null}
+            {from === "agent" && agentsOn ? <FromAgent database={database} local={local} /> : null}
           </>
         ) : (
           <>
@@ -133,7 +145,10 @@ async function copyToClipboard(
   }
 }
 
-function FromLaptop({ database }: { database: Database }) {
+function FromLaptop({ database, local }: { database: Database; local: boolean }) {
+  if (local) {
+    return <KubectlSteps database={database} local />;
+  }
   if (copiesHere(database)) {
     return <PublicLaptop database={database} />;
   }
@@ -283,22 +298,28 @@ function CopyButton({
  *
  * A private database keeps its password on the environment, so these commands
  * are the way in. One behind a private load balancer is reached at its address
- * from the VPC, and has no Service to forward.
+ * from the VPC, and has no Service to forward. On a local environment the port
+ * is always forwarded, because on a Mac the load balancer's address exists only
+ * inside Docker, and kubectl already points at the Kubernetes cluster.
  */
-function KubectlSteps({ database }: { database: Database }) {
+function KubectlSteps({ database, local = false }: { database: Database; local?: boolean }) {
   const environment = database.environment;
-  const direct = reachabilityOf(database) === "external";
+  const direct = !local && reachabilityOf(database) === "external";
   const steps = [
-    { title: "Point kubectl at the Kubernetes cluster", value: useContextCommand(environment) },
+    {
+      title: "Point kubectl at the Kubernetes cluster",
+      value: local ? "" : useContextCommand(environment),
+    },
     { title: "Read the password", value: readSecretCommand(database) },
     {
       title: "Forward the port, in its own shell",
-      value: direct ? "" : portForwardCommand(database),
+      value: direct ? "" : local ? localForwardCommand(database) : portForwardCommand(database),
     },
     direct
       ? { title: "Connect from your VPC", value: cliCommand(database, "") }
       : { title: "Connect", value: forwardedCliCommand(database) },
   ].filter((step) => step.value !== "");
+  const passwordStep = local ? 1 : 2;
 
   return (
     <>
@@ -306,7 +327,7 @@ function KubectlSteps({ database }: { database: Database }) {
         {direct
           ? "Run these from your VPC, or a network connected to it."
           : "Run these in a terminal where kubectl reaches the Kubernetes cluster."}{" "}
-        The password stays on the Kubernetes cluster: step 2 reads it there.
+        The password stays on the Kubernetes cluster: step {passwordStep} reads it there.
       </p>
       <ol className="space-y-4">
         {steps.map((step, index) => (
@@ -329,11 +350,17 @@ function KubectlSteps({ database }: { database: Database }) {
         ))}
       </ol>
       <p className="text-xs text-muted-foreground">
-        Step {steps.length} asks for the password from step 2. Your kubeconfig may call the context
-        something other than <span className="font-mono">{environment}</span>.
+        Step {steps.length} asks for the password from step {passwordStep}.
+        {local ? null : (
+          <>
+            {" "}
+            Your kubeconfig may call the context something other than{" "}
+            <span className="font-mono">{environment}</span>.
+          </>
+        )}
       </p>
-      <MemberAddresses database={database} withAccountNote />
-      {visibilityOf(database) === "cluster" ? (
+      {local ? null : <MemberAddresses database={database} withAccountNote />}
+      {!local && visibilityOf(database) === "cluster" ? (
         <div className="flex items-start gap-3 rounded-lg border border-border bg-card px-4 py-3">
           <Info
             className="mt-0.5 size-4 shrink-0 text-muted-foreground"
@@ -356,7 +383,7 @@ function KubectlSteps({ database }: { database: Database }) {
  * Either way the password comes from the Secret on the environment, so it
  * stays out of code and images.
  */
-function FromApp({ database }: { database: Database }) {
+function FromApp({ database, local }: { database: Database; local: boolean }) {
   const connection = database.connection;
   const reachability = reachabilityOf(database);
   if (!connection) {
@@ -365,7 +392,7 @@ function FromApp({ database }: { database: Database }) {
 
   return (
     <>
-      <p className="text-sm">{appReach(database)}</p>
+      <p className="text-sm">{appReach(database, local)}</p>
       <dl className="grid grid-cols-[auto_minmax(0,1fr)] gap-x-6 gap-y-2 text-sm">
         {/* A pending external database publishes its in-cluster host, which a
             client outside the cluster cannot use. */}
@@ -385,8 +412,8 @@ function FromApp({ database }: { database: Database }) {
             </>
           ) : (
             <>
-              A Secret in namespace <span className="font-mono">{database.namespace}</span>. Step 2
-              under From your laptop names it and reads it.
+              A Secret in namespace <span className="font-mono">{database.namespace}</span>. Step{" "}
+              {local ? 1 : 2} under From your laptop names it and reads it.
             </>
           )}
         </dd>
@@ -414,13 +441,16 @@ function FromApp({ database }: { database: Database }) {
   );
 }
 
-function appReach(database: Database): string {
+function appReach(database: Database, local: boolean): string {
   const reachability = reachabilityOf(database);
   if (reachability === "internal") {
     return "An app running on the same Kubernetes cluster connects to the in-cluster address and reads the password from the Secret, so nothing secret goes into your code or your image.";
   }
   if (reachability === "pending") {
     return `The host appears once the load balancer has an address. Until then, only an app on ${database.environment} can connect.`;
+  }
+  if (local) {
+    return "An app on the same Kubernetes cluster, or in a container on its Docker network, connects at this address and reads the password from the Secret, so nothing secret goes into your code or your image.";
   }
   if (visibilityOf(database) === "private") {
     return "An app in your VPC, or a network connected to it, connects at this address and reads the password from the Secret, so nothing secret goes into your code or your image.";
@@ -434,8 +464,8 @@ function appReach(database: Database): string {
  * plane hands over, which only a public database's is. Any other database
  * says so rather than suggesting a prompt that cannot work.
  */
-function FromAgent({ database }: { database: Database }) {
-  if (!copiesHere(database)) {
+function FromAgent({ database, local }: { database: Database; local: boolean }) {
+  if (local || !copiesHere(database)) {
     return (
       <p className="text-sm text-muted-foreground">
         An AI agent connects from your computer with a password the control plane hands over. The

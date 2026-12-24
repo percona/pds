@@ -8,14 +8,10 @@ import {
   Mono,
   Step,
   awsCleanupPath,
+  localCleanupPath,
+  onSavedContext,
   useGuideTarget,
 } from "@/features/environments";
-
-// A terminal that skipped step 1 still has the customer's default kubeconfig,
-// so every block that changes the environment first checks that kubectl is on the
-// context step 1 saved. It compares for equality: searching for the environment
-// name would accept "production" for an environment called "prod".
-const onThisEnvironment = '[ "$(kubectl config current-context)" = "${CONTEXT:?}" ]';
 
 /**
  * How to keep a disconnected environment's databases and run them with OpenEverest.
@@ -25,7 +21,7 @@ const onThisEnvironment = '[ "$(kubectl config current-context)" = "${CONTEXT:?}
  * already be gone from the environments list.
  */
 export function OpenEverestPage() {
-  const { name, namespace, region, regionUnknown, pending, problem } = useGuideTarget();
+  const { name, namespace, region, regionUnknown, local, pending, problem } = useGuideTarget();
 
   if (problem) {
     return <GuideRefusal title="Continue with OpenEverest" problem={problem} />;
@@ -50,45 +46,49 @@ export function OpenEverestPage() {
         description={`Keep the databases on ${name} and run them with OpenEverest yourself. Do these steps in order, then remove the environment from Percona Database Service.`}
       />
 
-      <Step n={1} title="Set the variables">
-        <p className="text-sm text-muted-foreground">
-          Every command below reads these, so run this block again in any new terminal. Change{" "}
-          <Mono>REGION</Mono> if the EKS cluster was created in another region,{" "}
-          <Mono>NAMESPACE</Mono> if its databases run somewhere else, and <Mono>RELEASE</Mono> if
-          the platform release is not named <Mono>pds</Mono>. The two kubeconfig lines give these
-          commands a kubeconfig of their own, and the last two lines save its context and print it.
-          Every command that changes the Kubernetes cluster checks that kubectl is still on the
-          saved context, so a terminal that skipped this step stops instead of changing another
-          Kubernetes cluster.
-        </p>
-        {regionUnknown ? (
-          <p className="flex items-center gap-2 text-sm">
-            <CircleAlert className="size-4 text-warning" strokeWidth={1.5} aria-hidden="true" />
-            <span>
-              The default region could not be read. Set <Mono>REGION</Mono> to the region the EKS
-              environment was created in.
-            </span>
+      {local ? (
+        <LocalVariables namespace={namespace} />
+      ) : (
+        <Step n={1} title="Set the variables">
+          <p className="text-sm text-muted-foreground">
+            Every command below reads these, so run this block again in any new terminal. Change{" "}
+            <Mono>REGION</Mono> if the EKS cluster was created in another region,{" "}
+            <Mono>NAMESPACE</Mono> if its databases run somewhere else, and <Mono>RELEASE</Mono> if
+            the platform release is not named <Mono>pds</Mono>. The two kubeconfig lines give these
+            commands a kubeconfig of their own, and the last two lines save its context and print
+            it. Every command that changes the Kubernetes cluster checks that kubectl is still on
+            the saved context, so a terminal that skipped this step stops instead of changing
+            another Kubernetes cluster.
           </p>
-        ) : null}
-        <CommandBlock
-          command={[
-            `export CLUSTER=${name}`,
-            `export NAMESPACE=${namespace}`,
-            `export REGION=${region}`,
-            "export RELEASE=pds",
-            'export KUBECONFIG="$(mktemp)"',
-            'aws eks update-kubeconfig --name "$CLUSTER" --region "$REGION"',
-            'export CONTEXT="$(kubectl config current-context)"',
-            'echo "$CONTEXT" | grep -F "$CLUSTER"',
-          ].join("\n")}
-        />
-        <p className="text-sm text-muted-foreground">
-          The last command prints the context kubectl uses. If it prints nothing, kubectl is not
-          pointed at this Kubernetes cluster, so do not go on. On a Kubernetes cluster that is not
-          EKS, skip the <Mono>aws</Mono> command and copy that Kubernetes cluster&apos;s kubeconfig
-          to <Mono>$KUBECONFIG</Mono> instead.
-        </p>
-      </Step>
+          {regionUnknown ? (
+            <p className="flex items-center gap-2 text-sm">
+              <CircleAlert className="size-4 text-warning" strokeWidth={1.5} aria-hidden="true" />
+              <span>
+                The default region could not be read. Set <Mono>REGION</Mono> to the region the EKS
+                environment was created in.
+              </span>
+            </p>
+          ) : null}
+          <CommandBlock
+            command={[
+              `export CLUSTER=${name}`,
+              `export NAMESPACE=${namespace}`,
+              `export REGION=${region}`,
+              "export RELEASE=pds",
+              'export KUBECONFIG="$(mktemp)"',
+              'aws eks update-kubeconfig --name "$CLUSTER" --region "$REGION"',
+              'export CONTEXT="$(kubectl config current-context)"',
+              'echo "$CONTEXT" | grep -F "$CLUSTER"',
+            ].join("\n")}
+          />
+          <p className="text-sm text-muted-foreground">
+            The last command prints the context kubectl uses. If it prints nothing, kubectl is not
+            pointed at this Kubernetes cluster, so do not go on. On a Kubernetes cluster that is not
+            EKS, skip the <Mono>aws</Mono> command and copy that Kubernetes cluster&apos;s
+            kubeconfig to <Mono>$KUBECONFIG</Mono> instead.
+          </p>
+        </Step>
+      )}
 
       <Step n={2} title="Check the OpenEverest version">
         <p className="text-sm text-muted-foreground">
@@ -118,7 +118,7 @@ export function OpenEverestPage() {
         </p>
         <CommandBlock
           command={[
-            `${onThisEnvironment} &&`,
+            `${onSavedContext} &&`,
             `kubectl -n flux-system patch kustomization instances --type merge -p '{"spec":{"prune":false}}' &&`,
             "kubectl -n flux-system delete kustomization instances",
           ].join("\n")}
@@ -131,7 +131,7 @@ export function OpenEverestPage() {
         </p>
         <CommandBlock
           command={[
-            `${onThisEnvironment} &&`,
+            `${onSavedContext} &&`,
             `kubectl -n flux-system patch kustomization platform --type merge -p '{"spec":{"prune":false}}' &&`,
             "kubectl -n flux-system delete kustomization platform",
           ].join("\n")}
@@ -142,7 +142,7 @@ export function OpenEverestPage() {
         </p>
         <CommandBlock
           command={[
-            `${onThisEnvironment} &&`,
+            `${onSavedContext} &&`,
             "kubectl -n flux-system delete gitrepository hub --ignore-not-found &&",
             "kubectl -n flux-system delete secret hub-github --ignore-not-found &&",
             "kubectl -n flux-system delete serviceaccount hub-instances --ignore-not-found &&",
@@ -160,7 +160,7 @@ export function OpenEverestPage() {
         </p>
         <CommandBlock
           command={[
-            `${onThisEnvironment} &&`,
+            `${onSavedContext} &&`,
             'kubectl -n everest-system scale deploy "${RELEASE}-adapter" --replicas=0 &&',
             'legacy="$(kubectl get deploy pds-agent -n pds-agent -o name --ignore-not-found)" &&',
             '{ [ -z "$legacy" ] || kubectl scale -n pds-agent --replicas=0 "$legacy"; }',
@@ -200,22 +200,31 @@ export function OpenEverestPage() {
         </p>
         <CommandBlock
           command={[
-            `${onThisEnvironment} &&`,
+            `${onSavedContext} &&`,
             'kubectl delete secret "${RELEASE}-everest" -n everest-system --ignore-not-found &&',
             "kubectl delete secret pds-everest -n pds-agent --ignore-not-found",
           ].join("\n")}
         />
       </Step>
 
-      <Step n={6} title="Keep the backup user and bucket">
-        <p className="text-sm text-muted-foreground">
-          Backups still write to the backup bucket with the key of the backup IAM user{" "}
-          <Mono>pds-{name}</Mono>. The bucket is <Mono>pds-&lt;account-id&gt;-{name}</Mono>, or a
-          shortened name that ends in a hash for a long EKS cluster name. A join with{" "}
-          <Mono>--local</Mono> made neither. Keep both, and do not run the delete command for as
-          long as the databases run.
-        </p>
-      </Step>
+      {local ? (
+        <Step n={6} title="Keep the Kubernetes cluster">
+          <p className="text-sm text-muted-foreground">
+            Backups are stored on the same Kubernetes cluster as the databases, so deleting it
+            deletes both. The join made nothing in AWS.
+          </p>
+        </Step>
+      ) : (
+        <Step n={6} title="Keep the backup user and bucket">
+          <p className="text-sm text-muted-foreground">
+            Backups still write to the backup bucket with the key of the backup IAM user{" "}
+            <Mono>pds-{name}</Mono>. The bucket is <Mono>pds-&lt;account-id&gt;-{name}</Mono>, or a
+            shortened name that ends in a hash for a long EKS cluster name. A join with{" "}
+            <Mono>--local</Mono> made neither. Keep both, and do not run the delete command for as
+            long as the databases run.
+          </p>
+        </Step>
+      )}
 
       <Step n={7} title="Remove the environment from PDS">
         <p className="text-sm text-muted-foreground">
@@ -232,16 +241,43 @@ export function OpenEverestPage() {
           Kubernetes cluster you run yourself.
         </p>
         <p className="text-sm text-muted-foreground">
-          To delete everything later, use the delete command. Take care: it deletes the databases,
-          the backup user and the backup bucket that this hand-over keeps.
+          {local
+            ? "To delete everything later, follow the removal steps. Take care: they delete the databases and the backups that this hand-over keeps."
+            : "To delete everything later, use the delete command. Take care: it deletes the databases, the backup user and the backup bucket that this hand-over keeps."}
         </p>
         <Link
-          to={awsCleanupPath(name, namespace)}
+          to={local ? localCleanupPath(name, namespace) : awsCleanupPath(name, namespace)}
           className="rounded-md text-sm font-medium text-primary hover:underline focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
         >
-          View delete command
+          {local ? "View removal steps" : "View delete command"}
         </Link>
       </Step>
     </div>
+  );
+}
+
+/** Step 1 for a local environment, whose Kubernetes cluster is the one kubectl points at. */
+function LocalVariables({ namespace }: { namespace: string }) {
+  return (
+    <Step n={1} title="Set the variables">
+      <p className="text-sm text-muted-foreground">
+        Point kubectl at this environment&apos;s Kubernetes cluster, then run this block. Every
+        command below reads these, so run it again in any new terminal. It copies the current
+        context to a kubeconfig of its own and prints it. Check that it is the right one before you
+        go on: every command that changes the Kubernetes cluster stops unless kubectl is still on
+        it.
+      </p>
+      <CommandBlock
+        command={[
+          `export NAMESPACE=${namespace}`,
+          "export RELEASE=pds",
+          'LOCAL_KUBECONFIG="$(mktemp)"',
+          'kubectl config view --minify --flatten >"$LOCAL_KUBECONFIG"',
+          'export KUBECONFIG="$LOCAL_KUBECONFIG"',
+          'export CONTEXT="$(kubectl config current-context)"',
+          'echo "$CONTEXT"',
+        ].join("\n")}
+      />
+    </Step>
   );
 }

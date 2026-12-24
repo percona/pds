@@ -20,6 +20,9 @@ function where(agent: AgentSession): { text: string; mono: boolean } {
   if (agent.kind === "local") {
     return { text: "Built into this control plane", mono: false };
   }
+  if (agent.kind === "slack") {
+    return { text: `Workspace ${agent.chatWorkspace}, Slack user ${agent.chatUser}`, mono: false };
+  }
 
   return agent.host
     ? { text: agent.host, mono: true }
@@ -67,7 +70,8 @@ function AgentRow({ agent, now }: { agent: AgentSession; now: Date }) {
         loading={revoke.isPending}
         onClick={() =>
           revoke.mutate(agent.id, {
-            onSuccess: () => toast.success("Agent signed out"),
+            onSuccess: () =>
+              toast.success(agent.kind === "slack" ? "Slack disconnected" : "Agent signed out"),
             onError: (failed) => toast.error(failed.message),
           })
         }

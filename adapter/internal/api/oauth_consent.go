@@ -26,12 +26,20 @@ type consentRequest struct {
 	SQLWrites      bool   `json:"sqlWrites"`
 }
 
+// consentChat names the Slack account a link is for, so the person can check
+// it is theirs.
+type consentChat struct {
+	Workspace string `json:"workspace"`
+	User      string `json:"user"`
+}
+
 type consentClient struct {
-	Name         string `json:"name"`
-	Host         string `json:"host"`
-	Kind         string `json:"kind"`
-	RedirectHost string `json:"redirectHost"`
-	Loopback     bool   `json:"loopback"`
+	Chat         *consentChat `json:"chat,omitempty"`
+	Name         string       `json:"name"`
+	Host         string       `json:"host"`
+	Kind         string       `json:"kind"`
+	RedirectHost string       `json:"redirectHost"`
+	Loopback     bool         `json:"loopback"`
 }
 
 type consentTeam struct {
@@ -67,7 +75,7 @@ type consentRedirect struct {
 // approval.
 func (s *Server) registerConsentRoutes(open chi.Router) {
 	open.Group(func(c chi.Router) {
-		c.Use(s.requireOAuth)
+		c.Use(s.requireAgentConsole)
 
 		c.Route("/agent-consent", func(consent chi.Router) {
 			consent.Post("/lookup", s.consentCall(s.lookupConsent))
@@ -136,13 +144,14 @@ func (s *Server) lookupConsent(w http.ResponseWriter, r *http.Request, who auth.
 		})
 	}
 
-	Respond(w, r, consentResponse{
-		Client: consentClient{
-			Name: screen.ClientName, Host: screen.ClientHost, Kind: screen.ClientKind,
-			RedirectHost: screen.RedirectHost, Loopback: screen.LoopbackRedirect,
-		},
-		ExpiresAt: screen.ExpiresAt, Organizations: organizations,
-	}, nil)
+	client := consentClient{
+		Name: screen.ClientName, Host: screen.ClientHost, Kind: screen.ClientKind,
+		RedirectHost: screen.RedirectHost, Loopback: screen.LoopbackRedirect,
+	}
+	if screen.Chat != nil {
+		client.Chat = &consentChat{Workspace: screen.Chat.WorkspaceName, User: screen.Chat.UserName}
+	}
+	Respond(w, r, consentResponse{Client: client, ExpiresAt: screen.ExpiresAt, Organizations: organizations}, nil)
 
 	return nil
 }
@@ -181,6 +190,10 @@ func consentError(err error) *AppError {
 		return NotFound("That sign in request has expired or was already answered. Start again from the app.")
 	case errors.Is(err, service.ErrConsentTarget):
 		return NotFound("That organization and team cannot be used for this sign in. Choose another.")
+	case errors.Is(err, service.ErrChatOrganization):
+		return Forbidden("This Slack workspace is connected to a different organization.")
+	case errors.Is(err, service.ErrChatEmail):
+		return Forbidden("The email on your Slack account is not the email on your PDS account.")
 	case errors.Is(err, service.ErrConsentGrants):
 		return Validation("Those permissions are more than this organization or this app allows. Choose less.")
 	default:
