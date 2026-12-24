@@ -209,11 +209,13 @@ func New(values map[string]bool) (*Set, error) {
 
 // Enabled reports whether a surface is on. An unknown name reads as on: the UI
 // and the adapter ship separately, so a name one side has not heard of yet must
-// not hide the surface behind it. With no set, every surface is on but the ones
-// in offByDefault.
+// not hide the surface behind it. With no set, the deployment never configured
+// flags and behaves as it did before they existed: every surface is on except
+// the Sixta preview, which sends database metadata to a processor and is never
+// on by accident.
 func (s *Set) Enabled(ctx context.Context, name string) bool {
 	if s == nil {
-		return defaultsOn(name)
+		return name != Sixta
 	}
 
 	return s.client.Boolean(ctx, name, true, openfeature.EvaluationContext{})

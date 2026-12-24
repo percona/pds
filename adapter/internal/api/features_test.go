@@ -398,7 +398,7 @@ func TestWithoutAFlagSetNoRouteIsGated(t *testing.T) {
 	}
 }
 
-func TestFeatureRouteWithoutAFlagSetServesEverySurfaceButThePreviews(t *testing.T) {
+func TestFeatureRouteWithoutAFlagSetServesEverySurfaceButTheSixtaPreview(t *testing.T) {
 	// A server built without a set is the deployment that never configured
 	// flags, and it must behave as it did before flags existed.
 	srv := api.NewServer(api.Deps{
@@ -413,7 +413,7 @@ func TestFeatureRouteWithoutAFlagSetServesEverySurfaceButThePreviews(t *testing.
 	flags := decodeBody(t, rec)["flags"].(map[string]any)
 
 	for _, name := range features.Names() {
-		want := name != features.Sixta && name != features.Slack
+		want := name != features.Sixta
 		assert.Equal(t, want, flags[name], "%s should be %v", name, want)
 	}
 }
