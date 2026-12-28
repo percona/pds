@@ -321,7 +321,7 @@ the console's Connect command prints. See
 [Hub on one host](docs/deployment.md#hub-on-one-host).
 
 ```bash
-PDS_VERSION=0.1.0-alpha.3   # pick a release from github.com/percona/pds/releases
+PDS_VERSION=0.1.0-alpha.12   # newest release on github.com/percona/pds/releases
 kubectl create namespace everest-system
 kubectl -n everest-system create secret generic hub-github \
   --from-literal=HUB_GITHUB_TOKEN=... --from-literal=HUB_REGISTRY_TOKEN=...
@@ -342,7 +342,11 @@ scripts/up.sh --kubeconfig /path/to/kubeconfig \
   --hub --hub-public-url https://hub.example.com
 ```
 
-The packages are private for now, so log in to `ghcr.io` first.
+The chart `oci://ghcr.io/percona/charts/pds` and the adapter image
+`ghcr.io/percona/percona-services-adapter` can be pulled without logging in.
+The UI image `ghcr.io/percona/percona-services-ui` is private, so give the
+Kubernetes cluster a pull Secret that can read it and pass that Secret through
+`imagePullSecrets`.
 [docs/deployment.md](docs/deployment.md#hub-on-kubernetes) has the Secret and
 the GitHub org.
 
