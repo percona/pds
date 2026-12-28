@@ -2,7 +2,7 @@ import { render, screen, within } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 const usEast1 = {
-  nodeHour: { "t3.2xlarge": 0.3328 },
+  nodeHour: { "t3.2xlarge": 0.3328, "m6i.xlarge": 0.192 },
   eksControlPlaneHour: 0.1,
   natGatewayHour: 0.045,
   gp3GbMonth: 0.08,
@@ -54,7 +54,7 @@ describe("Cost on AWS page", () => {
 
     expect(screen.getByText(/Total before databases: about \$1,107 a month/)).toBeInTheDocument();
     expect(
-      screen.getByText(/about \$1,100 a month before your first database/),
+      screen.getByText(/the setup command with its defaults is about \$1,100 a month/),
     ).toBeInTheDocument();
   });
 
@@ -72,6 +72,26 @@ describe("Cost on AWS page", () => {
       within(base).getByText("$0.05 an hour, plus $0.045 per GB through it"),
     ).toBeInTheDocument();
     expect(within(base).getByText("$36.50 before traffic")).toBeInTheDocument();
+  });
+
+  it("prices a managed environment of the default size, with EKS extended support", async () => {
+    await renderPage(usEast1, "2026-12-01");
+
+    const managed = screen.getByRole("table", { name: /managed environment of the default size/ });
+    expect(
+      within(managed).getByText("EKS control plane (Kubernetes 1.33, extended support)"),
+    ).toBeInTheDocument();
+    expect(within(managed).getByText("$0.60 an hour")).toBeInTheDocument();
+    expect(within(managed).getByText("$438.00")).toBeInTheDocument();
+    expect(within(managed).getByText("$0.192 an hour each")).toBeInTheDocument();
+    expect(within(managed).getByText("$420.48")).toBeInTheDocument();
+    expect(within(managed).getByText("3 × 20 GB")).toBeInTheDocument();
+    expect(within(managed).getByText("$4.80")).toBeInTheDocument();
+
+    expect(screen.getByText(/Total before databases: about \$900 a month/)).toBeInTheDocument();
+    expect(
+      screen.getByText(/a managed environment of the default size is\s+about \$900 a month/),
+    ).toBeInTheDocument();
   });
 
   it("refuses to render without the node price it describes", async () => {

@@ -355,9 +355,20 @@ then Run a command yourself instead), or mint the command with
 
 A managed environment is an environment the control plane builds for you in
 your own AWS account. Connect leaves the Kubernetes cluster to you; a managed
-environment has the control plane make it: a dedicated VPC, an EKS cluster with
-a node group, a backup bucket, and the same agent a connected environment
-runs. Both appear on the Environments page.
+environment has the control plane make it, and then runs the same agent a
+connected environment runs. Both appear on the Environments page.
+
+A create builds these in the AWS account, in the Region you pick:
+
+- A dedicated VPC with two public and two private subnets, an internet
+  gateway, and one NAT gateway with an Elastic IP address. The nodes run in
+  the private subnets.
+- An EKS cluster on Kubernetes 1.33 with a private endpoint, and one node
+  group of the size described below.
+- The EBS CSI driver for storage, CoreDNS, and the Pod Identity agent.
+- An S3 bucket for backups, and the IAM user the backups write as.
+- PDS on the Kubernetes cluster, which then reports to the control plane as
+  an environment.
 
 1. **Connect an AWS account.** Under Environments, in Create an environment,
    choose Connect an AWS account. The console prints one command. Run it in AWS

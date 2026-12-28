@@ -630,6 +630,19 @@ The control plane's Git write credentials act as cluster-admin on every managed
 environment it serves, because the release is applied by an account with
 cluster-admin. Guard them like the cluster-admin of each environment.
 
+A create builds these in the AWS account, in the Region picked in the console:
+
+- A dedicated VPC with two public and two private subnets, an internet
+  gateway, and one NAT gateway with an Elastic IP address. The nodes run in
+  the private subnets.
+- An EKS cluster on Kubernetes 1.33 with a private endpoint, and one node
+  group. A new environment starts on 1.33, and an upgrade run moves an
+  existing environment up one minor version at a time.
+- The EBS CSI driver for storage, CoreDNS, and the Pod Identity agent.
+- An S3 bucket for backups, and the IAM user the backups write as.
+- PDS on the Kubernetes cluster, which then reports to the control plane as
+  an environment.
+
 Each managed environment has a size, chosen on the Create environment page and
 stored with it: a node type from a curated list of eight (m6i.large, m6i.xlarge,
 m6i.2xlarge, t3.xlarge, t3.2xlarge, m7i-flex.xlarge, m7i-flex.2xlarge and
