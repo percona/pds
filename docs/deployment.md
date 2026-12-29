@@ -149,10 +149,12 @@ registry token that is not attested as distinct.
 A published GitHub Release builds linux/amd64 images
 `ghcr.io/percona/percona-services-adapter` and `-ui`, and the chart
 `oci://ghcr.io/percona/charts/pds`, all tagged with the release version minus
-the `v`. Pushes to `main` publish nothing. The GHCR packages are private for
-now. Until they are public, run `helm registry login ghcr.io` with a token
-that can read packages, and give the cluster a pull Secret for the images
-through `imagePullSecrets`. Check the signature with
+the `v`. Pushes to `main` publish nothing. The chart and the adapter image
+can be pulled anonymously, so installing the chart from
+`oci://ghcr.io/percona/charts/pds` needs no registry login. The UI image
+`ghcr.io/percona/percona-services-ui` is private: give the Kubernetes cluster
+a pull Secret that can read it, and pass that Secret through
+`imagePullSecrets`. Check the signature with
 `cosign verify ghcr.io/percona/charts/pds:$PDS_VERSION`.
 
 This checkout installs the same hub. `IMAGE_REGISTRY` is a prefix with no
@@ -458,7 +460,7 @@ First time:
 1. Provision the host and the database. Confirm the host reaches the database.
 2. Copy `deploy/compose/` from the release you run to a directory on the host.
    The commands below run from that directory.
-3. Log in to the registry with a `packages:read` token for the private images:
+3. Log in to the registry with a `packages:read` token for the private UI image:
    `docker login ghcr.io -u <user> --password-stdin`, reading the token from
    standard input.
 4. Copy `pds.env.example` to `pds.env`, mode 600, and fill it. The template
