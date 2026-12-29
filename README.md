@@ -327,7 +327,7 @@ the console's Connect command prints. See
 [Hub on one host](docs/deployment.md#hub-on-one-host).
 
 ```bash
-PDS_VERSION=0.1.0-alpha.3   # pick a release from github.com/percona/pds/releases
+PDS_VERSION=0.1.0-alpha.12   # newest release on github.com/percona/pds/releases
 kubectl create namespace everest-system
 kubectl -n everest-system create secret generic hub-github \
   --from-literal=HUB_GITHUB_TOKEN=... --from-literal=HUB_REGISTRY_TOKEN=...
@@ -348,7 +348,11 @@ scripts/up.sh --kubeconfig /path/to/kubeconfig \
   --hub --hub-public-url https://hub.example.com
 ```
 
-The packages are private for now, so log in to `ghcr.io` first.
+The chart `oci://ghcr.io/percona/charts/pds` and the adapter image
+`ghcr.io/percona/percona-services-adapter` can be pulled without logging in.
+The UI image `ghcr.io/percona/percona-services-ui` is private, so give the
+Kubernetes cluster a pull Secret that can read it and pass that Secret through
+`imagePullSecrets`.
 [docs/deployment.md](docs/deployment.md#hub-on-kubernetes) has the Secret and
 the GitHub org.
 
@@ -361,9 +365,20 @@ then Run a command yourself instead), or mint the command with
 
 A managed environment is an environment the control plane builds for you in
 your own AWS account. Connect leaves the Kubernetes cluster to you; a managed
-environment has the control plane make it: a dedicated VPC, an EKS cluster with
-a node group, a backup bucket, and the same agent a connected environment
-runs. Both appear on the Environments page.
+environment has the control plane make it, and then runs the same agent a
+connected environment runs. Both appear on the Environments page.
+
+A create builds these in the AWS account, in the Region you pick:
+
+- A dedicated VPC with two public and two private subnets, an internet
+  gateway, and one NAT gateway with an Elastic IP address. The nodes run in
+  the private subnets.
+- An EKS cluster on Kubernetes 1.33 with a private endpoint, and one node
+  group of the size described below.
+- The EBS CSI driver for storage, CoreDNS, and the Pod Identity agent.
+- An S3 bucket for backups, and the IAM user the backups write as.
+- PDS on the Kubernetes cluster, which then reports to the control plane as
+  an environment.
 
 1. **Connect an AWS account.** Under Environments, in Create an environment,
    choose Connect an AWS account. The console prints one command. Run it in AWS
@@ -476,8 +491,8 @@ sign in again unless the Organization's limits now refuse what it asks for.
 - **Feature flags.** `adapter.features` turns surfaces on and off. A surface
   that is off answers 501 and disappears from the UI. `mcp` is the exception:
   it hides the AI agents page (`/agents`) and turns off the agent sign in
-  endpoints, which answer 404. Every surface is on until you turn it
-  off, except `sixta`, a technical preview, and `slack`, which are off until you turn them on.
+  endpoints, which answer 404. [Feature flags](docs/deployment.md#feature-flags)
+  lists every flag, its environment variable and its default.
 - **Versions.** OpenEverest (2.0.0-dev.4 today), its providers, the
   operators and PMM are pinned together in `charts/pds/compatibility.yaml`.
   Only a fresh install of the pin is supported; see
