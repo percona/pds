@@ -30,6 +30,63 @@ turn on OIDC.
 | `values-hub-lab.yaml` | Hub in the lab | An overlay on the chart defaults that adds a host path for `gitDir`. It turns nothing off by itself |
 | `values-spoke.yaml` | Connected environment | Overlay the chart snapshot renders. The Connect command writes the same shape, and a managed environment's release is rendered from it; the lab does not install this file |
 
+## Feature flags
+
+Each product surface has a flag. The chart sets them under
+`adapter.features`, and the chart writes one `ADAPTER_FEATURE_` environment
+variable per entry (`charts/pds/templates/_helpers.tpl`). On a host without
+the chart, set the variables directly. The adapter reads the flags once at
+start, so a change takes effect after a restart. `GET /api/features`
+publishes the resolved set, which is where the UI reads it.
+
+A surface that is off answers 501 with "The <surface> surface is turned
+off." on the routes listed below. `mcp` is the exception: its endpoints
+answer 404.
+
+| Flag | Chart value | Environment variable | Default | When it is off |
+|------|-------------|----------------------|---------|----------------|
+| `databases` | `adapter.features.databases` | `ADAPTER_FEATURE_DATABASES` | On | Every route under `/api/databases` answers 501, including the backup and metrics routes below. |
+| `clusters` | `adapter.features.clusters` | `ADAPTER_FEATURE_CLUSTERS` | On | The connect guide, join tokens, cloud connections and cloud connection tokens, and the routes under `/api/environments/{name}` answer 501, including the support access routes. `GET /api/environments` stays on. |
+| `backups` | `adapter.features.backups` | `ADAPTER_FEATURE_BACKUPS` | On | Backup, the backup list, the backup schedule and restore for a database answer 501. |
+| `connections` | `adapter.features.connections` | `ADAPTER_FEATURE_CONNECTIONS` | On | `GET /api/connections` and the admin writes that set or delete a connection answer 501. |
+| `support` | `adapter.features.support` | `ADAPTER_FEATURE_SUPPORT` | On | The routes under `/api/support/tickets` answer 501. |
+| `support-access` | `adapter.features.support-access` | `ADAPTER_FEATURE_SUPPORT_ACCESS` | On, but off on a hub without the support access private network | The support access routes under `/api/environments/{name}/support-access` answer 501. |
+| `chat` | `adapter.features.chat` | `ADAPTER_FEATURE_CHAT` | On | The routes under `/api/chat` answer 501. |
+| `assistant` | `adapter.features.assistant` | `ADAPTER_FEATURE_ASSISTANT` | On | `GET /api/assistant/models` answers 501. |
+| `metrics` | `adapter.features.metrics` | `ADAPTER_FEATURE_METRICS` | On | `GET /api/databases/{id}/{hubID}/metrics` answers 501. |
+| `activity` | `adapter.features.activity` | `ADAPTER_FEATURE_ACTIVITY` | On | The routes under `/api/activity` answer 501. |
+| `mcp` | `adapter.features.mcp` | `ADAPTER_FEATURE_MCP` | On | `/mcp`, the OAuth metadata and the `/oauth/` authorize, token, register and revoke endpoints answer 404. The consent calls under `/api/agent-consent`, `/api/agent-sessions` and `/oauth/chat-link` answer 404 too, unless `slack` is on. The AI agents page (`/agents`) shows the not found page. |
+| `slack` | `adapter.features.slack` | `ADAPTER_FEATURE_SLACK` | Off | The Slack OAuth callback, install, disconnect, channels and mappings routes under `/api/slack` answer 501. `GET /api/slack/connection` still answers, and reports that the surface is turned off. |
+
+Defaults and overrides:
+
+- Every flag is on unless it is set, except `slack`, which is off until an
+  operator turns it on. The chart and `deploy/compose/pds.env.example` name
+  `slack: false` and `activity: true`.
+- `support-access` is on by default, but the adapter turns it off at start on
+  a hub where the [support access network](#support-access-network) is not
+  configured. The `SUPPORT_TAILNET` settings are all or nothing, and a partial
+  set counts as none. On such a hub the flag stays off even when
+  `adapter.features.support-access` or `ADAPTER_FEATURE_SUPPORT_ACCESS` is
+  `true`.
+- `slack` also needs the Slack app's credentials before it can be connected.
+  See [Slack](#slack).
+
+Values:
+
+- On: `true`, `t`, `1`, `on`, `yes`, `y`. Off: `false`, `f`, `0`, `off`,
+  `no`, `n`. Case does not matter.
+- An empty value, or one that is only whitespace, counts as unset, so the
+  flag keeps its default. Any other value stops the adapter starting.
+- An `ADAPTER_FEATURE_` variable that names no surface stops the adapter
+  starting, because a typo would otherwise leave a surface on.
+- A flag whose surface was deleted is retired. For one release, setting a
+  retired variable is ignored with one warning at start, and the release
+  after that refuses it. An empty retired variable does not warn. The retired
+  names are `alert-analysis`, `logs`, `recommendations`, `investigate`,
+  `platform-status`, `alerts`, `assistant-openai`, `assistant-gemini` and
+  `assistant-openrouter`. See [Removed Chat providers](#removed-chat-providers).
+
 ## Laptop
 
 ```bash

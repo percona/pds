@@ -141,8 +141,10 @@ adapter:
   # where the UI reads it, so one entry turns a surface off in both halves.
   #
   # Surfaces: databases, clusters, backups, connections, support,
-  # chat, assistant, metrics, activity, mcp, slack. Every surface is on
-  # except slack, which is named off here and stays off until it is set to true.
+  # support-access, chat, assistant, metrics, activity, mcp, slack. Every
+  # surface is on except slack, which is named off here and stays off until
+  # it is set to true. support-access is also off on a hub without the support
+  # access private network, whatever it is set to here.
   #
   # A name that is not a surface stops the adapter starting rather than being
   # ignored, because a typo here would silently leave a surface on. A flag

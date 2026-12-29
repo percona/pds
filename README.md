@@ -474,7 +474,8 @@ sign in again unless the Organization's limits now refuse what it asks for.
 - **Feature flags.** `adapter.features` turns surfaces on and off. A surface
   that is off answers 501 and disappears from the UI. `mcp` is the exception:
   it hides the AI agents page (`/agents`) and turns off the agent sign in
-  endpoints, which answer 404.
+  endpoints, which answer 404. [Feature flags](docs/deployment.md#feature-flags)
+  lists every flag, its environment variable and its default.
 - **Versions.** OpenEverest (2.0.0-dev.4 today), its providers, the
   operators and PMM are pinned together in `charts/pds/compatibility.yaml`.
   Only a fresh install of the pin is supported; see
