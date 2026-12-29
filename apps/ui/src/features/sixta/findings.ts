@@ -1,6 +1,6 @@
 import type { DatabaseSixta, SixtaFinding, SixtaRead } from "./types";
 
-/** How many findings the block shows. The rest are in the reports. */
+/** How many findings the block shows. The rest are in the list of all findings. */
 export const shownFindings = 3;
 
 const rank = { critical: 3, warning: 2, info: 1 } as const;
@@ -44,9 +44,14 @@ export function shownStatement(finding: SixtaFinding): string | undefined {
   return isIndexStatement(finding.sql) ? finding.sql?.trim() : undefined;
 }
 
+/** Every finding, the worst first. */
+export function sortedFindings(findings: SixtaFinding[]): SixtaFinding[] {
+  return findings.toSorted((a, b) => rank[b.severity] - rank[a.severity]);
+}
+
 /** The worst findings first, as many as the block shows. */
 export function topFindings(findings: SixtaFinding[]): SixtaFinding[] {
-  return findings.toSorted((a, b) => rank[b.severity] - rank[a.severity]).slice(0, shownFindings);
+  return sortedFindings(findings).slice(0, shownFindings);
 }
 
 /** Whole days since the finding was first seen, never negative. */

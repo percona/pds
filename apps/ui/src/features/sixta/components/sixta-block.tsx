@@ -3,12 +3,26 @@ import { useId, useState } from "react";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogHeader,
+  DialogTitle,
+} from "@/components/ui/dialog";
 import { AlertSeverityBadge } from "@/features/alerts";
 import { useConnections } from "@/features/connections";
 import { useFeature } from "@/features/flags";
 import { formatRelativeTime, formatTimestamp } from "@/lib/format";
 import { useNow } from "@/lib/use-now";
-import { daysSince, isExhaustedDiagnosis, readOf, shownFindings, topFindings } from "../findings";
+import {
+  daysSince,
+  isExhaustedDiagnosis,
+  readOf,
+  shownFindings,
+  sortedFindings,
+  topFindings,
+} from "../findings";
 import { useDatabaseSixta } from "../hooks/use-database-sixta";
 import type { DatabaseSixta, SixtaFinding } from "../types";
 import { ResumeLine } from "./resume-line";
@@ -35,6 +49,7 @@ function Findings({ databaseId }: { databaseId: string }) {
   const { data } = useDatabaseSixta(databaseId, true);
   const connections = useConnections();
   const [openId, setOpenId] = useState<string | undefined>(undefined);
+  const [listOpen, setListOpen] = useState(false);
 
   if (!data) {
     return null;
@@ -76,22 +91,79 @@ function Findings({ databaseId }: { databaseId: string }) {
             ))}
           </ul>
           {data.findings.length > shownFindings ? (
-            <p className="border-t border-border px-4 py-3 text-xs text-muted-foreground">
-              Showing the <span className="font-mono">{shownFindings}</span> worst of{" "}
-              <span className="font-mono">{data.findings.length}</span> findings. Each report lists
-              them all.
-            </p>
+            <div className="flex flex-wrap items-center justify-between gap-2 border-t border-border px-4 py-3">
+              <p className="text-xs text-muted-foreground">
+                Showing the <span className="font-mono">{shownFindings}</span> worst of{" "}
+                <span className="font-mono">{data.findings.length}</span> findings.
+              </p>
+              <Button type="button" variant="outline" size="sm" onClick={() => setListOpen(true)}>
+                See all {data.findings.length} findings
+              </Button>
+            </div>
           ) : null}
         </>
       ) : (
         <Quiet data={data} now={now} />
       )}
+      <AllFindings
+        open={listOpen}
+        data={data}
+        now={now}
+        onClose={() => setListOpen(false)}
+        onOpen={(id) => {
+          setListOpen(false);
+          setOpenId(id);
+        }}
+      />
       <SixtaPanel
         finding={open}
         read={open ? readOf(data, open) : undefined}
         onClose={() => setOpenId(undefined)}
       />
     </Card>
+  );
+}
+
+/** Every finding of the database, the worst first, each with its own investigation. */
+function AllFindings({
+  open,
+  data,
+  now,
+  onClose,
+  onOpen,
+}: {
+  open: boolean;
+  data: DatabaseSixta;
+  now: Date;
+  onClose: () => void;
+  onOpen: (id: string) => void;
+}) {
+  return (
+    <Dialog open={open} onOpenChange={(next) => (next ? undefined : onClose())}>
+      <DialogContent
+        className="top-2 right-2 bottom-2 left-2 w-auto max-w-none translate-x-0 translate-y-0 overflow-y-auto p-0 sm:left-auto sm:w-full sm:max-w-lg"
+        data-testid="sixta-findings-list"
+      >
+        <DialogHeader className="px-4 pt-4 pr-12">
+          <DialogTitle>All findings</DialogTitle>
+          <DialogDescription>
+            <span className="font-mono">{data.findings.length}</span> findings from Sixta's latest
+            reads, the worst first.
+          </DialogDescription>
+        </DialogHeader>
+        <ul className="divide-y divide-border border-t border-border">
+          {sortedFindings(data.findings).map((finding) => (
+            <FindingRow
+              key={finding.id}
+              finding={finding}
+              data={data}
+              now={now}
+              onOpen={() => onOpen(finding.id)}
+            />
+          ))}
+        </ul>
+      </DialogContent>
+    </Dialog>
   );
 }
 

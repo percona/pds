@@ -293,6 +293,46 @@ describe("SixtaBlock", () => {
   });
 });
 
+describe("the list of all findings", () => {
+  const four = [
+    finding({ id: "a", title: "Disk fills in two days", severity: "critical", kind: "alert" }),
+    finding({ id: "b", title: "Orders reads scan the whole table" }),
+    finding({ id: "c", title: "Unused index on users", severity: "info" }),
+    finding({ id: "d", title: "A fourth finding", severity: "info" }),
+  ];
+
+  it("lists every finding, worst first, and opens each one's own investigation", async () => {
+    const user = userEvent.setup();
+    stub({ sixta: { findings: four, reads: [read(), read({ kind: "alert" })] } });
+
+    renderWithProviders(<SixtaBlock databaseId={databaseId} engine="postgresql" />);
+    await user.click(await screen.findByRole("button", { name: "See all 4 findings" }));
+
+    const list = await screen.findByRole("dialog", { name: "All findings" });
+    const rows = within(list).getAllByRole("listitem");
+    expect(rows).toHaveLength(4);
+    expect(within(rows[0]).getByText("Disk fills in two days")).toBeInTheDocument();
+    expect(within(list).getByText("A fourth finding")).toBeInTheDocument();
+
+    await user.click(
+      within(list).getByRole("button", { name: /See investigation: A fourth finding/ }),
+    );
+
+    const panel = await screen.findByRole("dialog", { name: "A fourth finding" });
+    expect(within(panel).getByText("Full report")).toBeInTheDocument();
+    expect(screen.queryByRole("dialog", { name: "All findings" })).not.toBeInTheDocument();
+  });
+
+  it("offers no list when every finding is already on the card", async () => {
+    stub({ sixta: { findings: four.slice(0, 3), reads: [read()] } });
+
+    renderWithProviders(<SixtaBlock databaseId={databaseId} engine="postgresql" />);
+
+    await screen.findByRole("region", { name: "Sixta noticed" });
+    expect(screen.queryByRole("button", { name: /See all/ })).not.toBeInTheDocument();
+  });
+});
+
 describe("the Sixta panel", () => {
   it("opens the full report and copies only the index statement", async () => {
     const user = userEvent.setup();
