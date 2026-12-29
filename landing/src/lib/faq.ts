@@ -25,7 +25,7 @@ export const faqs = [
   },
   {
     q: "What does PDS create in my AWS account?",
-    a: "By default, an EKS cluster with four t3.2xlarge nodes in the region you choose, a NAT gateway, an S3 bucket for backups, and the roles that go with them. AWS bills those to your account, and each database adds a load balancer. The command asks for the region before it creates anything.",
+    a: "A managed environment, created from the console, gets a dedicated VPC with two public and two private subnets, one NAT gateway, an EKS cluster on Kubernetes 1.33 with a private endpoint, a node group of the size you choose (three m6i.xlarge nodes when a create names no size), the EBS CSI driver, and an S3 bucket for backups with the IAM user the backups write as. The setup command, by default, creates an EKS cluster with four t3.2xlarge nodes in the region you choose, a NAT gateway, an S3 bucket for backups, and the roles that go with them. AWS bills those to your account, and each database adds a load balancer.",
   },
   {
     q: "What happens if I disconnect an environment?",
