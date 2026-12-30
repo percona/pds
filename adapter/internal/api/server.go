@@ -53,6 +53,12 @@ type Deps struct {
 	// Connections stores UI-pasted ServiceNow and Anthropic credentials.
 	Connections *service.Connections
 
+	// Sixta connects an Organization to Sixta. It is nil where the control plane
+	// has no database to keep the connection in, and its routes then answer 501.
+	Sixta *service.Sixta
+	// SixtaReads stores what Sixta finds on a database and serves it. It is nil
+	// where Sixta is, and its route then answers 501.
+	SixtaReads *service.SixtaReads
 	// Slack connects an Organization's Slack workspace. A nil one reads as a
 	// deployment with no Slack app.
 	Slack *service.SlackConnection
@@ -146,6 +152,10 @@ type Server struct {
 	metrics         *service.Metrics
 	support         *service.Support
 	connections     *service.Connections
+	sixta           *service.Sixta
+	sixtaReads      *service.SixtaReads
+	sixtaAlerts     *service.SixtaAlerts
+	sixtaHealth     *service.SixtaHealth
 	slack           *service.SlackConnection
 	slackInbound    *service.ChatInbound
 	cloud           *service.CloudConnections
@@ -198,6 +208,9 @@ func NewServer(deps Deps) *Server {
 		metrics:         deps.Metrics,
 		support:         deps.Support,
 		connections:     deps.Connections,
+		sixta:           deps.Sixta,
+		sixtaReads:      deps.SixtaReads,
+		sixtaHealth:     service.NewSixtaHealth(deps.SixtaReads, nil),
 		slack:           deps.Slack,
 		slackInbound:    deps.SlackInbound,
 		cloud:           deps.CloudConnections,
@@ -217,6 +230,9 @@ func NewServer(deps Deps) *Server {
 		oauth:           deps.OAuth,
 		mcp:             deps.MCP,
 		tokenTeams:      deps.TokenTeams,
+	}
+	if deps.SixtaReads != nil {
+		s.sixtaAlerts = service.NewSixtaAlerts(deps.SixtaReads, deps.Activity, nil)
 	}
 
 	s.router.Use(RequestID)
@@ -376,6 +392,19 @@ func NewServer(deps Deps) *Server {
 					writes.Put("/connections/assistant", s.handlePutAssistant)
 					writes.Put("/connections/cursor", s.handlePutCursor)
 					writes.Delete("/connections/{kind}", s.handleDeleteConnection)
+
+					// The technical preview of Sixta. It is off by default, and its
+					// writes are an admin's.
+					writes.Group(func(sixta chi.Router) {
+						sixta.Use(s.requireFeature(features.Sixta))
+
+						sixta.Post("/connections/sixta/enable", s.handleSixtaEnable)
+						sixta.Post("/connections/sixta/pause", s.handleSixtaPause)
+						sixta.Post("/connections/sixta/resume", s.handleSixtaResume)
+						sixta.Post("/connections/sixta/disable", s.handleSixtaDisable)
+						sixta.Put("/connections/sixta/token", s.handleSixtaPasteToken)
+						sixta.Delete("/connections/sixta", s.handleSixtaDisconnect)
+					})
 				})
 			})
 
@@ -452,6 +481,7 @@ func NewServer(deps Deps) *Server {
 					database.Get("/history", s.handleDatabaseHistory)
 					database.Get("/usage", s.handleDatabaseUsage)
 					database.Get("/alerts", s.handleDatabaseAlerts)
+					database.With(s.requireFeature(features.Sixta)).Get("/sixta", s.handleDatabaseSixta)
 				})
 			})
 		})

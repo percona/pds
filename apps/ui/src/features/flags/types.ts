@@ -15,6 +15,7 @@ export const featureFlagNames = [
   "metrics",
   "activity",
   "mcp",
+  "sixta",
   "slack",
 ] as const;
 

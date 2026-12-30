@@ -7,4 +7,8 @@ export type {
   ConnectionsStatus,
   CursorInput,
   ServiceNowInput,
+  SixtaAction,
+  SixtaAllowance,
+  SixtaState,
+  SixtaStatus,
 } from "./types";

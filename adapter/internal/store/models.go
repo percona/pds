@@ -480,6 +480,8 @@ func Models() []any {
 		&ProvisioningRun{},
 		&ProvisioningStep{},
 		&ManagedEnvironment{},
+		&SixtaConnection{},
+		&SixtaRead{},
 		&SlackWorkspace{},
 		&SlackInstallState{},
 		&ChannelMapping{},

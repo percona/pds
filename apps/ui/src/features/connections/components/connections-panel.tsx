@@ -35,6 +35,7 @@ import {
 } from "../hooks/use-connection-mutations";
 import { useConnections } from "../hooks/use-connections";
 import type { ConnectionKind, ConnectionsStatus } from "../types";
+import { SixtaCard } from "./sixta-card";
 
 type FieldSpec = {
   key: string;
@@ -110,6 +111,9 @@ export function ConnectionsPanel() {
   // With the assistant off nothing on this control plane would use a model key.
   const assistantOn = useFeature("assistant");
   const agentsOn = useFeature("mcp");
+  // The control plane leaves the Sixta state out while its flag is off. The
+  // flag is checked as well, so the card never outlives the preview.
+  const sixtaOn = useFeature("sixta");
   const connectors = [...(assistantOn ? [anthropic, cursor] : []), serviceNow];
 
   if (isPending) {
@@ -137,6 +141,9 @@ export function ConnectionsPanel() {
             organization={organization}
           />
         ))}
+        {sixtaOn && data.sixta ? (
+          <SixtaCard status={data.sixta} admin={admin} organization={organization} />
+        ) : null}
       </div>
       <div className="flex items-start gap-3 rounded-lg border border-border bg-card px-4 py-3">
         <ShieldCheck

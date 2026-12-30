@@ -101,6 +101,10 @@ type Flavor struct {
 	// whose only schedule is turned off is kept and runs nothing, which is how
 	// a database without a schedule keeps a storage its manifest can list.
 	DropsIdleBackupStorage bool
+	// EngineConfiguration is the settings document, flat YAML key and value
+	// pairs, that a database of this flavor is created with on its engine
+	// component. Empty leaves the provider's defaults.
+	EngineConfiguration string
 	// EngineOnly is a provider whose Instance carries the engine component
 	// and its backup section, and a monitoring component where the environment
 	// has one: no proxy. The hub writes nothing for a part of the Instance
@@ -144,6 +148,11 @@ var PostgreSQL = Flavor{
 	URIScheme:   "postgres",
 
 	DropsIdleBackupStorage: true,
+
+	// The provider has no switch for pg_stat_statements. Loading the library
+	// is the part of it a setting can do, and it restarts PostgreSQL, so only
+	// a database created with it has it.
+	EngineConfiguration: "shared_preload_libraries: pg_stat_statements\n",
 }
 
 // MongoDB is the Percona Server for MongoDB flavor. A database is one replica

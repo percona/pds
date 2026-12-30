@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { formatRelativeTime, formatTimestamp } from "@/lib/format";
+import { formatDate, formatRelativeTime, formatTimestamp } from "@/lib/format";
 
 const now = new Date("2026-08-25T12:00:00Z");
 
@@ -48,5 +48,16 @@ describe("formatTimestamp", () => {
   it("returns null for a missing or unreadable timestamp", () => {
     expect(formatTimestamp(undefined)).toBeNull();
     expect(formatTimestamp("not a date")).toBeNull();
+  });
+});
+
+describe("formatDate", () => {
+  it("names the calendar date", () => {
+    expect(formatDate("2027-01-15T12:00:00Z")).toContain("2027");
+  });
+
+  it("returns null for a missing or unreadable date", () => {
+    expect(formatDate(undefined)).toBeNull();
+    expect(formatDate("not a date")).toBeNull();
   });
 });

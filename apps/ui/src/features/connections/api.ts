@@ -5,6 +5,9 @@ import type {
   ConnectionsStatus,
   CursorInput,
   ServiceNowInput,
+  SixtaAction,
+  SixtaAllowance,
+  SixtaStatus,
 } from "./types";
 
 export async function fetchConnections(signal?: AbortSignal): Promise<ConnectionsStatus> {
@@ -14,6 +17,37 @@ export async function fetchConnections(signal?: AbortSignal): Promise<Connection
     servicenow: { configured: payload.servicenow?.configured === true },
     assistant: { configured: payload.assistant?.configured === true },
     cursor: { configured: payload.cursor?.configured === true },
+    sixta: readSixta(payload.sixta),
+  };
+}
+
+const sixtaModes = new Set(["partner", "paste"]);
+const sixtaStates = new Set(["not_connected", "enabled", "paused", "disabled"]);
+
+/** readSixta keeps a Sixta state the card can render, and drops anything else. */
+export function readSixta(raw: unknown): SixtaStatus | undefined {
+  const value = raw as Partial<SixtaStatus> | null | undefined;
+  if (!value || !sixtaModes.has(String(value.mode)) || !sixtaStates.has(String(value.state))) {
+    return undefined;
+  }
+  const allowance = value.allowance as Partial<SixtaAllowance> | undefined;
+
+  return {
+    mode: value.mode!,
+    state: value.state!,
+    source: value.source,
+    enabledBy: value.enabledBy,
+    enabledAt: value.enabledAt,
+    allowance:
+      typeof allowance?.used === "number" && typeof allowance.limit === "number"
+        ? {
+            used: allowance.used,
+            limit: allowance.limit,
+            resetsAt: allowance.resetsAt,
+            synthesis: allowance.synthesis === true,
+            talkToSixtaUrl: allowance.talkToSixtaUrl,
+          }
+        : undefined,
   };
 }
 
@@ -46,4 +80,26 @@ export function deleteConnection(kind: ConnectionKind, signal?: AbortSignal): Pr
     method: "DELETE",
     signal,
   });
+}
+
+export function postSixta(action: SixtaAction, signal?: AbortSignal): Promise<SixtaStatus> {
+  return requestJson<SixtaStatus>(`/api/connections/sixta/${action}`, {
+    method: "POST",
+    signal,
+  }).then((state) => readSixta(state)!);
+}
+
+export function putSixtaToken(token: string, signal?: AbortSignal): Promise<SixtaStatus> {
+  return requestJson<SixtaStatus>("/api/connections/sixta/token", {
+    method: "PUT",
+    body: { token },
+    signal,
+  }).then((state) => readSixta(state)!);
+}
+
+export function deleteSixta(signal?: AbortSignal): Promise<SixtaStatus> {
+  return requestJson<SixtaStatus>("/api/connections/sixta", {
+    method: "DELETE",
+    signal,
+  }).then((state) => readSixta(state)!);
 }

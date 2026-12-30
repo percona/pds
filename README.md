@@ -68,6 +68,12 @@ MongoDB, a replica set with no proxy).
   run yourself.
 - **Get help**: open and follow Percona support cases (ServiceNow), and chat
   with an assistant using your own Claude or Cursor key.
+- **Sixta findings** (technical preview, off by default): once an admin turns on
+  Sixta, the control plane has Sixta Connect read each PostgreSQL and MySQL
+  database when it is created, scaled or restored, once a day and when an alert
+  starts firing, and the database page shows what Sixta noticed. See
+  [Sixta](docs/architecture.md#sixta) and
+  [how to turn it on](docs/deployment.md#sixta).
 
 MongoDB differs from the other two engines in these ways:
 

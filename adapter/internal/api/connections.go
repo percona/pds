@@ -24,23 +24,32 @@ type putCursorRequest struct {
 	APIKey string `json:"apiKey" validate:"required,max=400"`
 }
 
-// handleGetConnections reports which outbound credentials are stored. Values
-// never appear in the body: configured true or false is all the UI needs.
+// handleGetConnections reports which outbound credentials are stored, and
+// Sixta's state while that technical preview is on. Values never appear in the
+// body: configured true or false is all the UI needs, and Sixta's token is
+// never part of its state.
 func (s *Server) handleGetConnections(w http.ResponseWriter, r *http.Request) {
-	if s.connections == nil {
-		Respond(w, r, service.ConnectionsStatus{}, nil)
+	var out connectionsResponse
 
-		return
+	if s.connections != nil {
+		status, err := s.connections.Status(r.Context())
+		if err != nil {
+			Respond(w, r, nil, connectionsError(err))
+
+			return
+		}
+		out.ConnectionsStatus = status
 	}
 
-	status, err := s.connections.Status(r.Context())
+	sixta, err := s.sixtaStatusOf(r)
 	if err != nil {
-		Respond(w, r, nil, connectionsError(err))
+		Respond(w, r, nil, sixtaError(err))
 
 		return
 	}
+	out.Sixta = sixta
 
-	Respond(w, r, status, nil)
+	Respond(w, r, out, nil)
 }
 
 // handlePutServiceNow stores the ServiceNow client token the UI pasted. The
