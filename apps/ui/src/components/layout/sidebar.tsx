@@ -308,10 +308,10 @@ function ProductHome({ rail }: { rail: boolean }) {
   const tip = useRailTip();
 
   return (
-    <div className={cn("flex min-w-0 gap-1.5", rail ? "flex-col items-center" : "items-start")}>
+    <div className={cn("flex min-w-0 flex-col", rail ? "items-center gap-1.5" : "items-start")}>
       <Link
         to="/"
-        className="relative flex min-w-0 items-center gap-1.5 rounded-md"
+        className="relative flex min-w-0 items-center gap-2 rounded-md"
         {...(rail ? tip.handlers : {})}
       >
         <img src={assetUrl("percona-mark.svg")} alt="" className="size-5 shrink-0" />
@@ -325,7 +325,10 @@ function ProductHome({ rail }: { rail: boolean }) {
         </span>
         {rail ? <RailTip label={shortenedProductName} style={tip.style} /> : null}
       </Link>
-      <TechnicalPreviewNotice compact={rail} />
+      {/* Indented by the logo and its gap, so the label lines up under the name. */}
+      <div className={cn("flex", !rail && "pl-7")}>
+        <TechnicalPreviewNotice compact={rail} />
+      </div>
     </div>
   );
 }
