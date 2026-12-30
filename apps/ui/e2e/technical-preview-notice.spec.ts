@@ -32,6 +32,12 @@ for (const theme of ["light", "dark"] as const) {
     expect(nameBox!.x + nameBox!.width).toBeLessThanOrEqual(toggleBox!.x);
     expect(toggleBox!.width).toBe(28);
     expect(toggleBox!.x + toggleBox!.width).toBeLessThanOrEqual(sidebarBox!.x + sidebarBox!.width);
+    // The label sits on its own line, lined up under the name, and does not wrap.
+    const labelBox = await label.boundingBox();
+    expect(labelBox!.y).toBeGreaterThanOrEqual(nameBox!.y + nameBox!.height);
+    expect(labelBox!.height).toBeLessThan(24);
+    expect(labelBox!.x).toBeCloseTo(nameBox!.x, 0);
+    expect(labelBox!.y + labelBox!.height).toBeLessThanOrEqual(headerBox!.y + headerBox!.height);
     await page.screenshot({ path: `test-results/technical-preview-label-${theme}.png` });
 
     const before = await label.boundingBox();

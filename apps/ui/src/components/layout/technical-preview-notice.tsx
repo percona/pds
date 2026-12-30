@@ -17,13 +17,23 @@ export function TechnicalPreviewNotice({ compact = false }: { compact?: boolean 
       <DialogTrigger
         aria-label="Technical Preview, open the disclaimer"
         className={cn(
-          badgeVariants({ variant: "outline" }),
-          "w-fit gap-1 px-2 py-0 text-muted-foreground hover:bg-accent hover:text-foreground",
-          compact && "size-7 justify-center px-0",
+          "text-muted-foreground hover:text-foreground",
+          compact
+            ? cn(
+                badgeVariants({ variant: "outline" }),
+                "size-7 justify-center px-0 hover:bg-accent",
+              )
+            : "w-fit whitespace-nowrap rounded-md text-xs leading-4 underline-offset-2 hover:underline",
         )}
       >
-        <FlaskConical className="size-3" strokeWidth={1.5} aria-hidden="true" />
-        {compact ? <span className="sr-only">Technical Preview</span> : "Technical Preview"}
+        {compact ? (
+          <>
+            <FlaskConical className="size-3" strokeWidth={1.5} aria-hidden="true" />
+            <span className="sr-only">Technical Preview</span>
+          </>
+        ) : (
+          "Technical Preview"
+        )}
       </DialogTrigger>
       <DialogContent>
         <DialogHeader>
